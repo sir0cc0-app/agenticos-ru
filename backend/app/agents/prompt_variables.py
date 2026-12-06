@@ -43,6 +43,7 @@ LANGUAGE_NAMES = {
     "pt": "Brazilian Portuguese",
     "uk": "Ukrainian",
     "vi": "Vietnamese",
+    "ru": "Russian",
 }
 """The account's console locales, rendered as language names for instructions."""
 

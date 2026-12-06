@@ -13,6 +13,7 @@ import nl from "./nl.json";
 import pt from "./pt.json";
 import uk from "./uk.json";
 import vi from "./vi.json";
+import ru from "./ru.json";
 
 /**
  * That the catalog holds copy, and only copy.
@@ -168,6 +169,7 @@ describe.each([
   ["pt.json", pt],
   ["uk.json", uk],
   ["vi.json", vi],
+  ["ru.json", ru],
 ])("%s", (_name, catalog) => {
   const all = entries(catalog);
 
@@ -445,6 +447,36 @@ it("formats Ukrainian plural branches with the actual count", () => {
   expect(t("inboxCount", { count: 22 })).toBe("22 очікують");
   expect(t("inboxCount", { count: 25 })).toBe("25 очікують");
   expect(t("inboxCount", { count: 1.5 })).toBe("1,5 очікує");
+});
+
+it("covers the complete Russian authentication and dashboard error slice", () => {
+  const keys = (value: unknown) =>
+    entries(value)
+      .map(([key]) => key)
+      .sort();
+  expect(keys(ru.auth)).toEqual(keys(en.auth));
+  expect(keys(ru.pages.root)).toEqual(keys(en.pages.root));
+  expect(keys(ru.time)).toEqual(keys(en.time));
+  expect(ru.auth.signInHeading).toBe("Войти");
+  expect(ru.pages.root.sectionFailed).toBe("Не удалось загрузить этот раздел");
+});
+
+it("preserves every Russian caller argument, rich-text tag and selector", () => {
+  const translated = new Map(entries(ru));
+  const mismatches = entries(en).flatMap(([key, message]) => {
+    const value = translated.get(key);
+    if (value === undefined) return [];
+    return JSON.stringify(icuContract(message)) === JSON.stringify(icuContract(value)) ? [] : [key];
+  });
+  expect(mismatches).toEqual([]);
+});
+
+it("formats Russian one, few, many and fractional plural branches", () => {
+  const t = createTranslator({ locale: "ru", messages: ru.time });
+  expect(t("daysAgo", { count: 1 })).toBe("1 день назад");
+  expect(t("daysAgo", { count: 2 })).toBe("2 дня назад");
+  expect(t("daysAgo", { count: 5 })).toBe("5 дней назад");
+  expect(t("daysAgo", { count: 1.5 })).toBe("1,5 дня назад");
 });
 
 describe.each([

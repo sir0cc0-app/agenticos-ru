@@ -61,7 +61,7 @@ function mount(onContinue = vi.fn()) {
 it("offers all native language names without changing stored preferences on mount", async () => {
   mount();
   await waitFor(() => expect(api.read).toHaveBeenCalled());
-  expect(screen.getAllByRole("radio")).toHaveLength(9);
+  expect(screen.getAllByRole("radio")).toHaveLength(10);
   expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   for (const name of [
     "Polski",
@@ -72,6 +72,7 @@ it("offers all native language names without changing stored preferences on moun
     "Português",
     "Українська",
     "Tiếng Việt",
+    "Русский",
   ])
     expect(screen.getByRole("radio", { name })).not.toBeChecked();
   expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
@@ -83,6 +84,7 @@ it("offers all native language names without changing stored preferences on moun
 it.each([
   { name: "Polski", locale: "pl" },
   { name: "Tiếng Việt", locale: "vi" },
+  { name: "Русский", locale: "ru" },
 ] as const)(
   "saves $locale while preserving the invitation, variant and fragment",
   async ({ name, locale }) => {
