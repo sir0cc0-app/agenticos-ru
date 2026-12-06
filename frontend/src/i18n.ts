@@ -25,7 +25,7 @@ type Messages = { [key: string]: string | Messages };
  * hundred English sentences to keep in step - and `frontend/scripts/check-i18n.ts`
  * only has to hold one catalog complete.
  */
-function withEnglishUnderneath(messages: Messages): Messages {
+export function withEnglishUnderneath(messages: Messages): Messages {
   const merge = (base: Messages, over: Messages): Messages => {
     const merged: Messages = { ...base };
     for (const [key, value] of Object.entries(over)) {

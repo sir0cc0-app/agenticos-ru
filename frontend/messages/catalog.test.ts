@@ -461,6 +461,18 @@ it("covers the complete Russian authentication and dashboard error slice", () =>
   expect(ru.pages.root.sectionFailed).toBe("Не удалось загрузить этот раздел");
 });
 
+it("keeps the adapted Russian catalog broad without carrying removed English keys", () => {
+  const sourceKeys = new Set(
+    entries(en)
+      .map(([key]) => key)
+      .filter((key) => !key.startsWith("legal.pl.")),
+  );
+  const translatedKeys = entries(ru).map(([key]) => key);
+
+  expect(translatedKeys.filter((key) => !sourceKeys.has(key))).toEqual([]);
+  expect(translatedKeys).toHaveLength(15_956);
+});
+
 it("preserves every Russian caller argument, rich-text tag and selector", () => {
   const translated = new Map(entries(ru));
   const mismatches = entries(en).flatMap(([key, message]) => {
