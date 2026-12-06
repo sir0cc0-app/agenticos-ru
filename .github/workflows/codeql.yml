@@ -76,10 +76,11 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     # Public runs can finish quickly with warm caches, but private mirrors cannot
-    # use GitHub's code-scanning cache/API. Python reached the query phase and
-    # Rust completed analysis plus SARIF upload at the former 20-minute boundary,
-    # so both were cancelled by job cleanup despite healthy analysis output.
-    timeout-minutes: 30
+    # use GitHub's code-scanning cache/API. Rust needs about 15 minutes; Python
+    # completed all 4,297 files and uploaded SARIF just after the former
+    # 30-minute boundary, so cleanup was marked cancelled despite a successful
+    # analysis. Forty minutes keeps a bounded job with practical cold-run room.
+    timeout-minutes: 40
     permissions:
       contents: read
       # What the analysis upload needs. Declared per job rather than at the top

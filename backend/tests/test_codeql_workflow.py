@@ -42,7 +42,7 @@ EXPECTED_LANGUAGES = frozenset({"actions", "javascript-typescript", "python", "r
 # The same ceiling `test_ci_workflow.py` applies, and for the same reason: a
 # bound much beyond the job's worst case is the 360-minute default with extra
 # steps.
-MAX_TIMEOUT_MINUTES = 30
+MAX_TIMEOUT_MINUTES = 40
 
 _PINNED = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 
