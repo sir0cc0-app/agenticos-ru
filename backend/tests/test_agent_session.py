@@ -4817,6 +4817,17 @@ class TestStarterSetupReply:
         for word in ("provider key", "publish", "Builder"):
             assert word not in text
 
+    def test_russian_setup_replies_match_the_available_setup_path(self) -> None:
+        connect = agent_session_module._SETUP_REPLY_CONNECT["ru"].format(name="Ада")
+        ask_admin = agent_session_module._SETUP_REPLY_ASK_ADMIN["ru"].format(name="Ада")
+
+        assert connect.startswith("Здравствуйте, я Ада.")
+        assert "Подключите модель одним из способов ниже" in connect
+        assert "администратор" not in connect
+        assert ask_admin.startswith("Здравствуйте, я Ада.")
+        assert "Администратор вашего рабочего пространства может подключить модель" in ask_admin
+        assert "собственный ключ не нужен" in ask_admin
+
     @pytest.mark.parametrize("connects", [True, False])
     async def test_every_language_has_both_setup_replies_naming_the_agent(self, connects):
         replies = (

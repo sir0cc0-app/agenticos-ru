@@ -151,6 +151,11 @@ _SETUP_REPLY_CONNECT = {
     "fr": "Bonjour, je suis {name}. Je suis prêt à vous aider à planifier, travailler sur des documents et avancer sur vos tâches. Avant de pouvoir répondre, j'ai besoin d'un modèle d'IA. Connectez-en un de l'une des façons ci-dessous, puis reposez-moi votre question.",
     "nl": "Hallo, ik ben {name}. Ik help je graag met plannen, werken met documenten en taken afronden. Voordat ik kan antwoorden, heb ik een AI-model nodig. Koppel er een op een van de manieren hieronder en stel je vraag daarna opnieuw.",
     "pt": "Olá, sou {name}. Posso ajudar você a planejar, trabalhar com documentos e concluir tarefas. Antes de responder, preciso de um modelo de IA. Conecte um de uma das formas abaixo e depois pergunte de novo.",
+    "ru": (
+        "Здравствуйте, я {name}. Помогу вам планировать, работать с документами и выполнять задачи. "  # noqa: RUF001 - Russian copy
+        "Прежде чем отвечать, мне нужна ИИ-модель. Подключите модель одним из способов ниже, "
+        "а затем спросите меня снова."  # noqa: RUF001 - Russian copy
+    ),
     "uk": (
         "Вітаю! Я {name}. Допоможу вам із плануванням, роботою з документами та виконанням завдань. "
         "Щоб відповісти, мені потрібна ШІ-модель. Підключіть її одним зі способів нижче, "
@@ -166,6 +171,11 @@ _SETUP_REPLY_ASK_ADMIN = {
     "fr": "Bonjour, je suis {name}. Je suis prêt à vous aider à planifier, travailler sur des documents et avancer sur vos tâches, mais je ne suis pas encore connecté à un modèle d'IA. L'administrateur de votre workspace peut en connecter un pour toute l'équipe, et vous n'avez pas besoin de votre propre clé. Reposez-moi votre question une fois que c'est fait.",
     "nl": "Hallo, ik ben {name}. Ik help je graag met plannen, werken met documenten en taken afronden, maar ik ben nog niet gekoppeld aan een AI-model. De beheerder van je workspace kan er een koppelen voor het hele team, en je hebt geen eigen sleutel nodig. Stel je vraag opnieuw zodra dat gebeurd is.",
     "pt": "Olá, sou {name}. Posso ajudar você a planejar, trabalhar com documentos e concluir tarefas, mas ainda não estou conectado a um modelo de IA. O administrador do seu workspace pode conectar um para a equipe, e você não precisa de uma chave própria. Pergunte de novo quando isso estiver feito.",
+    "ru": (
+        "Здравствуйте, я {name}. Помогу вам планировать, работать с документами и выполнять задачи, "  # noqa: RUF001 - Russian copy
+        "но пока не подключён к ИИ-модели. Администратор вашего рабочего пространства может подключить модель "
+        "для всей команды, и собственный ключ не нужен. Спросите меня снова после подключения."
+    ),
     "uk": (
         "Вітаю! Я {name}. Допоможу вам із плануванням, роботою з документами та виконанням завдань, "
         "але мене ще не підключено до ШІ-моделі. Адміністратор вашого робочого простору може "

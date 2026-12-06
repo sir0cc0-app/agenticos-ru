@@ -491,6 +491,7 @@ class TestOneLook:
         check=None,
         retain_check=True,
         partial_reason=None,
+        locale="pl",
     ):
         async def execute(ctx, agent_id, prompt, **kwargs):
             if error is not None:
@@ -534,7 +535,7 @@ class TestOneLook:
                 f"{LOOK}.user_repo.get_by_id",
                 new=AsyncMock(
                     return_value=MagicMock(
-                        id=USER, is_active=True, locale="pl", time_zone="Europe/Warsaw"
+                        id=USER, is_active=True, locale=locale, time_zone="Europe/Warsaw"
                     )
                     if user
                     else None
@@ -576,6 +577,19 @@ class TestOneLook:
         assert '"not_wanted": ["dependabot"]' in prompt
         assert '"already_reported": ["Old"]' in prompt
         mark_ran.assert_awaited_once()
+
+    async def test_russian_watch_prompt_requires_a_russian_run_summary(self):
+        watch = _watch()
+        patches, execute = self._patches(watch, locale="ru")
+        with ExitStack() as stack:
+            for each in patches:
+                stack.enter_context(each)
+            assert await WatchLook(MagicMock()).look(watch.id) == 0
+
+        assert execute.await_args is not None
+        prompt = execute.await_args.args[2]
+        assert '"language": "Russian"' in prompt
+        assert "Return a concise summary of the check in the person's language" in prompt
 
     @pytest.mark.parametrize(
         ("status", "source_reads", "expected"),
