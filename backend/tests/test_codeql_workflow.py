@@ -107,3 +107,12 @@ def test_every_action_is_pinned_by_commit_sha(analyze: dict[str, Any]) -> None:
     assert used, "the job uses no actions, so this test is asserting nothing"
     unpinned = [ref for ref in used if not _PINNED.match(ref)]
     assert not unpinned, f"pinned by tag rather than SHA: {unpinned}"
+
+
+def test_private_mirrors_keep_sarif_without_using_code_scanning(
+    analyze: dict[str, Any],
+) -> None:
+    step = next(item for item in analyze["steps"] if item.get("name") == "Perform CodeQL analysis")
+    assert step["with"]["upload"] == (
+        "${{ github.event.repository.private && 'never' || 'always' }}"
+    )

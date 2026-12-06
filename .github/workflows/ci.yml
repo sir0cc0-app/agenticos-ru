@@ -483,6 +483,11 @@ jobs:
 
       - name: Lint, format-check and type-check the frontend
         run: make lint-frontend
+        env:
+          # TypeScript reaches Node's default ~2 GiB old-space limit on the full
+          # catalogue. The hosted runner has enough memory; make that capacity
+          # explicit instead of letting V8 terminate a valid check.
+          NODE_OPTIONS: --max-old-space-size=4096
 
   frontend-shards:
     needs: changes
@@ -529,7 +534,10 @@ jobs:
       - name: Run a quarter of the frontend tests
         run: make test-frontend-cov
         env:
-          VITEST_ARGS: --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob --maxWorkers=4
+          # Four workers produced isolated five-second timeouts in three shards
+          # while thousands of adjacent tests passed. Two workers trade a small
+          # amount of runtime for stable CPU and memory headroom per test.
+          VITEST_ARGS: --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob --maxWorkers=2
           VITEST_SHARD: "true"
       - name: Save test and coverage data for the aggregate gate
         if: ${{ !cancelled() }}
@@ -588,6 +596,8 @@ jobs:
           restore-keys: next-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}-
       - name: Build the production frontend
         run: make build-frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Pack the build for E2E
         run: make build-frontend-pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

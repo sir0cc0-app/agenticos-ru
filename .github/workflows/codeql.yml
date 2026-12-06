@@ -116,6 +116,10 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           output: codeql-results
+          # Private mirrors without GitHub Code Security cannot upload SARIF.
+          # CodeQL still performs the full analysis and the next step preserves
+          # its SARIF as an artifact; the public upstream keeps normal uploads.
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
 
       - name: Keep the full analysis for equivalent release source
         if: needs.changes.outputs.reuse != 'true'
@@ -136,7 +140,7 @@ jobs:
         run: gh run download "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --name "codeql-sarif-$LANGUAGE" --dir codeql-results
 
       - name: Publish the equivalent-source results for this commit
-        if: needs.changes.outputs.reuse == 'true'
+        if: needs.changes.outputs.reuse == 'true' && github.event.repository.private != true
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: codeql-results
