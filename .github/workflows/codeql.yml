@@ -75,12 +75,11 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
-    # Measured against default setup's own weekly runs, which finish the Python
-    # and JavaScript analyses in about six minutes each. Generous enough for a
-    # cold query-pack download, tight enough to end a stall - the same bargain
-    # `ci.yml` documents, and `backend/tests/test_codeql_workflow.py` holds the
-    # ceiling.
-    timeout-minutes: 20
+    # Public runs can finish quickly with warm caches, but private mirrors cannot
+    # use GitHub's code-scanning cache/API. Python reached the query phase and
+    # Rust completed analysis plus SARIF upload at the former 20-minute boundary,
+    # so both were cancelled by job cleanup despite healthy analysis output.
+    timeout-minutes: 30
     permissions:
       contents: read
       # What the analysis upload needs. Declared per job rather than at the top

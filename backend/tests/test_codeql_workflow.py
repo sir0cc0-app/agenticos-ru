@@ -92,7 +92,7 @@ def test_the_upload_permission_is_scoped_to_the_analysing_job(
 
 def test_the_job_bounds_its_own_runtime(analyze: dict[str, Any]) -> None:
     bound = analyze["timeout-minutes"]
-    assert 0 < bound <= MAX_TIMEOUT_MINUTES
+    assert bound == MAX_TIMEOUT_MINUTES
 
 
 def test_a_failing_language_does_not_cancel_the_others(analyze: dict[str, Any]) -> None:
