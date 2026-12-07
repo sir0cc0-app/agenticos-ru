@@ -361,9 +361,13 @@ judged by someone running a deployment, not by the size of the diff:
   version-only cut; missing evidence runs full checks. See `docs/branching.md`.
 - After the cut merges, publish the release and its tag in one step:
   `gh release create vX.Y.Z --target <cut merge commit> --notes-file <its changelog
-  section>`. Never push the tag first: it starts `images.yml` at once, and that
-  attaches the release SBOMs only to a release that already exists. Production
-  deploys wait for approval (`deploy.yml`).
+  section>`. Then send one trusted default-branch event:
+  `gh api --method POST repos/OWNER/REPO/dispatches -f event_type=release-published
+  -f 'client_payload[tag]=vX.Y.Z' -f 'client_payload[sha]=<40-char cut merge SHA>'`.
+  That event starts image, app and production
+  release workflows from reviewed `main`; each independently verifies the published
+  stable release, exact tag-to-payload commit equality and `main` ancestry. Production still waits
+  for approval (`deploy.yml`). Never restore a tag- or branch-selected privileged trigger.
 - Merge separate, reviewed PRs throughout the day. Prepare one manual release cut
   per day when Unreleased contains changes; do not wait for an earlier PR's
   release before merging the next ready PR. No scheduled release job is needed.

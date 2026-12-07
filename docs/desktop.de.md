@@ -1,5 +1,5 @@
 ---
-source_sha: "21cccb918213"
+source_sha: "2893cce423c4"
 ---
 
 # Die Desktop-App { #the-desktop-app }
@@ -718,7 +718,7 @@ Der Apps-Workflow baut auch Entwicklungsinstaller und prüft die Installation oh
 
 Die Installer-CI und Linux-Release-Builds prüfen auch das entpackte AppImage und lehnen eine mitgelieferte Wayland-Client-Bibliothek (`libwayland-client.so*`) ab, die mit dem Mesa-Treiber des Systems kollidieren und WebKitGTK zum Absturz bringen kann. Die Release-Prüfung erfolgt vor dem Hochladen von Installern und Update-Signaturen. Diese Bibliotheksprüfung bestätigt nicht die Rendering-Kompatibilität mit jedem Wayland-Compositor oder jeder GPU.
 
-Beim manuellen Start für ein älteres Tag ohne `scripts/build_linux_desktop_release.sh` baut der Linux-Job direkt mit Tauri und protokolliert eine Warnung, dass die AppImage-Prüfung vor dem Hochladen nicht verfügbar ist. Tags mit dem Wrapper behalten diese Prüfung; ein Build- oder Prüfungsfehler verhindert weiterhin die Veröffentlichung des Update-Manifests.
+Bei einem Release-Commit ohne `scripts/build_linux_desktop_release.sh` baut der Linux-Job direkt mit Tauri und protokolliert eine Warnung, dass die AppImage-Prüfung vor dem Hochladen nicht verfügbar ist. Commits mit dem Wrapper behalten diese Prüfung; ein Build- oder Prüfungsfehler verhindert weiterhin die Veröffentlichung des Update-Manifests.
 
 Der GitHub-Actions-Workflow **Apps** prüft native Crates auf macOS, Windows und
 Linux und baut Android-Debug-APKs sowie die iOS-Simulator-App. Vollständige native
@@ -739,9 +739,10 @@ fehlgeschlagener Plattform-Build verhindert die Veröffentlichung des Updater-Ma
 
 Signierte Android-Releases benötigen die Repository-Variable
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. TestFlight verwendet den eigenen Schalter
-und die unten beschriebene Signaturkonfiguration. Um nur den iOS-Build hochzuladen,
-starte **App release** für einen veröffentlichten stabilen Tag manuell mit aktiviertem
-`ios_only`. Die regulären CI-Builds laufen unabhängig von beiden Schaltern.
+und die unten beschriebene Signaturkonfiguration. Beide werden vom geprüften
+Default-Branch-Workflow **App release** nach dem `release-published`-Dispatch
+ausgewertet; branch-, tag-auswählbare und reine iOS-Dispatches sind deaktiviert.
+Die regulären CI-Builds laufen unabhängig von beiden Schaltern.
 
 Vor einem Release die GitHub-Umgebung `apps-release` konfigurieren:
 

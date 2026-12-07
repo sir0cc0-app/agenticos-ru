@@ -147,6 +147,7 @@ TRIGGERS: tuple[tuple[str, str], ...] = (
     ("backend/app/api/routes/", "docs/architecture.md"),
     ("backend/alembic/versions/", "docs/architecture.md"),
     (".github/workflows/ai-review.yml", "docs/code-review.md"),
+    (".github/disabled-workflows/ai-review.yml", "docs/code-review.md"),
     ("licenses/", "docs/licenses.md"),
     ("scripts/license_inventory.py", "docs/licenses.md"),
     ("backend/Dockerfile", "docs/licenses.md"),

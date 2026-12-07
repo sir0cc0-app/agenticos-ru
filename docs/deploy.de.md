@@ -1,5 +1,5 @@
 ---
-source_sha: "f2aed7ebed0e"
+source_sha: "e2192da1cdc5"
 ---
 
 # Auf einem Server deployen { #deploy-to-a-server }
@@ -256,19 +256,17 @@ verschiebt `latest`; jeder Commit auf `main` veröffentlicht `edge` und
 Drei Regeln, die der Workflow einhält, jede davon wissenswert, bevor Sie sich auf
 einen Tag verlassen:
 
-- **Nur ein Commit auf `main` wird jemals veröffentlicht.** Ein `v*`-Tag, der von
-  einem Branch aus gesetzt wird, oder ein dort gestarteter Lauf, wird abgelehnt,
-  bevor irgendetwas gebaut wird - `latest` kann also nicht über die Grenze des
-  Pull Requests hinausgelangen.
+- **Nur ein Commit auf `main` wird jemals veröffentlicht.** Release- und
+  Wiederherstellungsereignisse laden den Workflow aus dem geprüften Default-Branch
+  und lehnen danach jedes Ziel außerhalb von `main` ab.
 - **Ein Release auf einem Commit, den `main` bereits gebaut hat, wird nicht neu
   gebaut.** Sein `sha-<short>`-Manifest erhält die Version und `latest` als
   zusätzliche Namen, damit die Digests, auf die ein Host gepinnt ist, genau die
   sind, die das Release benennt.
-- **Ein Commit ohne Images kann sie bekommen.** Starten Sie den Workflow von Hand
-  mit seiner `sha`-Eingabe - `gh workflow run images.yml --ref main -f sha=<commit>` -
-  und er veröffentlicht den `sha-<short>`-Tag dieses Commits und nichts, was sich
-  bewegt. Das ist der Weg für einen Commit, der älter ist als der Workflow, und
-  für einen, dessen Lauf verloren ging.
+- **Ein Commit ohne Images kann sie bekommen.** Senden Sie das vertrauenswürdige
+  Default-Branch-Ereignis mit
+  `gh api --method POST repos/OWNER/REPO/dispatches -f event_type=images-backfill -f 'client_payload[sha]=<commit>'`.
+  Es veröffentlicht nur den unveränderlichen `sha-<short>`-Tag.
 
 !!! warning "Pinnen Sie ein Release auf einem Host, der Ihnen wichtig ist"
 
@@ -753,10 +751,22 @@ ein lokal vorhandenes Backend-Image; zuerst die normale Erstinstallation abschli
 
 ### Aus GitHub, mit einer Freigabe { #from-github-with-an-approval }
 
-`.github/workflows/deploy.yml` bietet jedes veröffentlichte stabile Release zum Deployment an
-und wartet darauf, dass jemand ihn freigibt. Dieses Tor ist **eine
-Repository-Einstellung, kein Schritt in der Datei** — ohne es deployt der
-Workflow jedes veröffentlichte stabile Release unbeaufsichtigt.
+Nach dem Veröffentlichen eines stabilen Releases senden Sie genau ein geprüftes
+Default-Branch-Ereignis:
+
+```bash
+gh api --method POST repos/OWNER/REPO/dispatches \
+  -f event_type=release-published \
+  -f 'client_payload[tag]=vX.Y.Z' \
+  -f 'client_payload[sha]=<40-stellige Cut-Merge-SHA>'
+```
+
+Das Ereignis startet `deploy.yml`, `images.yml` und `app-release.yml` aus dem
+geprüften `main`. Jeder Workflow prüft das veröffentlichte stabile Tag, den
+unveränderlichen Commit gegen die angegebene vollständige SHA und dessen Zugehörigkeit
+zu `main`. `deploy.yml` wartet
+danach auf die Freigabe. Dieses Tor ist **eine Repository-Einstellung, kein
+Schritt in der Datei**; ohne es wird jedes versandte stabile Release unbeaufsichtigt deployt.
 
 Einmal einrichten:
 
@@ -783,17 +793,22 @@ Einmal einrichten:
     sechs Stunden bricht es einen Deploy-Lauf ab, der länger als zwölf auf eine
     Freigabe gewartet hat, und legt ein Issue an, das den Lauf benennt und sagt,
     wie weit das neueste stabile Release vom letzten erfolgreichen Deploy abgedriftet ist. Es gibt
-    nichts frei und deployt nichts — es leert die Warteschlange, damit das nächste
-    veröffentlichte Release das Tor erreicht, und sagt, dass es das getan hat. Von Hand mit
-    `gh workflow run deploy-queue.yml`.
+    nichts frei und deployt nichts — es entfernt den veralteten Blocker, damit der
+    aktuelle Lauf des neuesten Releases weiterlaufen kann, und meldet das Ergebnis.
+    Ein erneuter Lauf ist nur der Rückfallweg, wenn das erneute Einlesen nach dem
+    Abbruch keinen aktiven Lauf für den neuesten Tag findet und einen abgeschlossenen
+    vertrauenswürdigen Release-Lauf auswählt.
 
 !!! danger "Eine Freigabe aus der Warteschlange der Environment gibt den **ältesten** Lauf frei"
 
     Also den veralteten. Eine späte Freigabe dort deployt den Commit von dem
     Moment, in dem die Warteschlange stecken blieb, und nicht den gerade
     gepushten — so kam ein zwei Wochen alter Commit auf diesen Server. Geben Sie
-    von der Seite des Laufs frei, den Sie meinen, oder starten Sie mit
-    `gh workflow run deploy.yml --ref main -f ref=v1.34.3` einen neuen und geben Sie den frei.
+    den gemeinten Lauf frei. Nach dem Abbruch eines veralteten Laufs öffnen Sie
+    den neuesten vertrauenswürdigen Release-Dispatch-Lauf. Ist er aktiv, starten
+    Sie ihn nicht erneut; geben Sie ihn bei **Review deployments** frei oder lassen
+    Sie ihn weiterlaufen. `gh run rerun <run-id>` wird nur verwendet, wenn kein
+    aktiver Lauf existiert und der neueste Lauf bereits abgeschlossen ist.
 
 | Secret | Was |
 |---|---|
@@ -817,9 +832,9 @@ cat deploy_key                           # → DEPLOY_SSH_KEY, then delete it lo
     genau das ist es, was ein Host-Key verhindern soll. Scannen Sie einmal, von einem
     Ort, dem Sie vertrauen, und speichern Sie die Antwort.
 
-Es erscheint dann ein Lauf mit **Review deployments**; ihn freizugeben startet den
-Job. `workflow_dispatch` führt denselben Job gegen eine von Ihnen benannte Ref
-aus, so wird ein Rollback gemacht, und er durchläuft dieselbe Freigabe.
+Ein veröffentlichtes stabiles Release erzeugt einen Lauf mit **Review deployments**;
+die Freigabe startet den Job. Branch-auswählbarer manueller Dispatch ist deaktiviert.
+Ein Rollback verwendet das geprüfte `scripts/deploy.sh` mit einem früheren gemergten Commit.
 
 ## Backups { #backups }
 
@@ -858,7 +873,7 @@ Vorbeigehen niemand liest.
 
 | | Wie |
 |---|---|
-| **Code** | Den vorherigen Commit deployen: `workflow_dispatch` mit seinem SHA, oder `scripts/deploy.sh`. Die Images liegen noch in der Registry, das ist also ein Pull und kein Build. Ein Commit ohne `sha-<short>`-Images - älter als `images.yml`, oder sein Lauf ging verloren - wird zuerst mit `gh workflow run images.yml --ref main -f sha=<commit>` veröffentlicht; der Deploy nennt dieses Kommando, wenn er das Warten aufgibt |
+| **Code** | Das geprüfte `scripts/deploy.sh` mit dem SHA des vorherigen gemergten Commits ausführen. Fehlen `sha-<short>`-Images, werden sie zuerst über den oben beschriebenen vertrauenswürdigen `images-backfill` Repository-Dispatch veröffentlicht |
 | **Schema** | `agenticos db downgrade --revision=-1`, dann den passenden Code deployen |
 | **Daten** | Den Dump per `pg_restore` einspielen, dann die Migration prüfen, die der Code erwartet |
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "21cccb918213"
+source_sha: "2893cce423c4"
 ---
 
 # Aplikacja desktopowa { #the-desktop-app }
@@ -680,7 +680,7 @@ Workflow Apps buduje też instalatory deweloperskie i testuje instalację bez au
 
 CI instalatorów i buildy wydań dla Linuksa sprawdzają też rozpakowany AppImage i odrzucają dołączoną bibliotekę klienta Waylanda (`libwayland-client.so*`), która może kolidować z systemowym sterownikiem Mesa i powodować awarię WebKitGTK. Walidacja wydania odbywa się przed wysłaniem instalatorów i podpisów aktualizacji. Ta kontrola bibliotek nie potwierdza zgodności renderowania z każdym kompozytorem Waylanda ani GPU.
 
-Przy ręcznym uruchomieniu dla starszego tagu bez `scripts/build_linux_desktop_release.sh` zadanie linuksowe buduje bezpośrednio przez Tauri i wypisuje ostrzeżenie o braku walidacji AppImage przed wysłaniem plików. Tagi zawierające wrapper zachowują tę walidację; błąd budowania lub walidacji nadal blokuje publikację manifestu aktualizacji.
+Dla commita wydania starszego niż `scripts/build_linux_desktop_release.sh` zadanie linuksowe buduje bezpośrednio przez Tauri i wypisuje ostrzeżenie o braku walidacji AppImage przed wysłaniem plików. Commity zawierające wrapper zachowują tę walidację; błąd budowania lub walidacji nadal blokuje publikację manifestu aktualizacji.
 
 Workflow **Apps** w GitHub Actions sprawdza natywne crate'y na macOS, Windows i
 Linuksie, buduje debug APK Androida i aplikację symulatora iOS. Pełne sprawdzenia
@@ -700,9 +700,10 @@ pobranych zależności. Nieudany build platformy blokuje publikację manifestu a
 
 Podpisane wydania Androida wymagają zmiennej repozytorium
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. TestFlight ma osobną flagę i konfigurację
-podpisywania opisaną poniżej. Aby przesłać sam build iOS, uruchom ręcznie **App release**
-dla opublikowanego stabilnego tagu z włączoną opcją `ios_only`. Zwykłe buildy CI
-działają niezależnie od obu flag.
+podpisywania opisaną poniżej. Obie są oceniane przez workflow **App release** z
+przejrzanej gałęzi domyślnej po dispatchu `release-published`; dispatch z wyborem
+gałęzi, tagu i tryb tylko iOS są wyłączone. Zwykłe buildy CI działają niezależnie
+od obu flag.
 
 Przed wydaniem skonfiguruj środowisko GitHub `apps-release`:
 

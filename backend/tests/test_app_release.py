@@ -189,9 +189,7 @@ def test_mobile_publication_is_opt_in_without_disabling_ci_builds() -> None:
     builds = yaml.safe_load((ROOT / ".github/workflows/apps.yml").read_text())
     jobs = release["jobs"]
     assert jobs["ios"]["if"] == "vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'"
-    assert jobs["android"]["if"] == (
-        "!inputs.ios_only && vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'"
-    )
+    assert jobs["android"]["if"] == "vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'"
     assert "AGENTICOS_MOBILE_RELEASES_ENABLED" not in str(jobs["desktop"])
     for platform in ("android", "ios"):
         job = builds["jobs"][platform]
@@ -203,21 +201,21 @@ def test_mobile_publication_is_opt_in_without_disabling_ci_builds() -> None:
             assert "--target aarch64-sim --no-sign" in commands
 
 
-def test_ios_only_dispatch_skips_other_release_jobs() -> None:
+def test_app_release_uses_only_the_trusted_default_branch_dispatch() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
-    ios_only = workflow[True]["workflow_dispatch"]["inputs"]["ios_only"]
-    assert ios_only["type"] == "boolean"
-    assert ios_only["default"] is False
-    jobs = workflow["jobs"]
-    for name in ("desktop", "arch", "android"):
-        assert jobs[name]["if"].startswith("!inputs.ios_only")
-    for name in ("updater", "homebrew"):
-        assert "desktop" in jobs[name]["needs"]
-        assert "if" not in jobs[name]
-    assert jobs["ios"]["needs"] == "resolve"
-    assert jobs["resolve"]["steps"][0]["if"] == (
-        "inputs.ios_only && vars.AGENTICOS_TESTFLIGHT_ENABLED != 'true'"
+    triggers = workflow[True]
+    assert "release" not in triggers
+    assert "workflow_dispatch" not in triggers
+    assert triggers["repository_dispatch"] == {"types": ["release-published"]}
+    assert workflow["concurrency"]["group"] == (
+        "app-release-${{ github.event.client_payload.sha }}"
     )
+    jobs = workflow["jobs"]
+    resolver = next(step for step in jobs["resolve"]["steps"] if step.get("id") == "release")
+    assert resolver["env"]["TAG"] == "${{ github.event.client_payload.tag }}"
+    assert resolver["env"]["EXPECTED_SHA"] == "${{ github.event.client_payload.sha }}"
+    for name in ("desktop", "arch-publish", "updater", "android", "ios", "homebrew"):
+        assert jobs[name]["environment"] == "apps-release"
 
 
 @pytest.mark.parametrize("compressed", [False, True])
@@ -381,7 +379,7 @@ def test_release_jobs_build_the_verified_commit_even_if_the_tag_moves(tmp_path: 
     gh = cli / "gh"
     gh.write_text(
         '#!/bin/sh\ngit update-ref refs/tags/v1.8.3 "$REPLACEMENT_SHA"\n'
-        + 'printf \'%s\' \'{"id":123,"draft":false,"prerelease":false}\'\n'
+        + 'printf \'%s\' \'{"id":123,"draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z"}\'\n'
     )
     gh.chmod(0o755)
     output = tmp_path / "output"
@@ -395,6 +393,7 @@ def test_release_jobs_build_the_verified_commit_even_if_the_tag_moves(tmp_path: 
             **os.environ,
             "PATH": f"{cli}{os.pathsep}{os.environ['PATH']}",
             "TAG": "v1.8.3",
+            "EXPECTED_SHA": verified,
             "GITHUB_REPOSITORY": "example/app",
             "RUNNER_TEMP": str(tmp_path),
             "GITHUB_OUTPUT": str(output),
@@ -469,6 +468,7 @@ def test_release_requires_both_updater_keys_before_preparing_assets(
             "UPDATE_KEY": private,
             "UPDATE_PUBLIC_KEY": public,
             "TAG": "v1.31.1",
+            "RELEASE_TARGET": "x86_64-unknown-linux-gnu",
             "PREPARED": str(marker),
         },
     )

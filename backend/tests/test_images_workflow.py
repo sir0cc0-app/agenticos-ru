@@ -10,8 +10,8 @@ laptop, where the override file builds the image locally under another name.
   - No `pull_request` trigger. The jobs hold `packages: write`, and a workflow
     with that permission that ran on a fork's pull request would let the fork
     publish under this organization's name.
-  - Only a commit already on `main` is published, whatever ref the run was
-    started from - a `v*` tag pushed from a branch must not move `latest`.
+  - Only a commit already on `main` is published. Release and backfill requests
+    arrive as data through a default-branch `repository_dispatch` workflow.
   - One concurrency group per commit. A group per ref with
     `cancel-in-progress: false` is one running and one *pending* run, so a
     third merge cancels the second's publish and that commit has no `sha-`
@@ -91,9 +91,11 @@ class TestOnlyThisRepositoryCanPublish:
     def test_it_publishes_a_release_and_the_main_branch(self, triggers: dict[str, Any]) -> None:
         push = triggers["push"]
         assert push["branches"] == ["main"]
-        assert push["tags"] == ["v*"], (
-            "a release is a `v*` tag, and that is what has to publish `<version>` and `latest`"
-        )
+        assert "tags" not in push
+        assert "release" not in triggers
+        assert triggers["repository_dispatch"] == {
+            "types": ["release-published", "images-backfill"]
+        }
 
     def test_the_workflow_itself_grants_read_only(self, workflow: dict[str, Any]) -> None:
         """`packages: write` belongs on the jobs that push, not on the workflow."""
@@ -106,12 +108,7 @@ class TestOnlyThisRepositoryCanPublish:
         assert writers == {"build", "publish"}
 
     def test_only_a_commit_already_on_main_is_published(self, workflow: dict[str, Any]) -> None:
-        """A `v*` tag can be pushed from any branch; the ruleset only forbids moving one.
-
-        So the workflow, not the tag, is what keeps `latest` behind the pull-request
-        boundary: `resolve` refuses a commit that is not an ancestor of `main`, and
-        every job that pushes runs after it and on the commit it resolved.
-        """
+        """The trusted default-branch workflow treats a tag or SHA only as data."""
         resolve = workflow["jobs"]["resolve"]
         script = "\n".join(step.get("run", "") for step in resolve["steps"])
         assert "git merge-base --is-ancestor" in script and "origin/main" in script
@@ -126,7 +123,7 @@ class TestOnlyThisRepositoryCanPublish:
         assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
 
     def test_a_dispatch_can_backfill_a_commit_that_has_no_images(
-        self, triggers: dict[str, Any]
+        self, triggers: dict[str, Any], workflow: dict[str, Any]
     ) -> None:
         """A rollback through `scripts/deploy.sh` pulls `sha-<short>` and builds nothing.
 
@@ -134,7 +131,10 @@ class TestOnlyThisRepositoryCanPublish:
         tag - so the dispatch takes the commit to publish, and the resolve step
         holds it to the same on-`main` rule as everything else.
         """
-        assert "sha" in triggers["workflow_dispatch"]["inputs"]
+        assert "images-backfill" in triggers["repository_dispatch"]["types"]
+        pin = next(step for step in workflow["jobs"]["resolve"]["steps"] if step.get("id") == "pin")
+        assert '[[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]' in pin["run"]
+        assert '[ "$sha" = "$expected_sha" ]' in pin["run"]
 
 
 class TestOnePublishPerCommit:
@@ -149,7 +149,10 @@ class TestOnePublishPerCommit:
         the group still serialises a push and a dispatch re-run of one commit.
         """
         concurrency = workflow["concurrency"]
-        assert "github.sha" in concurrency["group"]
+        assert concurrency["group"] == (
+            "images-${{ github.event.client_payload.sha || github.sha }}"
+        )
+        assert "github.event.client_payload.tag" not in concurrency["group"]
         assert "github.ref" not in concurrency["group"]
         assert concurrency["cancel-in-progress"] is False
 
@@ -264,7 +267,8 @@ class TestTheReleaseCarriesAnInventory:
         assert set(job["strategy"]["matrix"]["arch"]) == {"amd64", "arm64"}
         generate = next(step for step in job["steps"] if "syft scan" in step.get("run", ""))
         assert "--platform" in generate["run"]
-        assert "${{ matrix.arch }}" in generate["run"]
+        assert generate["env"]["TARGET_ARCH"] == "${{ matrix.arch }}"
+        assert "$TARGET_ARCH" in generate["run"]
 
     def test_it_reads_the_published_image_rather_than_the_tree(
         self, workflow: dict[str, Any]
@@ -301,7 +305,7 @@ class TestTheReleaseCarriesAnInventory:
             for step in workflow["jobs"]["sbom"]["steps"]
             if "gh release upload" in step.get("run", "")
         )
-        assert upload["if"] == "startsWith(github.ref, 'refs/tags/v')"
+        assert upload["if"] == "needs.resolve.outputs.release_tag != ''"
 
     def test_only_the_job_that_writes_a_release_holds_contents_write(
         self, workflow: dict[str, Any]
@@ -389,7 +393,7 @@ class TestPublishedImageSignatures:
             "SHORT": "1234567",
             "SOURCE_SHA": "b" * 40,
             "GITHUB_REPOSITORY": "vstorm-co/agenticos",
-            "GITHUB_REF": "refs/tags/v1.96.0",
+            "GITHUB_REF": "refs/heads/main",
         }
         result = subprocess.run(
             ["/bin/bash", "-c", script], env=env, capture_output=True, text=True
@@ -415,7 +419,7 @@ class TestPublishedImageSignatures:
                 in recorded[1]
             )
             assert (
-                "--certificate-identity https://github.com/vstorm-co/agenticos/.github/workflows/images.yml@refs/tags/v1.96.0"
+                "--certificate-identity https://github.com/vstorm-co/agenticos/.github/workflows/images.yml@refs/heads/main"
                 in recorded[1]
             )
             assert recorded[1].endswith("ghcr.io/vstorm-co/agenticos-backend@" + digest)

@@ -1,5 +1,5 @@
 ---
-source_sha: "98b351796193"
+source_sha: "5e0a4acd6c07"
 ---
 
 # Gałęzie i to, co je chroni { #branches-and-what-protects-them }
@@ -14,12 +14,12 @@ feat/… fix/… ──pull request──▶ main
 tagi. Wszystko, co do niego trafia, trafia jako spłaszczony przez squash commit
 z krótko żyjącej gałęzi, po tym jak CI przebiegło na pull requeście.
 
-Push do `main` i tag `v*` publikują dodatkowo dwa obrazy kontenerów —
-`ghcr.io/vstorm-co/agenticos-backend` i `-frontend`, `edge` oraz `sha-<short>`
-z gałęzi, wersję i `latest` z tagu — przez `.github/workflows/images.yml`. Ten
+Push do `main` publikuje `edge` oraz `sha-<short>`. Po opublikowaniu stabilnego
+wydania zaufany dispatch repozytorium `release-published` publikuje wersję i
+`latest` z przejrzanego `main` przez `.github/workflows/images.yml`. Ten
 workflow nie ma wyzwalacza na pull request, więc fork nie opublikuje niczego pod
-nazwą organizacji, i odrzuca commit, którego nie ma na `main`, więc tag
-wypchnięty z gałęzi też nie przesunie `latest`;
+nazwą organizacji, i odrzuca commit, którego nie ma na `main`. Workflow wybrany
+przez tag nie może publikować.
 [Wdrożenie](deploy.md#the-images) opisuje, co je pobiera.
 
 Nie ma gałęzi `dev`. Przez chwilę była: praca lądowała na niej i docierała do
@@ -396,7 +396,7 @@ Proces zespołu:
 2. Oznacz PR jako Ready for review, aby uruchomić pełne odpowiednie CI i CodeQL.
 3. Scalaj każdy sprawdzony PR z zielonymi kontrolami osobno. Nie czekaj na wydanie poprzedniego PR-a.
 4. Raz dziennie przygotuj jeden cut ze wszystkich scalonych zmian w Unreleased. Funkcje i zmiany niekompatybilne wymagają minor, a same poprawki patch.
-5. Przed publikacją wymagaj udanego CI i CodeQL dla SHA scalenia cuta, z dozwolonym ponownym użyciem sprawdzonych wyników. Opublikuj release i tag razem. Wdrożenie produkcyjne nadal wymaga osobnej akceptacji.
+5. Przed publikacją wymagaj udanego CI i CodeQL dla SHA scalenia cuta, z dozwolonym ponownym użyciem sprawdzonych wyników. Opublikuj release i tag razem, a następnie wyślij zaufany dispatch `release-published`. Wdrożenie produkcyjne nadal wymaga osobnej akceptacji.
 6. Pilne hotfixy wydawaj od razu, poza dziennym rytmem, z tym samym review, kontrolami, cutem i akceptacją.
 
 Stacked PR-y scalaj w kolejności zależności; mogą trafić do wspólnego wydania.
@@ -410,7 +410,7 @@ Wybierz największą dostarczaną zmianę: `make release-cut BUMP=patch` lub
 utworzyć osobny worktree, zmienić changelog i trzy wersje aplikacji, zrobić commit,
 push i otworzyć PR przez Twoje konto `gh`. Narzędzie odrzuca pustą sekcję
 Unreleased i równoległe otwarte PR-y cut. Nie scala ani nie publikuje. Po scaleniu
-cut utwórz release razem z tagiem, wskazując commit tego merge'a, zgodnie z `AGENTS.md`.
+cut utwórz release razem z tagiem, wskazując commit tego merge'a, i wyślij dispatch opisany w `AGENTS.md`.
 
 CI i CodeQL rozpoznają cut przez rzeczywiste drzewa git. Różnić mogą się tylko
 CHANGELOG i wersje aplikacji; zależności, konfiguracja, tryby plików i pozostały
@@ -438,6 +438,7 @@ odświeża pakiety. Aliasy SHA i wersji pozostają dostępne dla wdrożeń i rol
 
 Wdrożenie produkcyjne proponowane jest po publikacji stabilnego release'u.
 Draft i prerelease go nie proponują. Zostają zatwierdzenie produkcji, kontrola
-przynależności do main i ręczny `workflow_dispatch`; przy rollbacku wskaż commit
-lub tag. Monitor kolejki porównuje stan z najnowszym stabilnym wydaniem, zamiast
-z niewydanymi commitami main, a po ręcznym wdrożeniu zgłasza nieznane opóźnienie.
+przynależności do main; ręczny dispatch z wyborem gałęzi jest wyłączony. Rollback
+używa sprawdzonej procedury wdrożenia i jawnego SHA zmergowanego commita. Monitor
+kolejki porównuje stan z najnowszym stabilnym wydaniem zamiast z niewydanymi
+commitami main.

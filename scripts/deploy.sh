@@ -445,7 +445,7 @@ for image in "${IMAGES[@]}"; do
         echo "  $ref is not in the registry after 20 minutes."
         echo "  If the Images workflow never ran for $SHA - a commit older than it, or a run that was lost -"
         echo "  publish it first, then deploy again:"
-        echo "    gh workflow run images.yml --repo $AGENTICOS_SOURCE_REPOSITORY --ref main -f sha=$SHA"
+        echo "    gh api --method POST repos/$AGENTICOS_SOURCE_REPOSITORY/dispatches -f event_type=images-backfill -f 'client_payload[sha]=$SHA'"
       } >&2
       exit 1
     fi
