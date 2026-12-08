@@ -79,17 +79,29 @@ async fn verify(app: &tauri::AppHandle, address: &str) -> Result<(), String> {
         &call("Page.navigate", json!({"url":format!("{address}redirect")})),
     )
     .await?;
+    let mut redirected = false;
     for _ in 0..100 {
-        let location = native_browser::run(
+        let document = native_browser::run(
             app,
             "browser.command",
-            &call("Runtime.evaluate", json!({"expression":"location.pathname"})),
+            &call(
+                "Runtime.evaluate",
+                json!({"expression":"({path:location.pathname,ready:document.readyState,button:document.querySelector('button')?.textContent || ''})"}),
+            ),
         )
         .await;
-        if matches!(location, Ok(ref reply) if reply["result"]["value"] == "/after-redirect") {
+        if matches!(document, Ok(ref reply)
+            if reply["result"]["value"]["path"] == "/after-redirect"
+                && reply["result"]["value"]["ready"] == "complete"
+                && reply["result"]["value"]["button"] == "Open")
+        {
+            redirected = true;
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if !redirected {
+        return Err("The redirected native fixture did not become ready".into());
     }
     let control = native_browser::run(
         app,

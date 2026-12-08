@@ -147,7 +147,10 @@ def test_shards_preserve_required_contexts_and_isolation() -> None:
     assert "build-frontend" in jobs["e2e-shards"]["needs"]
     for name in ("backend-shards", "e2e-shards"):
         postgres = jobs[name]["services"]["postgres"]
-        assert postgres["image"] == "pgvector/pgvector:pg16"
+        image = postgres["image"]
+        tag, digest = image.split("@sha256:", 1)
+        assert tag == "pgvector/pgvector:pg16"
+        assert len(digest) == 64 and all(character in "0123456789abcdef" for character in digest)
         assert "--tmpfs /var/lib/postgresql/data" in postgres["options"]
 
 
