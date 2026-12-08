@@ -1,4 +1,4 @@
-<!-- source_sha: f040fca930af -->
+<!-- source_sha: 87a6b7e7e838 -->
 
 <div align="center">
 
@@ -53,6 +53,15 @@
 <p><sub>Bu README Türkçedir. Türkçe çevirisi bulunmayan dokümantasyon bağlantıları İngilizce sayfalara gider.</sub></p>
 
 </div>
+
+> [!IMPORTANT]
+> Bu depo, AgenticOS üst projesini temel alan ve `sir0cc0-app` tarafından sürdürülen
+> resmi olmayan değiştirilmiş bir dağıtımdır. Geçerli varsayılan dal, güvenli
+> yayımlama için sertleştirmeleri içerir. Rusça yerelleştirme Pull Request 3'te
+> beklemektedir ve birleştirilene kadar geçerli varsayılan dala dahil değildir.
+> Bu depo Vstorm ile bağlantılı değildir ve Vstorm tarafından desteklenmemektedir.
+> Ayrıntılar için
+> [MODIFICATIONS.md](MODIFICATIONS.md) ve [NOTICE](NOTICE) dosyalarına bakın.
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Tam AgenticOS sohbetinde hazırlanmış Revenue Pulse satış değerlendirmesi: hedefe karşı gelir ve ekip katkısı." width="100%"></a>
 

@@ -6,11 +6,25 @@ This product includes software developed at Vstorm (https://vstorm.co).
 Licensed under the Apache License, Version 2.0. See the LICENSE file for the
 full terms.
 
+Modified distribution maintained by sir0cc0-app
+
+This repository is an unofficial modified distribution of AgenticOS. The current
+default branch includes CI, release, image-publication, deployment and documentation
+hardening. Russian localization, locale behavior and desktop support are pending
+in Pull Request 3 and are not part of the current default branch until merged.
+The modifications and their provenance are described in MODIFICATIONS.md and the
+Git history.
+
+This distribution is not affiliated with or endorsed by Vstorm. The AgenticOS
+and Vstorm names are used only to identify the origin of the upstream work.
+
 Russian localization
 
-Russian-language localization includes work by Sukharev Andrey, adapted from the
-public `SukharevAndrey/agenticos` branch `feat/ru-console`. The adapted commits
-preserve the original author and identify their source commits in Git history.
+The Russian-language localization pending in Pull Request 3 includes work by
+Sukharev Andrey, adapted from the public `SukharevAndrey/agenticos` branch
+`feat/ru-console`. It is not part of the current default branch until merged. The
+adapted commits preserve the original author and identify their source commits in
+Git history.
 
 --------------------------------------------------------------------------------
 

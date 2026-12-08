@@ -1,4 +1,4 @@
-<!-- source_sha: f040fca930af -->
+<!-- source_sha: 87a6b7e7e838 -->
 
 <div align="center">
 
@@ -51,6 +51,15 @@
 </p>
 
 </div>
+
+> [!IMPORTANT]
+> To nieoficjalna, zmodyfikowana dystrybucja utrzymywana przez `sir0cc0-app`,
+> oparta na projekcie AgenticOS upstream. Obecna gałąź domyślna zawiera
+> zabezpieczenia przygotowujące do publicznego udostępnienia. Rosyjska lokalizacja
+> oczekuje w Pull Request 3 i nie należy do obecnej gałęzi domyślnej, dopóki nie
+> zostanie scalona. Repozytorium nie jest powiązane z Vstorm ani przez Vstorm
+> wspierane. Zobacz
+> [MODIFICATIONS.md](MODIFICATIONS.md) i [NOTICE](NOTICE).
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Przygotowany przegląd Revenue Pulse w pełnym oknie chatu AgenticOS: przychód względem celu i udział zespołu." width="100%"></a>
 
