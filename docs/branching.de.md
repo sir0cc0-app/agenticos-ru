@@ -1,5 +1,5 @@
 ---
-source_sha: "98b351796193"
+source_sha: "5e0a4acd6c07"
 ---
 
 # Branches und was sie schützt { #branches-and-what-protects-them }
@@ -14,13 +14,13 @@ feat/… fix/… ──pull request──▶ main
 geschnitten werden. Alles, was dorthin gelangt, tut das als gequetschter Commit
 aus einem kurzlebigen Branch, nachdem die CI am Pull Request gelaufen ist.
 
-Ein Push auf `main` und ein `v*`-Tag veröffentlichen außerdem jeweils die beiden
-Container-Images - `ghcr.io/vstorm-co/agenticos-backend` und `-frontend`, `edge`
-und `sha-<short>` aus dem Branch, die Version und `latest` aus dem Tag - über
+Ein Push auf `main` veröffentlicht `edge` und `sha-<short>`. Nach der Veröffentlichung
+eines stabilen Releases veröffentlicht ein vertrauenswürdiger `release-published`
+Repository-Dispatch Version und `latest` aus dem geprüften `main` über
 `.github/workflows/images.yml`. Der Workflow hat keinen Pull-Request-Trigger,
 also kann ein Fork nichts unter dem Namen der Organisation veröffentlichen, und
-er weist einen Commit ab, der nicht auf `main` liegt, sodass auch ein aus einem
-Branch gepushter Tag `latest` nicht verschieben kann;
+er weist einen Commit ab, der nicht auf `main` liegt. Ein vom Tag ausgewählter
+Workflow kann gar nicht veröffentlichen.
 [Deploy](deploy.md#the-images) sagt, was sie zieht.
 
 Es gibt kein `dev`. Kurzzeitig gab es das: Arbeit landete dort und erreichte
@@ -406,7 +406,7 @@ Veröffentlichung. Der Teamablauf:
 2. Markiere den PR als Ready for review, um das vollständige passende CI und CodeQL zu starten.
 3. Merge jeden geprüften PR mit grünen Checks einzeln. Warte nicht auf das Release des vorherigen PRs.
 4. Bereite einmal täglich einen Cut aller gemergten Unreleased-Änderungen vor. Funktionen und inkompatible Änderungen erfordern Minor, reine Fehlerkorrekturen Patch.
-5. Verlange vor der Veröffentlichung erfolgreiches CI und CodeQL für die Merge-SHA des Cuts, einschließlich zulässiger Wiederverwendung geprüfter Ergebnisse. Veröffentliche Release und Tag zusammen. Das Produktionsdeployment behält seine separate Freigabe.
+5. Verlange vor der Veröffentlichung erfolgreiches CI und CodeQL für die Merge-SHA des Cuts, einschließlich zulässiger Wiederverwendung geprüfter Ergebnisse. Veröffentliche Release und Tag zusammen und sende danach den vertrauenswürdigen `release-published` Repository-Dispatch. Das Produktionsdeployment behält seine separate Freigabe.
 6. Veröffentliche dringende Hotfixes sofort außerhalb des Tagesrhythmus mit demselben Review, Prüfungen, Cut und Freigabeprozess.
 
 Gestapelte PRs werden in Abhängigkeitsreihenfolge gemergt und können ein Release
@@ -421,7 +421,7 @@ oder `BUMP=minor` zeigt einen Plan vom aktualisierten `origin/main`.
 Anwendungsversionen, committet, pusht und öffnet den PR mit Ihrer `gh`-Anmeldung.
 Leere Unreleased-Abschnitte und gleichzeitig offene Cut-PRs werden abgelehnt.
 Das Werkzeug mergt und veröffentlicht nichts. Nach dem Merge Release und Tag
-gemeinsam auf dem Cut-Merge-Commit erstellen, wie in `AGENTS.md` beschrieben.
+gemeinsam auf dem Cut-Merge-Commit erstellen und den Dispatch aus `AGENTS.md` senden.
 
 CI und CodeQL erkennen Cuts anhand der tatsächlichen Git-Bäume. Nur CHANGELOG und
 Anwendungsversionen dürfen abweichen; Abhängigkeiten, Konfiguration, Dateimodi und
@@ -451,7 +451,7 @@ aktualisiert Pakete. SHA- und Versions-Aliase bleiben für Deployment und Rollba
 
 Ein Produktionsdeployment wird beim Veröffentlichen eines stabilen Releases
 angeboten, nicht bei Entwürfen oder Vorabversionen. Produktionsfreigabe,
-Main-Abstammungsprüfung und manueller `workflow_dispatch` bleiben erhalten;
-für Rollbacks Commit oder Tag explizit wählen. Der Queue-Wächter vergleicht mit
-dem neuesten stabilen Release statt unveröffentlichten Main-Commits und meldet
-nach einem manuellen Deployment einen unbekannten Rückstand.
+Main-Abstammungsprüfung bleiben erhalten; branch-auswählbarer manueller Dispatch
+ist deaktiviert. Rollbacks verwenden das geprüfte Deploy-Verfahren mit einem
+expliziten gemergten Commit-SHA. Der Queue-Wächter vergleicht mit dem neuesten
+stabilen Release statt unveröffentlichten Main-Commits.

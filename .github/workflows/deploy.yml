@@ -1,24 +1,19 @@
 name: Deploy
+run-name: Deploy ${{ github.event.client_payload.tag }}
 
-# Every published stable release offers itself for deployment; **somebody has to approve
+# A maintainer dispatches a published stable tag as data to the reviewed default-
+# branch workflow; **somebody has to approve
 # it before anything reaches the server.** The gate is not in this file and
 # cannot be - it is the `production` environment's *required reviewers* rule,
 # configured in the repository's settings. Without that rule this workflow
 # deploys every published release unattended, which is the one failure mode worth knowing
 # about here: the safety is a setting, not a step.
 #
-# `workflow_dispatch` is the same job with a ref you pick - a rollback, or a
-# redeploy after changing something on the host - and it passes through the same
-# approval.
+# Branch- and tag-selected privileged triggers are deliberately disabled. The
+# repository dispatch always loads this workflow from the reviewed default branch.
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: "Commit or tag to deploy (default: the branch this is run from)"
-        required: false
-        type: string
+  repository_dispatch:
+    types: [release-published]
 
 # One deploy at a time, and **never cancel one in flight**. Half a deploy is a
 # stack whose API has been rebuilt and whose migrations have not - so a second
@@ -41,19 +36,16 @@ permissions:
   contents: read
 
 jobs:
-  # Resolves the ref and proves it is already on `main`. Deliberately *before*
-  # the environment gate and holding no secrets: a `workflow_dispatch` takes a
-  # ref, a ref can be a branch or a tag, and both move - so approving "deploy
-  # this tag" and then moving the tag would put unreviewed code on the server
-  # with one approval spent on something else. What is approved below is a
-  # digest this job has already checked.
+  # Resolves the release tag and proves it is already on `main`. Deliberately
+  # *before* the environment gate and holding no secrets: tags can move, so what
+  # is approved below is a digest this job has already checked.
   resolve:
     name: Resolve the commit
-    if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
+      procedure_sha: ${{ steps.pin.outputs.procedure_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,10 +56,17 @@ jobs:
       - name: Pin it
         id: pin
         env:
-          REF: ${{ github.event.release.tag_name || inputs.ref || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.client_payload.tag }}
+          EXPECTED_SHA: ${{ github.event.client_payload.sha }}
         run: |
           set -euo pipefail
+          [[ "$REF" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$REF" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false and .prerelease == false and .published_at != null' "$RUNNER_TEMP/release.json"
           sha=$(git rev-parse --verify "$REF^{commit}")
+          [ "$sha" = "$EXPECTED_SHA" ]
           # `main` rather than the default branch by name from the API: this
           # workflow only ever deploys what merged, and a repository that renamed
           # its branch would rather fail here than deploy something else.
@@ -75,7 +74,9 @@ jobs:
             echo "::error::$REF ($sha) is not an ancestor of main - only merged commits are deployable" >&2
             exit 1
           fi
+          procedure_sha=$(git rev-parse origin/main)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "procedure_sha=$procedure_sha" >> "$GITHUB_OUTPUT"
           echo "Deploying $(git --no-pager log --oneline -1 "$sha")"
 
   deploy:
@@ -91,12 +92,14 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      # **This workflow's own ref, not the commit being deployed.** The script is
-      # the deploy *procedure*, and taking it from the deployed commit means a
-      # rollback to anything older than it has no script to run - which is the
-      # one moment a rollback is being attempted.
+      # Use an immutable snapshot of the reviewed default branch as the deploy
+      # procedure. The release commit remains the target in SHA below. Taking
+      # the script from a selected workflow ref would expose production SSH
+      # credentials to unreviewed code; taking it from an old rollback target
+      # could also resurrect an obsolete procedure.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.resolve.outputs.procedure_sha }}
           # Nothing here pushes, and this job holds a key to a production host -
           # so the token that checkout would otherwise leave in `.git/config` is
           # one more credential in the same process for no reason.

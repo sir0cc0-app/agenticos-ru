@@ -1,5 +1,5 @@
 ---
-source_sha: "7bc9680c19e3"
+source_sha: "bef60b025c9d"
 ---
 
 # Automatyczny przegląd pull requestów { #automated-pull-request-review }
@@ -31,17 +31,15 @@ wyłącza żadnego z istniejących recenzentów.
 
 ## Niestandardowy workflow przeglądu { #custom-review-workflow }
 
-!!! warning "Niestandardowy workflow jest wyłączony na pull requestach — [#311](https://github.com/vstorm-co/agenticos/issues/311)"
+!!! warning "Niestandardowy workflow jest wyłączony w tym publicznym mirrorze"
 
     Od wieczora 2026-08-05 każdy run umierał jakieś dwanaście sekund po wejściu
     w `Review the diff` (`codex exited with code 1`), kończył się statusem
     `success` i publikował „the reviewer did not produce a result" — więc
     jedenaście pull requestów zostało zmerge'owanych bez przeglądu i nic nie
-    mówiło, że recenzent jest zepsuty, a nie po prostu milczy. Trigger
-    `pull_request` został usunięty, dopóki nie zrozumiemy przyczyny;
-    `workflow_dispatch` nadal działa, do testowania poprawki. Wszystko poniżej
-    opisuje workflow tak, jak będzie się zachowywał po przywróceniu triggera,
-    a [Kiedy się uruchamia](#when-it-runs) mówi, co działa dzisiaj.
+    mówiło, że recenzent jest zepsuty, a nie po prostu milczy. Definicja jest
+    przechowywana poza katalogiem wykonywalnych workflow, w
+    `.github/disabled-workflows/ai-review.yml`.
 
     Połowa #311 dotycząca **raportowania** jest naprawiona: run, który niczego
     nie zrecenzował, teraz kończy się błędem i mówi, który etap się wysypał,
@@ -51,8 +49,8 @@ wyłącza żadnego z istniejących recenzentów.
     configured enforced spend limit`, a to ustawienie projektu w OpenAI, nie
     w tym repozytorium.
 
-    Ten niestandardowy workflow nie recenzuje automatycznie pull requestów,
-    dopóki jego trigger nie zostanie przywrócony. Nadal dostępne są przegląd
+    Ten niestandardowy workflow nie recenzuje pull requestów, dopóki nie zostanie
+    przywrócony za sprawdzonymi regułami środowiska. Nadal dostępne są przegląd
     człowieka i lokalna komenda `/review` w `.claude/commands/review.md`;
     oddzielnie zainstalowane integracje GitHub działają niezależnie.
 
@@ -92,16 +90,13 @@ to druga połowa tej strony.
 
 | Trigger | Kto | Uwaga |
 |---|---|---|
-| `workflow_dispatch` z numerem pull requesta | dostęp write | Ręcznie, do testów. **Jedyny trigger tego workflow działający dzisiaj** |
-| Pull request zostaje otwarty, otwarty ponownie albo oznaczony jako gotowy | automatycznie | Drafty są pomijane. Usunięte przez [#311](https://github.com/vstorm-co/agenticos/issues/311) |
-| Zostaje dodana etykieta `ai-review` | każdy z dostępem write | Na żądanie. Usunięte przez [#311](https://github.com/vstorm-co/agenticos/issues/311) |
+| Brak | nie dotyczy | Wykonywalny workflow jest bezpiecznym wyłączonym stubem |
+| Pull request zostaje otwarty, otwarty ponownie albo oznaczony jako gotowy | automatycznie | Planowane po ponownym przeglądzie bezpieczeństwa |
+| Zostaje dodana etykieta `ai-review` | każdy z dostępem write | Planowane na tym samym chronionym triggerze pull requesta |
 
-Dwa ostatnie wiersze opisują to, co workflow robi, gdy jest w nim trigger
-`pull_request`. Przywrócenie ich to wstawienie z powrotem dwóch linii na górze
-`.github/workflows/ai-review.yml` — bramka etykiety, bramka draftu i odmowa dla
-forka zostały na miejscu, więc nic więcej nie trzeba odbudowywać. Dodanie
-etykiety dzisiaj nie robi zupełnie nic i o to właśnie chodzi: widać, że nie
-działa, zamiast żeby działało i nic nie raportowało.
+Dwa ostatnie wiersze opisują definicję zachowaną w
+`.github/disabled-workflows/ai-review.yml`. Ponowne włączenie wymaga przeglądu
+bezpieczeństwa i chronionych reguł środowiska. Dziś etykieta nic nie robi.
 
 Celowo **nie** na `synchronize`. Dwoje programistów, kilkanaście pushów na jeden
 pull request: przegląd przy każdym z nich to przegląd, którego nikt nie czyta.
@@ -135,7 +130,7 @@ komentarza sprawdzał przez `author_association`.
 
 ## Trzy joby i dlaczego { #the-three-jobs-and-why }
 
-`.github/workflows/ai-review.yml` dzieli pracę według uprawnień, bo środkowy job
+`.github/disabled-workflows/ai-review.yml` dzieli pracę według uprawnień, bo środkowy job
 uruchamia model na kodzie, który kontroluje pull request.
 
 ```mermaid

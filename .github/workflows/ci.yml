@@ -187,7 +187,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           # Caches `~/.cache/uv`, keyed on `**/uv.lock`. Without it every job
           # re-resolved and re-downloaded all 278 locked packages, five times per
           # run across this workflow. See #317.
@@ -260,7 +260,7 @@ jobs:
         # is written to, and stock postgres answers `extension "vector" is
         # not available` — so an ingestion test would 500 before asserting
         # anything, and the E2E upload journey could never run at all.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -276,7 +276,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -305,7 +305,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -377,7 +377,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -672,7 +672,7 @@ jobs:
         # is written to, and stock postgres answers `extension "vector" is
         # not available` — so an ingestion test would 500 before asserting
         # anything, and the E2E upload journey could never run at all.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -686,7 +686,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -718,7 +718,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -855,11 +855,12 @@ jobs:
         # `webServer` in playwright.config.ts starts `next start` and waits for
         # it. This job used to run with no frontend at all: `webServer` was
         # disabled under CI, so Playwright drove a closed port.
-        run: bun run test:e2e --shard=${{ matrix.shard }}/4
+        run: bun run test:e2e --shard="$E2E_SHARD/4"
         working-directory: frontend
         env:
           CI: true
           E2E_WORKER: "1"
+          E2E_SHARD: ${{ matrix.shard }}
           # No provider key here, and none needed. The full journey runs an agent
           # against `e2e/stub-model-server.ts`, an OpenAI-compatible server
           # Playwright starts beside the app - so the one spec covering the seams
@@ -934,7 +935,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -1000,7 +1001,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python

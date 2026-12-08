@@ -1,5 +1,5 @@
 ---
-source_sha: "f2aed7ebed0e"
+source_sha: "e2192da1cdc5"
 ---
 
 # Wdrożenie na serwer { #deploy-to-a-server }
@@ -242,16 +242,15 @@ Compose czytają tag z `AGENTICOS_VERSION` w `backend/.env` i domyślnie biorą
 Trzy reguły, których trzyma się workflow, każda warta poznania przed poleganiem na
 tagu:
 
-- **Publikowany jest wyłącznie commit z `main`.** Tag `v*` wypchnięty z brancha
-  albo uruchomienie zlecone na branchu zostaje odrzucone, zanim cokolwiek zostanie
-  zbudowane - więc `latest` nie może przejść przez granicę pull requesta.
+- **Publikowany jest wyłącznie commit z `main`.** Zdarzenia wydania i odzyskiwania
+  ładują workflow ze sprawdzonej gałęzi domyślnej, a następnie odrzucają każdy cel
+  spoza `main`.
 - **Wydanie na commicie, który `main` już zbudował, nie jest budowane ponownie.**
   Jego manifest `sha-<short>` dostaje wersję i `latest` jako dodatkowe nazwy, więc
   digesty, na których host się przypiął, są dokładnie tymi, które nazywa wydanie.
-- **Commitowi bez obrazów można je dać.** Uruchom workflow ręcznie z jego wejściem
-  `sha` - `gh workflow run images.yml --ref main -f sha=<commit>` - a opublikuje on
-  tag `sha-<short>` tego commita i nic, co się przesuwa. To ścieżka dla commita
-  starszego niż workflow oraz dla takiego, którego uruchomienie zostało utracone.
+- **Commitowi bez obrazów można je dać.** Wyślij zaufane zdarzenie gałęzi domyślnej:
+  `gh api --method POST repos/OWNER/REPO/dispatches -f event_type=images-backfill -f 'client_payload[sha]=<commit>'`.
+  Publikuje ono wyłącznie niezmienny tag `sha-<short>`.
 
 !!! warning "Przypnij wydanie na hoście, na którym ci zależy"
 
@@ -703,9 +702,21 @@ instalację.
 
 ### Z GitHuba, z zatwierdzeniem { #from-github-with-an-approval }
 
-`.github/workflows/deploy.yml` oferuje każde opublikowane stabilne wydanie do wdrożenia i czeka,
-aż ktoś to zatwierdzi. Ta bramka jest **ustawieniem repozytorium, a nie krokiem w
-pliku** — bez niej workflow wdraża każde opublikowane stabilne wydanie bez nadzoru.
+Po opublikowaniu stabilnego wydania wyślij jedno zaufane zdarzenie z domyślnej gałęzi:
+
+```bash
+gh api --method POST repos/OWNER/REPO/dispatches \
+  -f event_type=release-published \
+  -f 'client_payload[tag]=vX.Y.Z' \
+  -f 'client_payload[sha]=<40-znakowy SHA commita scalającego cut>'
+```
+
+Zdarzenie uruchamia `deploy.yml`, `images.yml` i `app-release.yml` z przejrzanego
+`main`. Każdy workflow sprawdza opublikowane stabilne wydanie, niezmienny commit
+tagu, jego zgodność z podanym pełnym SHA oraz jego obecność w `main`. Następnie
+`deploy.yml` czeka na zatwierdzenie.
+Ta bramka jest **ustawieniem repozytorium, a nie krokiem w pliku**; bez niej każde
+wysłane stabilne wydanie zostanie wdrożone bez nadzoru.
 
 Skonfiguruj to raz:
 
@@ -733,17 +744,22 @@ Skonfiguruj to raz:
     zostawione: co sześć godzin anuluje uruchomienie Deploy czekające na
     zatwierdzenie dłużej niż dwanaście i zakłada zgłoszenie z nazwą tego
     uruchomienia oraz z tym, ile commitów dzieli najnowsze stabilne wydanie od ostatniego udanego
-    wdrożenia. Niczego nie zatwierdza i niczego nie wdraża — opróżnia kolejkę, żeby
-    następne opublikowane wydanie dotarło do bramki, i mówi, że to zrobił. Ręcznie uruchamiasz je
-    przez `gh workflow run deploy-queue.yml`.
+    wdrożenia. Niczego nie zatwierdza i niczego nie wdraża — usuwa stary blokujący
+    przebieg, aby bieżące uruchomienie najnowszego wydania mogło przejść dalej, i
+    zgłasza wynik. Ponowienie jest tylko rozwiązaniem awaryjnym, gdy ponowny odczyt
+    po anulowaniu nie znajduje aktywnego przebiegu dla najnowszego tagu i wybiera
+    zakończony zaufany przebieg wydania.
 
 !!! danger "Zatwierdzanie z kolejki środowiska zatwierdza **najstarsze** uruchomienie"
 
     Czyli to nieaktualne. Późne zatwierdzenie wydane tam wdraża commit z chwili,
     w której kolejka się zakleszczyła, a nie ten dopiero co wypchnięty — tak właśnie
     na ten serwer trafił commit sprzed dwóch tygodni. Zatwierdzaj ze strony
-    uruchomienia dla commita, o który ci chodzi, albo zacznij nowe przez
-    `gh workflow run deploy.yml --ref main -f ref=v1.34.3` i zatwierdź je.
+    właściwe uruchomienie. Po anulowaniu starego uruchomienia otwórz najnowszy
+    przebieg zaufanego dispatchu wydania. Jeśli jest aktywny, nie uruchamiaj go
+    ponownie; zatwierdź go, gdy pojawi się **Review deployments**, albo pozwól mu
+    kontynuować. `gh run rerun <run-id>` stosuj tylko wtedy, gdy nie ma aktywnego
+    przebiegu, a najnowszy jest już zakończony.
 
 | Sekret | Co |
 |---|---|
@@ -767,10 +783,10 @@ cat deploy_key                           # → DEPLOY_SSH_KEY, then delete it lo
     dokładnie temu, czemu klucz hosta ma zapobiegać. Zeskanuj raz, skądś, komu
     ufasz, i zapisz odpowiedź.
 
-Pojawia się wtedy uruchomienie z **Review deployments**; zatwierdzenie go
-uruchamia job. `workflow_dispatch` uruchamia ten sam job wobec wskazanego przez
-ciebie refa, i tak właśnie robi się rollback, a przechodzi on przez to samo
-zatwierdzenie.
+Zaufany dispatch `release-published` dla opublikowanego stabilnego wydania tworzy
+przebieg z **Review deployments**; zatwierdzenie uruchamia job. Dispatch z wyborem
+gałęzi oraz uprzywilejowany workflow wybrany przez tag są wyłączone.
+Rollback używa sprawdzonego `scripts/deploy.sh` z wcześniejszym commitem z `main`.
 
 ## Kopie zapasowe { #backups }
 
@@ -807,7 +823,7 @@ drodze.
 
 | | Jak |
 |---|---|
-| **Kod** | Wdróż poprzedni commit: `workflow_dispatch` z jego sha albo `scripts/deploy.sh`. Obrazy wciąż są w rejestrze, więc to pobranie, a nie budowanie. Commit bez obrazów `sha-<short>` - starszy niż `images.yml` albo taki, którego uruchomienie zaginęło - publikuje się najpierw przez `gh workflow run images.yml --ref main -f sha=<commit>`; wdrożenie nazywa tę komendę, kiedy przestaje czekać |
+| **Kod** | Uruchom sprawdzony `scripts/deploy.sh` z SHA poprzedniego zmergowanego commita. Brakujące obrazy `sha-<short>` opublikuj wcześniej przez opisany wyżej zaufany dispatch `images-backfill` |
 | **Schemat** | `agenticos db downgrade --revision=-1`, a potem wdróż kod, który do niego pasuje |
 | **Dane** | `pg_restore` ze zrzutu, a potem sprawdź migrację, której oczekuje kod |
 

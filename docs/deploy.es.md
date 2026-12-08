@@ -1,5 +1,5 @@
 ---
-source_sha: "f2aed7ebed0e"
+source_sha: "e2192da1cdc5"
 ---
 
 # Despliega en un servidor { #deploy-to-a-server }
@@ -250,18 +250,17 @@ por defecto usan `latest`.
 Tres reglas que mantiene el workflow, y las tres conviene conocerlas antes de
 fiarse de una etiqueta:
 
-- **Solo se publica un commit de `main`.** Una etiqueta `v*` empujada desde una
-  rama, o una ejecución lanzada sobre ella, se rechaza antes de construir nada -
-  así que `latest` no puede pasar la frontera de la pull request.
+- **Solo se publica un commit de `main`.** Los eventos de release y recuperación
+  cargan el workflow desde la rama predeterminada revisada y después rechazan
+  cualquier objetivo que no pertenezca a `main`.
 - **Una release sobre un commit que `main` ya construyó no se reconstruye.** Su
   manifiesto `sha-<short>` recibe la versión y `latest` como nombres adicionales,
   así que los digests a los que un host se fijó son exactamente los que nombra la
   release.
-- **A un commit sin imágenes se le pueden dar.** Ejecuta el workflow a mano con
-  su entrada `sha` - `gh workflow run images.yml --ref main -f sha=<commit>` - y
-  publica la etiqueta `sha-<short>` de ese commit y nada que se mueva. Ese es el
-  camino para un commit más antiguo que el workflow, y para uno cuya ejecución se
-  perdió.
+- **A un commit sin imágenes se le pueden dar.** Envía el evento seguro de la rama
+  predeterminada con
+  `gh api --method POST repos/OWNER/REPO/dispatches -f event_type=images-backfill -f 'client_payload[sha]=<commit>'`.
+  Solo publica la etiqueta inmutable `sha-<short>`.
 
 !!! warning "Fija una release en un host que te importe"
 
@@ -732,10 +731,22 @@ del backend; completa primero la instalación inicial normal.
 
 ### Desde GitHub, con una aprobación { #from-github-with-an-approval }
 
-`.github/workflows/deploy.yml` ofrece cada release estable publicado para desplegarlo y
-espera a que alguien lo apruebe. Esa barrera es **un ajuste del repositorio, no
-un paso del archivo** — sin ella, el workflow despliega cada release estable publicado sin
-supervisión.
+Después de publicar un release estable, envía un único evento confiable de la rama
+predeterminada:
+
+```bash
+gh api --method POST repos/OWNER/REPO/dispatches \
+  -f event_type=release-published \
+  -f 'client_payload[tag]=vX.Y.Z' \
+  -f 'client_payload[sha]=<SHA completo de 40 caracteres del merge del cut>'
+```
+
+El evento inicia `deploy.yml`, `images.yml` y `app-release.yml` desde `main`
+revisada. Cada workflow verifica el release estable publicado, el commit inmutable
+del tag, su igualdad con el SHA completo indicado y que pertenezca a `main`. Después
+`deploy.yml` espera una aprobación. Esa
+barrera es **un ajuste del repositorio, no un paso del archivo**; sin ella, cada
+release estable enviado se despliega sin supervisión.
 
 Configúralo una vez:
 
@@ -763,16 +774,22 @@ Configúralo una vez:
     horas cancela una ejecución de Deploy que lleve más de doce esperando una
     aprobación, y abre una incidencia que nombra esa ejecución y dice cuánto se ha
     alejado el último release estable del último despliegue correcto. No aprueba nada ni despliega
-    nada — vacía la cola para que el siguiente release publicado llegue a la barrera, y dice
-    que lo ha hecho. A mano, con `gh workflow run deploy-queue.yml`.
+    nada — elimina el bloqueo obsoleto para que avance la ejecución actual del
+    último release, y comunica el resultado. Repetir una ejecución es solo el plan
+    alternativo cuando la nueva lectura posterior a la cancelación no encuentra
+    ninguna ejecución activa para la última etiqueta y selecciona una ejecución
+    confiable del release que ya terminó.
 
 !!! danger "Aprobar desde la cola del entorno aprueba la ejecución **más antigua**"
 
     Es decir, la obsoleta. Una aprobación tardía dada ahí despliega el commit del
     momento en que la cola se atascó, no el que se acaba de empujar — así llegó a
     este servidor un commit de hace dos semanas. Aprueba desde la página de la
-    ejecución del commit que quieres, o arranca una nueva con
-    `gh workflow run deploy.yml --ref main -f ref=v1.34.3` y aprueba esa.
+    ejecución que quieres. Después de cancelar una ejecución obsoleta, abre la
+    ejecución más reciente del dispatch confiable del release. Si sigue activa,
+    no la repitas: apruébala cuando aparezca **Review deployments** o deja que
+    continúe si ya está ejecutándose. Usa `gh run rerun <run-id>` solo cuando no
+    exista una ejecución activa y la más reciente ya haya terminado.
 
 | Secreto | Qué |
 |---|---|
@@ -796,9 +813,9 @@ cat deploy_key                           # → DEPLOY_SSH_KEY, then delete it lo
     esa dirección, que es justo lo que una clave de host existe para evitar.
     Escanea una vez, desde un sitio de confianza, y guarda la respuesta.
 
-Entonces aparece una ejecución con **Review deployments**; aprobarla arranca el
-job. `workflow_dispatch` ejecuta el mismo job contra una ref que tú indiques, que
-es como se hace una vuelta atrás, y pasa por la misma aprobación.
+Un release estable publicado crea una ejecución con **Review deployments**;
+aprobarla inicia el job. El dispatch manual que permite elegir rama está
+deshabilitado. Un rollback usa el `scripts/deploy.sh` revisado con un commit anterior de `main`.
 
 ## Copias de seguridad { #backups }
 
@@ -837,7 +854,7 @@ al pasar.
 
 | | Cómo |
 |---|---|
-| **Código** | Despliega el commit anterior: `workflow_dispatch` con su sha, o `scripts/deploy.sh`. Las imágenes siguen en el registro, así que esto es una descarga y no una construcción. Un commit sin imágenes `sha-<short>` - más antiguo que `images.yml`, o con su ejecución perdida - se publica primero con `gh workflow run images.yml --ref main -f sha=<commit>`; el despliegue nombra ese comando cuando se rinde de esperar |
+| **Código** | Ejecuta el `scripts/deploy.sh` revisado con el SHA del commit anterior ya fusionado. Si faltan imágenes `sha-<short>`, publícalas primero mediante el dispatch seguro `images-backfill` descrito arriba |
 | **Esquema** | `agenticos db downgrade --revision=-1`, y después despliega el código que le corresponde |
 | **Datos** | `pg_restore` del volcado, y después comprueba la migración que el código espera |
 

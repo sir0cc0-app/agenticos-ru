@@ -5,8 +5,7 @@
 # from `main` - a site that republished from every branch would show whatever was
 # most recently pushed rather than what is released.
 #
-# `workflow_dispatch` is there so the site can be published before `main` has the
-# code, which is the state a new repository is in.
+# Manual dispatch is disabled so Pages can only publish reviewed `main` content.
 #
 # One-time setup: Settings -> Pages -> Source -> "GitHub Actions". Without it the
 # deploy step fails with a 404 on the Pages API.
@@ -30,8 +29,6 @@ on:
       - "CHANGELOG.md"
       - "scripts/mkdocs_hooks.py"
       - "scripts/docs_i18n.py"
-  workflow_dispatch:
-
 # Read-only by default. `pages: write` and `id-token: write` belong to the deploy
 # job alone: granting them at the workflow level hands them to the build job too,
 # which only needs to read the checkout and produce an artifact.
@@ -55,7 +52,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
 
       - name: Set up Python
         run: uv python install 3.15

@@ -232,15 +232,16 @@ A release (`v0.0.380`) publishes `0.0.380` and moves `latest`; every commit on
 
 Three rules the workflow keeps, each worth knowing before relying on a tag:
 
-- **Only a commit on `main` is ever published.** A `v*` tag pushed from a branch,
-  or a run dispatched on one, is refused before anything is built - so `latest`
-  cannot get past the pull-request boundary.
+- **Only a commit on `main` is ever published.** Release and recovery events load
+  their workflow from the reviewed default branch, then refuse any target outside
+  `main`, so `latest` cannot get past the pull-request boundary.
 - **A release on a commit `main` already built is not rebuilt.** Its `sha-<short>`
   manifest gets the version and `latest` as extra names, so the digests a host
   pinned to are exactly the ones the release names.
-- **A commit with no images can be given them.** Run the workflow by hand with
-  its `sha` input - `gh workflow run images.yml --ref main -f sha=<commit>` - and
-  it publishes that commit's `sha-<short>` tag and nothing that moves. That is
+- **A commit with no images can be given them.** Send the trusted default-branch
+  recovery event with
+  `gh api --method POST repos/OWNER/REPO/dispatches -f event_type=images-backfill -f 'client_payload[sha]=<commit>'`.
+  It publishes that commit's `sha-<short>` tag and nothing that moves. That is
   the path for a commit older than the workflow, and for one whose run was lost.
 
 !!! warning "Pin a release on a host you care about"
@@ -689,9 +690,22 @@ backend image; complete the normal initial installation first.
 
 ### From GitHub, with an approval
 
-`.github/workflows/deploy.yml` offers each published stable release for deployment and
-waits for somebody to approve it. That gate is **a repository setting, not a step
-in the file** — without it, the workflow deploys each published stable release unattended.
+After publishing a stable release, send one trusted default-branch event:
+
+```bash
+gh api --method POST repos/OWNER/REPO/dispatches \
+  -f event_type=release-published \
+  -f 'client_payload[tag]=vX.Y.Z' \
+  -f 'client_payload[sha]=<40-char cut merge SHA>'
+```
+
+The event starts `.github/workflows/deploy.yml`, `images.yml` and `app-release.yml`
+from reviewed `main`. Each workflow verifies that the payload names a published,
+non-prerelease stable tag whose immutable commit exactly matches the supplied
+40-character SHA and is already on `main`.
+`deploy.yml` then offers that release for deployment and waits for somebody to
+approve it. That gate is **a repository setting, not a step in the file**; without
+it, the workflow deploys each dispatched stable release unattended.
 
 Set it up once:
 
@@ -716,17 +730,21 @@ Set it up once:
     `deploy-queue.yml` is what happens when it is left anyway: every six hours it
     cancels a Deploy run that has waited more than twelve for an approval, and
     opens an issue naming the run and how far the latest stable release has advanced from the last
-    successful deploy. It approves nothing and deploys nothing — it drains the
-    queue so the next published release reaches the gate, and says that it did. Run it by
-    hand with `gh workflow run deploy-queue.yml`.
+    successful deploy. It approves nothing and deploys nothing — it removes the
+    stale blocker so the latest release's current run can advance, then says what
+    happened. A rerun is only the fallback when the post-cancellation reread finds
+    no active run for the latest tag and selects a completed trusted release run.
 
 !!! danger "Approving from the environment's queue approves the **oldest** run"
 
     Which is the stale one. A late approval given there deploys the commit from
     whenever the queue jammed, not the commit that was just pushed — that is how
     a fortnight-old commit reached this server. Approve from the run page of the
-    commit you mean, or start a fresh one with
-    `gh workflow run deploy.yml --ref main -f ref=v1.34.3` and approve that.
+    commit you mean. After the watcher cancels a stale run, open the latest
+    trusted release-dispatch Deploy run. If it is active, do not rerun it; approve
+    it when **Review deployments** appears, or let it continue if already running.
+    Use `gh run rerun <run-id>` only when no active run exists and the latest run
+    is already completed.
 
 | Secret | What |
 |---|---|
@@ -750,9 +768,11 @@ cat deploy_key                           # → DEPLOY_SSH_KEY, then delete it lo
     thing a host key exists to prevent. Scan once, from somewhere you trust, and
     store the answer.
 
-A run then appears with **Review deployments**; approving it starts the job.
-`workflow_dispatch` runs the same job against a ref you name, which is how a
-rollback is done, and it passes through the same approval.
+A trusted `release-published` dispatch for a stable published release creates a run
+with **Review deployments**; approving it starts the job. Manual branch-selectable
+dispatch and tag-selected privileged workflows are disabled. A rollback uses
+the reviewed `scripts/deploy.sh` procedure with the previous merged commit as its
+target.
 
 ## Backups
 
@@ -788,7 +808,7 @@ otherwise get an empty file and an error nobody reads on the way past.
 
 | | How |
 |---|---|
-| **Code** | Deploy the previous commit: `workflow_dispatch` with its sha, or `scripts/deploy.sh`. The images are still in the registry, so this is a pull, not a build. A commit with no `sha-<short>` images - older than `images.yml`, or its run lost - is published first with `gh workflow run images.yml --ref main -f sha=<commit>`; the deploy names that command when it gives up waiting |
+| **Code** | Run the reviewed `scripts/deploy.sh` procedure with the previous merged commit SHA. The images are still in the registry, so this is a pull, not a build. A commit with no `sha-<short>` images is published first through the trusted `images-backfill` repository dispatch described above; the deploy prints that command when it gives up waiting |
 | **Schema** | `agenticos db downgrade --revision=-1`, then deploy the code that matches |
 | **Data** | `pg_restore` the dump, then check the migration the code expects |
 
@@ -821,6 +841,6 @@ repository's lowercased GHCR prefix. A GitHub repository variable of the same
 name can override it; package permissions must cover that destination.
 
 Forking does not configure SSH secrets, environment reviewers or repository
-protections. Verify those before enabling release-triggered deployment.
+protections. Verify those before enabling release-dispatch deployment.
 For the plugin and a disposable, published-image local check, see
 [Operate AgenticOS with an AI client](howto/operate-with-ai.md).

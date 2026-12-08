@@ -1,5 +1,5 @@
 ---
-source_sha: "7bc9680c19e3"
+source_sha: "bef60b025c9d"
 ---
 
 # Automatisches Pull-Request-Review { #automated-pull-request-review }
@@ -33,17 +33,15 @@ deaktiviert keinen der bestehenden Reviewer.
 
 ## Eigener Review-Workflow { #custom-review-workflow }
 
-!!! warning "Der eigene Workflow ist auf Pull Requests abgeschaltet — [#311](https://github.com/vstorm-co/agenticos/issues/311)"
+!!! warning "Der eigene Workflow ist in diesem öffentlichen Mirror deaktiviert"
 
     Seit dem Abend des 2026-08-05 starb jeder Lauf etwa zwölf Sekunden nach
     Beginn von `Review the diff` (`codex exited with code 1`), schloss mit
     `success` ab und schrieb "the reviewer did not produce a result" — elf Pull
     Requests wurden also ohne Review gemergt, und nichts sagte, dass der Reviewer
-    kaputt und nicht bloß still war. Der Trigger `pull_request` ist entfernt, bis
-    das verstanden ist; `workflow_dispatch` funktioniert weiterhin, um den Fix zu
-    testen. Alles Weitere unten beschreibt den Workflow so, wie er sich verhalten
-    wird, wenn der Trigger zurück ist, und
-    [Wann er läuft](#when-it-runs) sagt, was heute aktiv ist.
+    kaputt und nicht bloß still war. Die Definition liegt jetzt außerhalb des
+    ausführbaren Workflow-Verzeichnisses unter
+    `.github/disabled-workflows/ai-review.yml`.
 
     Die **Meldehälfte** von #311 ist repariert: Ein Lauf, der nicht reviewt,
     schlägt jetzt fehl und sagt, welche Stufe gebrochen ist, in den Worten, die
@@ -53,8 +51,8 @@ deaktiviert keinen der bestehenden Reviewer.
     project has reached its configured enforced spend limit`, und das ist eine
     Einstellung im OpenAI-Projekt, nicht in diesem Repository.
 
-    Dieser eigene Workflow reviewt Pull Requests erst wieder automatisch, wenn
-    sein Trigger wiederhergestellt ist. Menschliche Reviews und der lokale
+    Dieser eigene Workflow reviewt Pull Requests erst wieder, wenn geschützte
+    Environment-Regeln geprüft und wiederhergestellt sind. Menschliche Reviews und der lokale
     Befehl `/review` in `.claude/commands/review.md` bleiben verfügbar; separat
     installierte GitHub-Integrationen arbeiten unabhängig davon.
 
@@ -92,16 +90,13 @@ ist die zweite Hälfte dieser Seite.
 
 | Trigger | Wer | Anmerkung |
 |---|---|---|
-| `workflow_dispatch` mit einer Pull-Request-Nummer | Schreibzugriff | Manuell, zum Testen. **Der einzige heute aktive Trigger dieses Workflows** |
-| Ein Pull Request wird geöffnet, wiedereröffnet oder als bereit markiert | automatisch | Entwürfe werden übersprungen. Entfernt durch [#311](https://github.com/vstorm-co/agenticos/issues/311) |
-| Das Label `ai-review` wird gesetzt | jeder mit Schreibzugriff | Auf Zuruf. Entfernt durch [#311](https://github.com/vstorm-co/agenticos/issues/311) |
+| Keiner | nicht zutreffend | Der ausführbare Workflow ist ein sicherer deaktivierter Stub |
+| Ein Pull Request wird geöffnet, wiedereröffnet oder als bereit markiert | automatisch | Nach erneuter Sicherheitsprüfung vorgesehen |
+| Das Label `ai-review` wird gesetzt | jeder mit Schreibzugriff | Auf demselben geschützten Pull-Request-Trigger vorgesehen |
 
-Die letzten beiden Zeilen sind das, was der Workflow tut, wenn der Trigger
-`pull_request` darin steht. Sie wiederherzustellen heißt, zwei Zeilen oben in
-`.github/workflows/ai-review.yml` zurückzusetzen — das Label-Tor, das
-Entwurfs-Tor und die Fork-Ablehnung blieben stehen, es muss also nichts anderes
-neu gebaut werden. Das Label heute zu setzen, tut überhaupt nichts, und das ist
-der Sinn: Es läuft sichtbar nicht, statt zu laufen und nichts zu melden.
+Die letzten beiden Zeilen beschreiben die aufbewahrte Definition in
+`.github/disabled-workflows/ai-review.yml`. Die Reaktivierung erfordert eine
+Sicherheitsprüfung und geschützte Environment-Regeln. Das Label tut heute nichts.
 
 Bewusst **nicht** auf `synchronize`. Zwei Entwickler, ein Dutzend Pushes je Pull
 Request: Ein Review auf jedem davon ist ein Review, das niemand liest. Bitten Sie
@@ -136,7 +131,7 @@ Kommentar-Trigger mit `author_association` geprüft hat.
 
 ## Die drei Jobs, und warum { #the-three-jobs-and-why }
 
-`.github/workflows/ai-review.yml` teilt die Arbeit nach Privileg auf, weil der
+`.github/disabled-workflows/ai-review.yml` teilt die Arbeit nach Privileg auf, weil der
 mittlere Job ein Modell über Code laufen lässt, den der Pull Request
 kontrolliert.
 
