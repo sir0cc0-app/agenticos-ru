@@ -14,6 +14,7 @@ import fr from "./fr.json";
 import nl from "./nl.json";
 import pl from "./pl.json";
 import pt from "./pt.json";
+import ru from "./ru.json";
 import tr from "./tr.json";
 import uk from "./uk.json";
 
@@ -233,6 +234,7 @@ describe.each([
   ["nl", nl],
   ["pl", pl],
   ["pt", pt],
+  ["ru", ru],
   ["tr", tr],
   ["uk", uk],
 ])("%s literal copy", (_locale, catalog) => {

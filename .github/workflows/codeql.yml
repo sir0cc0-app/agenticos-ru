@@ -75,12 +75,12 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
-    # Measured against default setup's own weekly runs, which finish the Python
-    # and JavaScript analyses in about six minutes each. Generous enough for a
-    # cold query-pack download, tight enough to end a stall - the same bargain
-    # `ci.yml` documents, and `backend/tests/test_codeql_workflow.py` holds the
-    # ceiling.
-    timeout-minutes: 20
+    # Public runs can finish quickly with warm caches, but private mirrors cannot
+    # use GitHub's code-scanning cache/API. Rust needs about 15 minutes; Python
+    # completed all 4,297 files and uploaded SARIF just after the former
+    # 30-minute boundary, so cleanup was marked cancelled despite a successful
+    # analysis. Forty minutes keeps a bounded job with practical cold-run room.
+    timeout-minutes: 40
     permissions:
       contents: read
       # What the analysis upload needs. Declared per job rather than at the top
@@ -116,6 +116,10 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           output: codeql-results
+          # Private mirrors without GitHub Code Security cannot upload SARIF.
+          # CodeQL still performs the full analysis and the next step preserves
+          # its SARIF as an artifact; the public upstream keeps normal uploads.
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
 
       - name: Keep the full analysis for equivalent release source
         if: needs.changes.outputs.reuse != 'true'
@@ -136,7 +140,7 @@ jobs:
         run: gh run download "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --name "codeql-sarif-$LANGUAGE" --dir codeql-results
 
       - name: Publish the equivalent-source results for this commit
-        if: needs.changes.outputs.reuse == 'true'
+        if: needs.changes.outputs.reuse == 'true' && github.event.repository.private != true
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: codeql-results

@@ -7,6 +7,7 @@ export const TRANSLATIONS = {
     nl: "Workspace-update opnieuw toepassen",
     uk: "Повторити оновлення workspace",
     vi: "Áp dụng lại bản cập nhật workspace",
+    ru: "Повторить обновление рабочего пространства",
   },
   "The desktop app and local workspaces update separately. Updating saves a backup, then restarts the workspace.":
     {
@@ -17,6 +18,7 @@ export const TRANSLATIONS = {
       nl: "De desktop-app en lokale workspaces worden apart bijgewerkt. Een update maakt eerst een back-up en herstart daarna de workspace.",
       uk: "Застосунок для комп’ютера й локальні workspace оновлюються окремо. Під час оновлення створюється резервна копія, після чого workspace перезапускається.",
       vi: "Ứng dụng máy tính và các workspace cục bộ được cập nhật riêng. Khi cập nhật, hệ thống lưu một bản sao lưu rồi khởi động lại workspace.",
+      ru: "Приложение и локальные рабочие пространства обновляются отдельно. При обновлении сохраняется резервная копия, затем рабочее пространство перезапускается.",
     },
   "Desktop app": {
     pl: "Aplikacja desktopowa",
@@ -26,6 +28,7 @@ export const TRANSLATIONS = {
     nl: "Desktop-app",
     uk: "Застосунок для комп’ютера",
     vi: "Ứng dụng máy tính",
+    ru: "Приложение для компьютера",
   },
   "Update target": {
     pl: "Wersja docelowa",
@@ -35,6 +38,7 @@ export const TRANSLATIONS = {
     nl: "Doelversie",
     uk: "Цільова версія",
     vi: "Phiên bản đích",
+    ru: "Целевая версия",
   },
   "Workspace version unavailable; target": {
     pl: "Wersja workspace’u niedostępna; wersja docelowa",
@@ -44,6 +48,7 @@ export const TRANSLATIONS = {
     nl: "Workspaceversie onbekend; doelversie",
     uk: "Не вдалося визначити версію workspace. Цільова версія",
     vi: "Không rõ phiên bản workspace; phiên bản đích",
+    ru: "Версия рабочего пространства неизвестна; целевая",
   },
   "Update local workspace": {
     pl: "Zaktualizuj lokalny workspace",
@@ -53,6 +58,7 @@ export const TRANSLATIONS = {
     nl: "Lokale workspace bijwerken",
     uk: "Оновити локальний workspace",
     vi: "Cập nhật workspace cục bộ",
+    ru: "Обновить локальное рабочее пространство",
   },
   "Waiting for update confirmation…": {
     pl: "Czekam na potwierdzenie aktualizacji…",
@@ -62,6 +68,7 @@ export const TRANSLATIONS = {
     nl: "Wachten op bevestiging van de update…",
     uk: "Очікуємо підтвердження оновлення…",
     vi: "Đang chờ xác nhận cập nhật…",
+    ru: "Ожидание подтверждения обновления…",
   },
   "Workspace updated. Connect to continue.": {
     pl: "Workspace zaktualizowany. Połącz się, aby kontynuować.",
@@ -71,6 +78,7 @@ export const TRANSLATIONS = {
     nl: "Workspace bijgewerkt. Verbind om door te gaan.",
     uk: "Workspace оновлено. Підключіться, щоб продовжити.",
     vi: "Đã cập nhật workspace. Hãy kết nối để tiếp tục.",
+    ru: "Рабочее пространство обновлено. Подключитесь, чтобы продолжить.",
   },
   "Workspace update cancelled.": {
     pl: "Anulowano aktualizację workspace’u.",
@@ -80,6 +88,7 @@ export const TRANSLATIONS = {
     nl: "Workspace-update geannuleerd.",
     uk: "Оновлення workspace скасовано.",
     vi: "Đã huỷ cập nhật workspace.",
+    ru: "Обновление рабочего пространства отменено.",
   },
   "Workspace update failed. Resolve the error and retry.": {
     pl: "Aktualizacja workspace’u nie powiodła się. Usuń przyczynę błędu i spróbuj ponownie.",
@@ -89,6 +98,7 @@ export const TRANSLATIONS = {
     nl: "Workspace-update mislukt. Los de fout op en probeer opnieuw.",
     uk: "Не вдалося оновити workspace. Усуньте помилку та спробуйте ще раз.",
     vi: "Cập nhật workspace thất bại. Hãy xử lý lỗi rồi thử lại.",
+    ru: "Не удалось обновить рабочее пространство. Устраните ошибку и повторите попытку.",
   },
   "Downloading workspace images…": {
     pl: "Pobieram obrazy workspace’u…",
@@ -98,6 +108,7 @@ export const TRANSLATIONS = {
     nl: "Workspace-images downloaden…",
     uk: "Завантажуємо образи workspace…",
     vi: "Đang tải image của workspace…",
+    ru: "Загрузка образов рабочего пространства…",
   },
   "Backing up the database, files and keys…": {
     pl: "Tworzę kopię zapasową bazy danych, plików i kluczy…",
@@ -107,6 +118,7 @@ export const TRANSLATIONS = {
     nl: "Back-up maken van de database, bestanden en sleutels…",
     uk: "Створюємо резервну копію бази даних, файлів і ключів…",
     vi: "Đang sao lưu cơ sở dữ liệu, tệp và khoá…",
+    ru: "Резервное копирование базы данных, файлов и ключей…",
   },
   "Restarting the workspace and checking health…": {
     pl: "Uruchamiam workspace ponownie i sprawdzam stan usług…",
@@ -116,6 +128,7 @@ export const TRANSLATIONS = {
     nl: "De workspace herstarten en de status controleren…",
     uk: "Перезапускаємо workspace і перевіряємо, чи він працює…",
     vi: "Đang khởi động lại workspace và kiểm tra tình trạng…",
+    ru: "Перезапуск рабочего пространства и проверка состояния…",
   },
 
   "Welcome to AgenticOS": {
@@ -126,6 +139,7 @@ export const TRANSLATIONS = {
     nl: "Welkom bij AgenticOS",
     uk: "Вітаємо в AgenticOS",
     vi: "Chào mừng đến với AgenticOS",
+    ru: "Добро пожаловать в AgenticOS",
   },
   "Your agents, a click away: on your desktop, in the menu bar, on a shortcut.":
     {
@@ -136,6 +150,7 @@ export const TRANSLATIONS = {
       nl: "Je agents, één klik verwijderd: op je bureaublad, in de menubalk, via een sneltoets.",
       uk: "Ваші agents за один клік: на робочому столі, у смузі меню або за допомогою клавіатурної комбінації.",
       vi: "Các agent của bạn chỉ cách một cú nhấp: trên màn hình, trên thanh menu, qua phím tắt.",
+      ru: "Ваши агенты в один клик: на рабочем столе, в строке меню, по сочетанию клавиш.",
     },
   "Get started": {
     pl: "Zacznij",
@@ -145,6 +160,7 @@ export const TRANSLATIONS = {
     nl: "Aan de slag",
     uk: "Почати",
     vi: "Bắt đầu",
+    ru: "Начать",
   },
   "Make this computer ready": {
     pl: "Przygotuj ten komputer",
@@ -154,6 +170,7 @@ export const TRANSLATIONS = {
     nl: "Deze computer klaarmaken",
     uk: "Підготуйте цей комп’ютер",
     vi: "Chuẩn bị máy tính này",
+    ru: "Подготовить этот компьютер",
   },
   "Optional permissions for desktop features. You can skip them and enable them later in System Settings.":
     {
@@ -164,6 +181,7 @@ export const TRANSLATIONS = {
       nl: "Optionele rechten voor desktopfuncties. Je kunt ze overslaan en later inschakelen in Systeeminstellingen.",
       uk: "Дозволи для функцій застосунку необов’язкові. Їх можна пропустити й увімкнути пізніше в системних налаштуваннях.",
       vi: "Các quyền tuỳ chọn cho tính năng trên máy tính. Bạn có thể bỏ qua và bật sau trong Cài đặt hệ thống.",
+      ru: "Необязательные разрешения для функций приложения. Их можно пропустить и включить позже в Системных настройках.",
     },
   "Screen recording": {
     pl: "Nagrywanie ekranu",
@@ -173,6 +191,7 @@ export const TRANSLATIONS = {
     nl: "Schermopname",
     uk: "Запис екрана",
     vi: "Ghi màn hình",
+    ru: "Запись экрана",
   },
   "Attach a selected screenshot to a chat. Nothing is captured during setup.": {
     pl: "Dołącz wybrany zrzut ekranu do rozmowy. Podczas konfiguracji nic nie jest przechwytywane.",
@@ -182,6 +201,7 @@ export const TRANSLATIONS = {
     nl: "Voeg een geselecteerde schermafbeelding toe aan een chat. Tijdens het instellen wordt niets vastgelegd.",
     uk: "Прикріплюйте вибрані знімки екрана до чату. Під час налаштування знімки не створюються.",
     vi: "Đính kèm ảnh chụp vùng màn hình đã chọn vào hội thoại. Không có gì được chụp trong lúc thiết lập.",
+    ru: "Прикреплять выбранный снимок экрана к чату. Во время настройки ничего не записывается.",
   },
   "Checking…": {
     pl: "Sprawdzam…",
@@ -191,6 +211,7 @@ export const TRANSLATIONS = {
     nl: "Controleren…",
     uk: "Перевіряємо…",
     vi: "Đang kiểm tra…",
+    ru: "Проверка…",
   },
   "Open settings": {
     pl: "Otwórz ustawienia",
@@ -200,6 +221,7 @@ export const TRANSLATIONS = {
     nl: "Instellingen openen",
     uk: "Відкрити налаштування",
     vi: "Mở cài đặt",
+    ru: "Открыть настройки",
   },
   Accessibility: {
     pt: "Acessibilidade",
@@ -209,6 +231,7 @@ export const TRANSLATIONS = {
     nl: "Toegankelijkheid",
     uk: "Доступність",
     vi: "Trợ năng",
+    ru: "Универсальный доступ",
   },
   "Use selected text in Quick Ask and let an approved agent control the mouse and keyboard.":
     {
@@ -219,6 +242,7 @@ export const TRANSLATIONS = {
       nl: "Gebruik geselecteerde tekst in Quick Ask en laat een goedgekeurde agent de muis en het toetsenbord bedienen.",
       uk: "Використовуйте виділений текст у «Швидкому запитанні» й дозволяйте agents керувати мишею та клавіатурою після вашого погодження.",
       vi: "Dùng văn bản đã chọn trong Hỏi nhanh và cho phép agent đã được duyệt điều khiển chuột và bàn phím.",
+      ru: "Подставлять выделенный текст в быстрый вопрос и разрешать одобренному агенту управлять мышью и клавиатурой.",
     },
   Microphone: {
     pt: "Microfone",
@@ -228,6 +252,7 @@ export const TRANSLATIONS = {
     nl: "Microfoon",
     uk: "Мікрофон",
     vi: "Micro",
+    ru: "Микрофон",
   },
   "Dictate a message and talk to an agent in a voice call. Nothing is recorded during setup.":
     {
@@ -238,6 +263,7 @@ export const TRANSLATIONS = {
       nl: "Dicteer een bericht en praat met een agent in een spraakgesprek. Tijdens het instellen wordt niets opgenomen.",
       uk: "Диктуйте повідомлення й розмовляйте з agent під час голосового виклику. Під час налаштування запис не ведеться.",
       vi: "Đọc chính tả tin nhắn và trò chuyện với agent qua cuộc gọi thoại. Không có gì được ghi âm trong lúc thiết lập.",
+      ru: "Диктовать сообщения и разговаривать с агентом в голосовом звонке. Во время настройки ничего не записывается.",
     },
   "macOS may require an app restart after enabling screen recording. Agents still ask before using your screen. Folder access is requested when you use it.":
     {
@@ -248,6 +274,7 @@ export const TRANSLATIONS = {
       nl: "Na het inschakelen van schermopname kan macOS vragen om de app opnieuw te starten. Agents vragen nog steeds toestemming voordat ze je scherm gebruiken. Toegang tot mappen wordt pas gevraagd wanneer je die gebruikt.",
       uk: "Після надання дозволу на запис екрана macOS може попросити перезапустити застосунок. Agents окремо запитуватимуть дозволу на використання екрана. Доступ до папки запитується під час її використання.",
       vi: "macOS có thể yêu cầu khởi động lại ứng dụng sau khi bật ghi màn hình. Agent vẫn hỏi trước khi dùng màn hình của bạn. Quyền truy cập thư mục sẽ được hỏi khi bạn dùng đến.",
+      ru: "После включения записи экрана macOS может потребовать перезапустить приложение. Агенты всё равно спрашивают, прежде чем использовать ваш экран. Доступ к папкам запрашивается, когда он нужен.",
     },
   Back: {
     pt: "Voltar",
@@ -257,6 +284,7 @@ export const TRANSLATIONS = {
     nl: "Terug",
     uk: "Назад",
     vi: "Quay lại",
+    ru: "Назад",
   },
   Continue: {
     pt: "Continuar",
@@ -266,6 +294,7 @@ export const TRANSLATIONS = {
     nl: "Doorgaan",
     uk: "Продовжити",
     vi: "Tiếp tục",
+    ru: "Продолжить",
   },
   "Where should AgenticOS live?": {
     pl: "Gdzie chcesz używać AgenticOS?",
@@ -275,6 +304,7 @@ export const TRANSLATIONS = {
     nl: "Waar moet AgenticOS draaien?",
     uk: "Де запускати AgenticOS?",
     vi: "AgenticOS nên chạy ở đâu?",
+    ru: "Где будет работать AgenticOS?",
   },
   "You can change this later from the menu.": {
     pl: "Możesz to później zmienić w menu.",
@@ -284,6 +314,7 @@ export const TRANSLATIONS = {
     nl: "Je kunt dit later wijzigen via het menu.",
     uk: "Згодом ви зможете змінити цей вибір у меню.",
     vi: "Bạn có thể đổi lại sau trong menu.",
+    ru: "Это можно изменить позже в меню.",
   },
   "On this computer": {
     pl: "Na tym komputerze",
@@ -293,6 +324,7 @@ export const TRANSLATIONS = {
     nl: "Op deze computer",
     uk: "На цьому комп’ютері",
     vi: "Trên máy tính này",
+    ru: "На этом компьютере",
   },
   "Runs on this computer, with your own files and settings.": {
     pl: "Działa na tym komputerze, z Twoimi plikami i ustawieniami.",
@@ -302,6 +334,7 @@ export const TRANSLATIONS = {
     nl: "Draait op deze computer, met je eigen bestanden en instellingen.",
     uk: "Працює на цьому комп’ютері з вашими файлами й налаштуваннями.",
     vi: "Chạy trên máy tính này, với tệp và cài đặt của riêng bạn.",
+    ru: "Работает на этом компьютере с вашими файлами и настройками.",
   },
   "About 4 GB of disk space and 5–15 minutes to set up.": {
     pl: "Około 4 GB miejsca na dysku i 5–15 minut konfiguracji.",
@@ -311,6 +344,7 @@ export const TRANSLATIONS = {
     nl: "Ongeveer 4 GB schijfruimte en 5–15 minuten om in te stellen.",
     uk: "Приблизно 4 ГБ на диску та 5–15 хвилин на налаштування.",
     vi: "Khoảng 4 GB dung lượng ổ đĩa và 5–15 phút để thiết lập.",
+    ru: "Для установки потребуется около 4 ГБ на диске и 5–15 минут.",
   },
   "On my organization's server": {
     pl: "Na serwerze mojej firmy",
@@ -320,6 +354,7 @@ export const TRANSLATIONS = {
     nl: "Op de server van mijn organisatie",
     uk: "На сервері моєї організації",
     vi: "Trên máy chủ của tổ chức tôi",
+    ru: "На сервере моей организации",
   },
   "Connect to the AgenticOS your company runs and sign in with your work account.":
     {
@@ -330,6 +365,7 @@ export const TRANSLATIONS = {
       nl: "Verbind met de AgenticOS van je bedrijf en log in met je werkaccount.",
       uk: "Підключіться до AgenticOS вашої компанії та ввійдіть за допомогою робочого облікового запису.",
       vi: "Kết nối tới AgenticOS do công ty bạn vận hành và đăng nhập bằng tài khoản công việc.",
+      ru: "Подключитесь к AgenticOS вашей компании и войдите с рабочей учётной записью.",
     },
   "Your organization's server": {
     pl: "Serwer Twojej firmy",
@@ -339,6 +375,7 @@ export const TRANSLATIONS = {
     nl: "De server van je organisatie",
     uk: "Сервер вашої організації",
     vi: "Máy chủ của tổ chức bạn",
+    ru: "Сервер вашей организации",
   },
   "The address you open AgenticOS at in a browser.": {
     pl: "Adres, pod którym otwierasz AgenticOS w przeglądarce. Jeśli go nie znasz, poproś osobę zapraszającą.",
@@ -348,6 +385,7 @@ export const TRANSLATIONS = {
     nl: "Het adres waarop je AgenticOS in een browser opent.",
     uk: "Адреса, за якою ви відкриваєте AgenticOS у браузері.",
     vi: "Địa chỉ bạn dùng để mở AgenticOS trong trình duyệt.",
+    ru: "Адрес, по которому вы открываете AgenticOS в браузере.",
   },
   "Server address or invitation link": {
     pl: "Adres serwera lub link zaproszenia",
@@ -357,6 +395,7 @@ export const TRANSLATIONS = {
     nl: "Serveradres of uitnodigingslink",
     uk: "Адреса сервера або посилання із запрошення",
     vi: "Địa chỉ máy chủ hoặc link mời",
+    ru: "Адрес сервера или ссылка-приглашение",
   },
   "Server address": {
     pl: "Adres serwera",
@@ -366,6 +405,7 @@ export const TRANSLATIONS = {
     nl: "Serveradres",
     uk: "Адреса сервера",
     vi: "Địa chỉ máy chủ",
+    ru: "Адрес сервера",
   },
   Connect: {
     pt: "Conectar",
@@ -375,6 +415,7 @@ export const TRANSLATIONS = {
     nl: "Verbinden",
     uk: "Підключитися",
     vi: "Kết nối",
+    ru: "Подключиться",
   },
   "Connecting…": {
     pl: "Łączę…",
@@ -384,6 +425,7 @@ export const TRANSLATIONS = {
     nl: "Verbinden…",
     uk: "Підключаємося…",
     vi: "Đang kết nối…",
+    ru: "Подключение…",
   },
   "AgenticOS on this computer": {
     pl: "AgenticOS na tym komputerze",
@@ -393,6 +435,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS op deze computer",
     uk: "AgenticOS на цьому комп’ютері",
     vi: "AgenticOS trên máy tính này",
+    ru: "AgenticOS на этом компьютере",
   },
   "A local workspace, managed from your menu bar.": {
     pl: "Lokalna przestrzeń zarządzana z paska menu.",
@@ -402,6 +445,7 @@ export const TRANSLATIONS = {
     nl: "Een lokale workspace, beheerd vanuit je menubalk.",
     uk: "Локальний workspace, яким можна керувати зі смуги меню.",
     vi: "Một workspace cục bộ, quản lý từ thanh menu.",
+    ru: "Локальное рабочее пространство, которым вы управляете из строки меню.",
   },
   "Checking this computer": {
     pl: "Sprawdzam ten komputer",
@@ -411,6 +455,7 @@ export const TRANSLATIONS = {
     nl: "Deze computer controleren",
     uk: "Перевірка цього комп’ютера",
     vi: "Đang kiểm tra máy tính này",
+    ru: "Проверка компьютера",
   },
   "Checking your local workspace…": {
     pl: "Sprawdzam lokalną przestrzeń…",
@@ -420,6 +465,7 @@ export const TRANSLATIONS = {
     nl: "Je lokale workspace controleren…",
     uk: "Перевіряємо локальний workspace…",
     vi: "Đang kiểm tra workspace cục bộ…",
+    ru: "Проверка локального рабочего пространства…",
   },
   "Set up this computer": {
     pl: "Przygotuj komputer",
@@ -429,6 +475,7 @@ export const TRANSLATIONS = {
     nl: "Deze computer instellen",
     uk: "Налаштувати цей комп’ютер",
     vi: "Thiết lập máy tính này",
+    ru: "Настроить этот компьютер",
   },
   "Start workspace": {
     pl: "Uruchom przestrzeń",
@@ -438,6 +485,7 @@ export const TRANSLATIONS = {
     nl: "Workspace starten",
     uk: "Запустити workspace",
     vi: "Khởi động workspace",
+    ru: "Запустить рабочее пространство",
   },
   "Check again": {
     pl: "Sprawdź ponownie",
@@ -447,6 +495,7 @@ export const TRANSLATIONS = {
     nl: "Opnieuw controleren",
     uk: "Перевірити ще раз",
     vi: "Kiểm tra lại",
+    ru: "Проверить снова",
   },
   "New instance": {
     pl: "Nowa przestrzeń",
@@ -456,6 +505,7 @@ export const TRANSLATIONS = {
     nl: "Nieuwe instantie",
     uk: "Новий екземпляр",
     vi: "Phiên bản mới",
+    ru: "Новая локальная установка",
   },
   "Connect and continue": {
     pl: "Połącz i kontynuuj",
@@ -465,6 +515,7 @@ export const TRANSLATIONS = {
     nl: "Verbinden en doorgaan",
     uk: "Підключитися й продовжити",
     vi: "Kết nối và tiếp tục",
+    ru: "Подключиться и продолжить",
   },
   Workspace: {
     pt: "Workspace",
@@ -474,6 +525,7 @@ export const TRANSLATIONS = {
     nl: "Workspace",
     uk: "Workspace",
     vi: "Workspace",
+    ru: "Рабочее пространство",
   },
   "Workspace name": {
     pl: "Nazwa przestrzeni",
@@ -483,6 +535,7 @@ export const TRANSLATIONS = {
     nl: "Naam van de workspace",
     uk: "Назва workspace",
     vi: "Tên workspace",
+    ru: "Название рабочего пространства",
   },
   Organization: {
     pt: "Organização",
@@ -492,6 +545,7 @@ export const TRANSLATIONS = {
     nl: "Organisatie",
     uk: "Організація",
     vi: "Tổ chức",
+    ru: "Организация",
   },
   "Owner account": {
     pl: "Konto właściciela",
@@ -501,6 +555,7 @@ export const TRANSLATIONS = {
     nl: "Eigenaarsaccount",
     uk: "Обліковий запис власника",
     vi: "Tài khoản chủ sở hữu",
+    ru: "Учётная запись владельца",
   },
   "Your email": {
     pl: "Twój email",
@@ -510,6 +565,7 @@ export const TRANSLATIONS = {
     nl: "Je e-mailadres",
     uk: "Ваша електронна адреса",
     vi: "Email của bạn",
+    ru: "Ваш email",
   },
   Password: {
     pt: "Senha",
@@ -519,6 +575,7 @@ export const TRANSLATIONS = {
     nl: "Wachtwoord",
     uk: "Пароль",
     vi: "Mật khẩu",
+    ru: "Пароль",
   },
   "AI provider": {
     pl: "Dostawca AI",
@@ -528,6 +585,7 @@ export const TRANSLATIONS = {
     nl: "AI-provider",
     uk: "Постачальник ШІ",
     vi: "Provider AI",
+    ru: "ИИ-провайдер",
   },
   Provider: {
     pt: "Provedor",
@@ -537,6 +595,7 @@ export const TRANSLATIONS = {
     nl: "Provider",
     uk: "Постачальник",
     vi: "Provider",
+    ru: "Провайдер",
   },
   "API key": {
     pl: "Klucz API",
@@ -546,6 +605,7 @@ export const TRANSLATIONS = {
     nl: "API-sleutel",
     uk: "Ключ API",
     vi: "API key",
+    ru: "API-ключ",
   },
   optional: {
     pt: "opcional",
@@ -555,6 +615,7 @@ export const TRANSLATIONS = {
     nl: "optioneel",
     uk: "необов’язково",
     vi: "tuỳ chọn",
+    ru: "необязательно",
   },
   "A key is needed for agent responses. You can add it later in AI providers.":
     {
@@ -565,6 +626,7 @@ export const TRANSLATIONS = {
       nl: "Agents hebben een sleutel nodig om te antwoorden. Je kunt die later toevoegen bij AI-providers.",
       uk: "Ключ потрібен, щоб agents могли відповідати. Його можна додати пізніше в розділі «Постачальники ШІ».",
       vi: "Cần có key để agent trả lời. Bạn có thể thêm sau trong mục Provider AI.",
+      ru: "Ключ нужен, чтобы агенты могли отвечать. Его можно добавить позже в разделе «ИИ-провайдеры».",
     },
   "Separate data and login. Keys are stored in this instance’s vault.": {
     pl: "Oddzielne dane i logowanie. Klucze są przechowywane w sejfie tej przestrzeni.",
@@ -574,6 +636,7 @@ export const TRANSLATIONS = {
     nl: "Aparte gegevens en login. Sleutels worden bewaard in de Vault van deze instantie.",
     uk: "Цей екземпляр має окремі дані й облікові записи. Ключі зберігаються в його vault.",
     vi: "Dữ liệu và đăng nhập riêng biệt. Key được lưu trong vault của phiên bản này.",
+    ru: "У каждой установки свои данные, учётные записи и хранилище секретов для ключей.",
   },
   Cancel: {
     pt: "Cancelar",
@@ -583,6 +646,7 @@ export const TRANSLATIONS = {
     nl: "Annuleren",
     uk: "Скасувати",
     vi: "Huỷ",
+    ru: "Отмена",
   },
   "Create instance": {
     pl: "Utwórz przestrzeń",
@@ -592,6 +656,7 @@ export const TRANSLATIONS = {
     nl: "Instantie aanmaken",
     uk: "Створити екземпляр",
     vi: "Tạo phiên bản",
+    ru: "Создать установку",
   },
   "Setting up AgenticOS": {
     pl: "Przygotowuję AgenticOS",
@@ -601,6 +666,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS instellen",
     uk: "Налаштування AgenticOS",
     vi: "Đang thiết lập AgenticOS",
+    ru: "Настройка AgenticOS",
   },
   "Setup usually takes 5–15 minutes, most of it downloading about 1 GB. You can leave this window open.":
     {
@@ -611,6 +677,7 @@ export const TRANSLATIONS = {
       nl: "Instellen duurt meestal 5–15 minuten, vooral om ongeveer 1 GB te downloaden. Je kunt dit venster open laten.",
       uk: "Налаштування зазвичай триває 5–15 хвилин, здебільшого це завантаження приблизно 1 ГБ. Ви можете залишити це вікно відкритим.",
       vi: "Thiết lập thường mất 5–15 phút, chủ yếu để tải khoảng 1 GB. Bạn có thể để cửa sổ này mở.",
+      ru: "Установка обычно занимает 5–15 минут, в основном из-за загрузки около 1 ГБ. Это окно можно оставить открытым.",
     },
   Preparing: {
     pt: "Preparando",
@@ -620,6 +687,7 @@ export const TRANSLATIONS = {
     nl: "Voorbereiden",
     uk: "Підготовка",
     vi: "Đang chuẩn bị",
+    ru: "Подготовка",
   },
   "Downloading AgenticOS": {
     pl: "Pobieram AgenticOS",
@@ -629,6 +697,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS downloaden",
     uk: "Завантаження AgenticOS",
     vi: "Đang tải AgenticOS",
+    ru: "Загрузка AgenticOS",
   },
   Starting: {
     pt: "Iniciando",
@@ -638,6 +707,7 @@ export const TRANSLATIONS = {
     nl: "Starten",
     uk: "Запуск",
     vi: "Đang khởi động",
+    ru: "Запуск",
   },
   "Creating your organization": {
     pl: "Tworzę Twoją przestrzeń",
@@ -647,6 +717,7 @@ export const TRANSLATIONS = {
     nl: "Je organisatie aanmaken",
     uk: "Створення організації",
     vi: "Đang tạo tổ chức của bạn",
+    ru: "Создание вашей организации",
   },
   Retry: {
     pt: "Tentar novamente",
@@ -656,6 +727,7 @@ export const TRANSLATIONS = {
     nl: "Opnieuw proberen",
     uk: "Спробувати ще раз",
     vi: "Thử lại",
+    ru: "Повторить",
   },
   "Preparing AgenticOS…": {
     pl: "Przygotowuję AgenticOS…",
@@ -665,6 +737,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS voorbereiden…",
     uk: "Підготовка AgenticOS…",
     vi: "Đang chuẩn bị AgenticOS…",
+    ru: "Подготовка AgenticOS…",
   },
   Allowed: {
     pt: "Permitido",
@@ -674,6 +747,7 @@ export const TRANSLATIONS = {
     nl: "Toegestaan",
     uk: "Дозволено",
     vi: "Đã cho phép",
+    ru: "Разрешено",
   },
   "Not enabled": {
     pl: "Niewłączone",
@@ -683,6 +757,7 @@ export const TRANSLATIONS = {
     nl: "Niet ingeschakeld",
     uk: "Не ввімкнено",
     vi: "Chưa bật",
+    ru: "Не включено",
   },
   Allow: {
     pt: "Permitir",
@@ -692,6 +767,7 @@ export const TRANSLATIONS = {
     nl: "Toestaan",
     uk: "Дозволити",
     vi: "Cho phép",
+    ru: "Разрешить",
   },
   "Advanced workspace settings": {
     pl: "Zaawansowane ustawienia przestrzeni",
@@ -701,6 +777,7 @@ export const TRANSLATIONS = {
     nl: "Geavanceerde workspace-instellingen",
     uk: "Розширені налаштування workspace",
     vi: "Cài đặt workspace nâng cao",
+    ru: "Дополнительные настройки рабочего пространства",
   },
   "Local workspace does not mean local AI. Material sent to a remote model leaves this computer.":
     {
@@ -711,6 +788,7 @@ export const TRANSLATIONS = {
       nl: "Een lokale workspace betekent geen lokale AI. Wat je naar een extern model stuurt, verlaat deze computer.",
       uk: "Локальний workspace може використовувати віддалений ШІ. Дані, які ви надсилаєте віддаленій моделі, залишають цей комп’ютер.",
       vi: "Workspace cục bộ không có nghĩa là AI chạy cục bộ. Dữ liệu gửi tới mô hình từ xa sẽ rời khỏi máy tính này.",
+      ru: "Локальное рабочее пространство не означает локальный ИИ. Данные, отправленные удалённой модели, покидают этот компьютер.",
     },
   "Restore your workspace": {
     pl: "Przywróć dostęp do przestrzeni",
@@ -720,6 +798,7 @@ export const TRANSLATIONS = {
     nl: "Je workspace herstellen",
     uk: "Відновіть свій workspace",
     vi: "Khôi phục workspace của bạn",
+    ru: "Восстановить рабочее пространство",
   },
   "Retry the connection before creating another workspace. A failed connection does not delete your data.":
     {
@@ -730,6 +809,7 @@ export const TRANSLATIONS = {
       nl: "Probeer de verbinding opnieuw voordat je een andere workspace aanmaakt. Een mislukte verbinding verwijdert je gegevens niet.",
       uk: "Перш ніж створювати інший workspace, спробуйте підключитися ще раз. Якщо підключення не вдалося, ваші дані збережено.",
       vi: "Hãy thử kết nối lại trước khi tạo workspace khác. Kết nối thất bại không xoá dữ liệu của bạn.",
+      ru: "Попробуйте подключиться ещё раз, прежде чем создавать новое рабочее пространство. Неудачное подключение не удаляет ваши данные.",
     },
   "At least 8 characters": {
     pl: "Co najmniej 8 znaków",
@@ -739,6 +819,7 @@ export const TRANSLATIONS = {
     nl: "Minstens 8 tekens",
     uk: "Щонайменше 8 символів",
     vi: "Ít nhất 8 ký tự",
+    ru: "Не менее 8 символов",
   },
   "Add now or later": {
     pl: "Dodaj teraz lub później",
@@ -748,6 +829,7 @@ export const TRANSLATIONS = {
     nl: "Nu of later toevoegen",
     uk: "Додайте зараз або пізніше",
     vi: "Thêm ngay hoặc để sau",
+    ru: "Добавить сейчас или позже",
   },
   "Work or Personal": {
     pl: "Praca lub prywatne",
@@ -757,6 +839,7 @@ export const TRANSLATIONS = {
     nl: "Werk of Persoonlijk",
     uk: "Робочий або особистий",
     vi: "Công việc hoặc Cá nhân",
+    ru: "Рабочее или личное",
   },
   Language: {
     pt: "Idioma",
@@ -766,6 +849,7 @@ export const TRANSLATIONS = {
     nl: "Taal",
     uk: "Мова",
     vi: "Ngôn ngữ",
+    ru: "Язык",
   },
   Details: {
     pt: "Detalhes",
@@ -775,6 +859,7 @@ export const TRANSLATIONS = {
     nl: "Details",
     uk: "Докладніше",
     vi: "Chi tiết",
+    ru: "Подробности",
   },
   "Prepare this computer": {
     pl: "Przygotuj ten komputer",
@@ -784,6 +869,7 @@ export const TRANSLATIONS = {
     nl: "Deze computer voorbereiden",
     uk: "Підготувати цей комп’ютер",
     vi: "Chuẩn bị máy tính này",
+    ru: "Подготовка компьютера",
   },
   "AgenticOS will first install the runtime it needs on this computer: about 600 MB to download and 2.5 GB of disk space. Approve any system prompts that appear.":
     {
@@ -794,6 +880,7 @@ export const TRANSLATIONS = {
       nl: "AgenticOS installeert eerst de runtime die het nodig heeft op deze computer: ongeveer 600 MB downloaden en 2,5 GB schijfruimte. Keur de systeemmeldingen goed die verschijnen.",
       uk: "Спершу AgenticOS встановить на цей комп’ютер потрібне середовище виконання: приблизно 600 МБ завантаження та 2,5 ГБ на диску. Підтвердьте системні запити, якщо вони з’являться.",
       vi: "Trước tiên, AgenticOS sẽ cài môi trường thực thi cần thiết trên máy tính này: khoảng 600 MB tải xuống và 2,5 GB dung lượng ổ đĩa. Hãy chấp thuận các hộp thoại hệ thống hiện ra.",
+      ru: "Сначала AgenticOS установит необходимые компоненты: потребуется загрузить около 600 МБ и выделить 2,5 ГБ на диске. Подтвердите появляющиеся системные запросы.",
     },
   "Start your local workspace": {
     pl: "Uruchom lokalną przestrzeń",
@@ -803,6 +890,7 @@ export const TRANSLATIONS = {
     nl: "Je lokale workspace starten",
     uk: "Запустіть локальний workspace",
     vi: "Khởi động workspace cục bộ",
+    ru: "Запуск локального рабочего пространства",
   },
   "AgenticOS will start everything it needs for you.": {
     pl: "AgenticOS uruchomi potrzebne usługi.",
@@ -812,6 +900,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS start alles wat het nodig heeft.",
     uk: "AgenticOS запустить усе потрібне для роботи.",
     vi: "AgenticOS sẽ tự khởi động mọi thứ cần thiết cho bạn.",
+    ru: "AgenticOS сам запустит всё, что нужно.",
   },
   "Your local workspace is ready": {
     pl: "Lokalna przestrzeń jest gotowa",
@@ -821,6 +910,7 @@ export const TRANSLATIONS = {
     nl: "Je lokale workspace is klaar",
     uk: "Ваш локальний workspace готовий",
     vi: "Workspace cục bộ của bạn đã sẵn sàng",
+    ru: "Локальное рабочее пространство готово",
   },
   "AgenticOS is running on this computer. Connect to sign in and finish setting up desktop features.":
     {
@@ -831,6 +921,7 @@ export const TRANSLATIONS = {
       nl: "AgenticOS draait op deze computer. Verbind om in te loggen en de desktopfuncties verder in te stellen.",
       uk: "AgenticOS працює на цьому комп’ютері. Підключіться, щоб увійти та завершити налаштування функцій застосунку.",
       vi: "AgenticOS đang chạy trên máy tính này. Hãy kết nối để đăng nhập và hoàn tất thiết lập tính năng trên máy tính.",
+      ru: "AgenticOS работает на этом компьютере. Подключитесь, чтобы войти и завершить настройку функций приложения.",
     },
   "Ready to create your workspace": {
     pl: "Możesz utworzyć swoją przestrzeń",
@@ -840,6 +931,7 @@ export const TRANSLATIONS = {
     nl: "Klaar om je workspace aan te maken",
     uk: "Можна створити workspace",
     vi: "Sẵn sàng tạo workspace",
+    ru: "Всё готово к созданию рабочего пространства",
   },
   "Create an instance for your organization and choose its owner account.": {
     pl: "Utwórz przestrzeń i jej konto właściciela.",
@@ -849,6 +941,7 @@ export const TRANSLATIONS = {
     nl: "Maak een instantie aan voor je organisatie en kies het eigenaarsaccount.",
     uk: "Створіть екземпляр для своєї організації та виберіть обліковий запис власника.",
     vi: "Tạo một phiên bản cho tổ chức của bạn và chọn tài khoản chủ sở hữu.",
+    ru: "Настройте AgenticOS для своей организации и выберите учётную запись владельца.",
   },
   "Finish setting up your instance": {
     pl: "Dokończ konfigurację przestrzeni",
@@ -858,6 +951,7 @@ export const TRANSLATIONS = {
     nl: "Het instellen van je instantie afronden",
     uk: "Завершіть налаштування екземпляра",
     vi: "Hoàn tất thiết lập phiên bản",
+    ru: "Завершите настройку AgenticOS",
   },
   "Create a local instance": {
     pl: "Utwórz lokalną przestrzeń",
@@ -867,6 +961,7 @@ export const TRANSLATIONS = {
     nl: "Een lokale instantie aanmaken",
     uk: "Створити локальний екземпляр",
     vi: "Tạo phiên bản cục bộ",
+    ru: "Установить AgenticOS на этот компьютер",
   },
   "Your own workspace, running on this computer.": {
     pl: "Twoja własna przestrzeń na tym komputerze.",
@@ -876,6 +971,7 @@ export const TRANSLATIONS = {
     nl: "Je eigen workspace, op deze computer.",
     uk: "Ваш власний workspace на цьому комп’ютері.",
     vi: "Workspace riêng của bạn, chạy trên máy tính này.",
+    ru: "Ваше собственное рабочее пространство на этом компьютере.",
   },
   "Setup unfinished": {
     pl: "Konfiguracja niedokończona",
@@ -885,6 +981,7 @@ export const TRANSLATIONS = {
     nl: "Instellen niet afgerond",
     uk: "Налаштування не завершено",
     vi: "Chưa thiết lập xong",
+    ru: "Настройка не завершена",
   },
   Running: {
     pt: "Em execução",
@@ -894,6 +991,7 @@ export const TRANSLATIONS = {
     nl: "Actief",
     uk: "Працює",
     vi: "Đang chạy",
+    ru: "Работает",
   },
   Stopped: {
     pt: "Parado",
@@ -903,6 +1001,7 @@ export const TRANSLATIONS = {
     nl: "Gestopt",
     uk: "Зупинено",
     vi: "Đã dừng",
+    ru: "Остановлен",
   },
   "Finish setup": {
     pl: "Dokończ konfigurację",
@@ -912,6 +1011,7 @@ export const TRANSLATIONS = {
     nl: "Instellen afronden",
     uk: "Завершити налаштування",
     vi: "Hoàn tất thiết lập",
+    ru: "Завершить настройку",
   },
   "Start and connect": {
     pl: "Uruchom i połącz",
@@ -921,6 +1021,7 @@ export const TRANSLATIONS = {
     nl: "Starten en verbinden",
     uk: "Запустити й підключитися",
     vi: "Khởi động và kết nối",
+    ru: "Запустить и подключиться",
   },
   "Continue setup": {
     pl: "Kontynuuj konfigurację",
@@ -930,6 +1031,7 @@ export const TRANSLATIONS = {
     nl: "Verder instellen",
     uk: "Продовжити налаштування",
     vi: "Tiếp tục thiết lập",
+    ru: "Продолжить настройку",
   },
   "Retry connection": {
     pl: "Ponów połączenie",
@@ -939,6 +1041,7 @@ export const TRANSLATIONS = {
     nl: "Verbinding opnieuw proberen",
     uk: "Повторити підключення",
     vi: "Thử kết nối lại",
+    ru: "Повторить подключение",
   },
   "Could not check this computer": {
     pl: "Nie udało się sprawdzić tego komputera",
@@ -948,6 +1051,7 @@ export const TRANSLATIONS = {
     nl: "Kon deze computer niet controleren",
     uk: "Не вдалося перевірити цей комп’ютер",
     vi: "Không kiểm tra được máy tính này",
+    ru: "Не удалось проверить этот компьютер",
   },
   "Preparing this computer": {
     pl: "Przygotowuję ten komputer",
@@ -957,6 +1061,7 @@ export const TRANSLATIONS = {
     nl: "Deze computer wordt voorbereid",
     uk: "Підготовка цього комп’ютера",
     vi: "Đang chuẩn bị máy tính này",
+    ru: "Подготовка этого компьютера",
   },
   "Starting your workspace": {
     pl: "Uruchamiam przestrzeń roboczą",
@@ -966,6 +1071,7 @@ export const TRANSLATIONS = {
     nl: "Je workspace wordt gestart",
     uk: "Запуск вашого workspace",
     vi: "Đang khởi động workspace",
+    ru: "Запуск рабочего пространства",
   },
   "Approve any system installation or first-run prompts. AgenticOS will continue automatically.":
     {
@@ -976,6 +1082,7 @@ export const TRANSLATIONS = {
       nl: "Keur de systeemmeldingen voor de installatie of de eerste start goed. AgenticOS gaat daarna automatisch verder.",
       uk: "Підтвердьте системні запити під час установлення або першого запуску. AgenticOS продовжить автоматично.",
       vi: "Chấp thuận các yêu cầu cài đặt hoặc chạy lần đầu của hệ thống. AgenticOS sẽ tự tiếp tục.",
+      ru: "Подтвердите системные запросы на установку или первый запуск. AgenticOS продолжит автоматически.",
     },
   "Complete the runtime installation, then choose Check again to continue.": {
     pl: "Dokończ instalację środowiska, a następnie wybierz Sprawdź ponownie, aby kontynuować.",
@@ -985,6 +1092,7 @@ export const TRANSLATIONS = {
     nl: "Rond de installatie van de runtime af en kies daarna Opnieuw controleren om door te gaan.",
     uk: "Завершіть установлення середовища виконання й виберіть «Перевірити ще раз».",
     vi: "Hoàn tất cài đặt môi trường thực thi rồi chọn Kiểm tra lại để tiếp tục.",
+    ru: "Завершите установку необходимых компонентов, затем выберите «Проверить снова».",
   },
   "Setup needs your attention": {
     pl: "Konfiguracja wymaga Twojej uwagi",
@@ -994,6 +1102,7 @@ export const TRANSLATIONS = {
     nl: "Het instellen heeft je aandacht nodig",
     uk: "Потрібна ваша дія для налаштування",
     vi: "Thiết lập cần bạn xử lý",
+    ru: "Установка требует вашего внимания",
   },
   "Starting AgenticOS": {
     pl: "Uruchamiam AgenticOS",
@@ -1003,6 +1112,7 @@ export const TRANSLATIONS = {
     nl: "AgenticOS wordt gestart",
     uk: "Запуск AgenticOS",
     vi: "Đang khởi động AgenticOS",
+    ru: "Запуск AgenticOS",
   },
   "Opening your saved workspace. This may take a few minutes.": {
     pl: "Otwieram zapisaną przestrzeń roboczą. Może to potrwać kilka minut.",
@@ -1012,6 +1122,7 @@ export const TRANSLATIONS = {
     nl: "Je opgeslagen workspace wordt geopend. Dit kan enkele minuten duren.",
     uk: "Відкриваємо збережений workspace. Це може тривати кілька хвилин.",
     vi: "Đang mở workspace đã lưu. Có thể mất vài phút.",
+    ru: "Открываем сохранённое рабочее пространство. Это может занять несколько минут.",
   },
   "Your workspace could not start": {
     pl: "Nie udało się uruchomić przestrzeni roboczej",
@@ -1021,5 +1132,6 @@ export const TRANSLATIONS = {
     nl: "Je workspace kon niet starten",
     uk: "Не вдалося запустити ваш workspace",
     vi: "Không khởi động được workspace",
+    ru: "Не удалось запустить рабочее пространство",
   },
 };

@@ -6,8 +6,25 @@
  * redirects came to hard-code `en|pl` and answer a German bookmark with a 404
  * while every other surface had been translated.
  */
-export const locales = ["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi"] as const;
+export const locales = ["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi", "ru"] as const;
 
 export type Locale = (typeof locales)[number];
 
 export const defaultLocale: Locale = "en";
+
+const DATE_LOCALE: Record<Locale, string> = {
+  en: "en-US",
+  pl: "pl-PL",
+  de: "de-DE",
+  tr: "tr-TR",
+  fr: "fr-FR",
+  nl: "nl-NL",
+  pt: "pt-BR",
+  uk: "uk-UA",
+  vi: "vi-VN",
+  ru: "ru-RU",
+};
+
+export function localeDateTag(locale: Locale): string {
+  return DATE_LOCALE[locale];
+}

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 
 import type { Locale } from "@/i18n";
+import { localeDateTag } from "@/lib/locales";
 import { BrandMark } from "@/components/branding/brand-mark";
 import { readBranding } from "@/lib/branding-server";
 import { ROUTES } from "@/lib/constants";
@@ -83,29 +84,10 @@ export async function LegalPage({ title, summary, lastUpdated, locale, children 
   );
 }
 
-/**
- * The regional tag each locale formats dates with.
- *
- * `Record<Locale, string>` rather than a ternary with a default: a fourth locale
- * is then a type error here instead of a German page quietly printing
- * `May 8, 2026`.
- */
-const DATE_LOCALE: Record<Locale, string> = {
-  en: "en-US",
-  pl: "pl-PL",
-  de: "de-DE",
-  tr: "tr-TR",
-  fr: "fr-FR",
-  nl: "nl-NL",
-  pt: "pt-BR",
-  uk: "uk-UA",
-  vi: "vi-VN",
-};
-
 function formatDate(iso: string, locale: Locale): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(DATE_LOCALE[locale], {
+  return d.toLocaleDateString(localeDateTag(locale), {
     year: "numeric",
     month: "long",
     day: "numeric",

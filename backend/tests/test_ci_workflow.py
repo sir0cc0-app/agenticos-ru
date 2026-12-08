@@ -175,3 +175,30 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
             "goes back to being plain text on stdout - a green check with nothing on the "
             "run or the diff pointing anyone at it."
         )
+
+
+class TestFrontendJobsFitTheHostedRunner:
+    """The TypeScript and Next.js processes must not inherit Node's ~2 GiB heap."""
+
+    @pytest.mark.parametrize(
+        ("job_name", "step_name"),
+        [
+            ("lint-frontend", "Lint, format-check and type-check the frontend"),
+            ("build-frontend", "Build the production frontend"),
+        ],
+    )
+    def test_memory_heavy_frontend_steps_raise_the_node_heap(
+        self, workflow: dict[str, Any], job_name: str, step_name: str
+    ) -> None:
+        step = next(
+            item for item in workflow["jobs"][job_name]["steps"] if item.get("name") == step_name
+        )
+        assert step.get("env", {}).get("NODE_OPTIONS") == "--max-old-space-size=4096"
+
+    def test_frontend_shards_limit_worker_contention(self, workflow: dict[str, Any]) -> None:
+        step = next(
+            item
+            for item in workflow["jobs"]["frontend-shards"]["steps"]
+            if item.get("name") == "Run a quarter of the frontend tests"
+        )
+        assert "--maxWorkers=2" in step["env"]["VITEST_ARGS"]

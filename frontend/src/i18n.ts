@@ -25,7 +25,7 @@ type Messages = { [key: string]: string | Messages };
  * hundred English sentences to keep in step - and `frontend/scripts/check-i18n.ts`
  * only has to hold one catalog complete.
  */
-function withEnglishUnderneath(messages: Messages): Messages {
+export function withEnglishUnderneath(messages: Messages): Messages {
   const merge = (base: Messages, over: Messages): Messages => {
     const merged: Messages = { ...base };
     for (const [key, value] of Object.entries(over)) {
@@ -64,6 +64,7 @@ export function getLocaleLabel(locale: Locale): string {
     uk: "Українська",
     // i18n-exempt: invariant native language autonym, as with the other language names.
     vi: "Tiếng Việt",
+    ru: "Русский",
   };
   return labels[locale];
 }
@@ -79,6 +80,7 @@ export function getLocaleFlag(locale: Locale): string {
     pt: "🇧🇷",
     uk: "🇺🇦",
     vi: "🇻🇳",
+    ru: "🇷🇺",
   };
   return flags[locale];
 }

@@ -34,6 +34,17 @@ describe("pageMetadata", () => {
     expect(meta.alternates?.canonical).toBe(`${siteOrigin()}/tr/legal/terms`);
   });
 
+  it("uses the Russian Open Graph locale for Russian pages", () => {
+    const meta = pageMetadata({
+      title: "Вход",
+      description: "…",
+      path: "/login",
+      locale: "ru",
+    });
+    expect(meta.openGraph?.locale).toBe("ru_RU");
+    expect(meta.alternates?.canonical).toBe(`${siteOrigin()}/ru/login`);
+  });
+
   it("puts the locale in the canonical URL, because every public page has one", () => {
     const meta = pageMetadata({ title: "Terms", description: "…", path: "/legal/terms" });
 
@@ -55,6 +66,7 @@ describe("pageMetadata", () => {
       pt: `${siteOrigin()}/pt/legal/terms`,
       uk: `${siteOrigin()}/uk/legal/terms`,
       vi: `${siteOrigin()}/vi/legal/terms`,
+      ru: `${siteOrigin()}/ru/legal/terms`,
     });
   });
 
@@ -72,6 +84,7 @@ describe("pageMetadata", () => {
       pt: `${siteOrigin()}/pt`,
       uk: `${siteOrigin()}/uk`,
       vi: `${siteOrigin()}/vi`,
+      ru: `${siteOrigin()}/ru`,
     });
   });
 
@@ -143,6 +156,7 @@ describe("pageMetadata", () => {
       OG_LOCALE.pt,
       OG_LOCALE.uk,
       OG_LOCALE.vi,
+      OG_LOCALE.ru,
     ]);
   });
 

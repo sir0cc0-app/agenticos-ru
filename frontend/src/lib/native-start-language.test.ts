@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { afterEach, expect, it, vi } from "vitest";
 import { TRANSLATIONS } from "../../../desktop/ui/translations.js";
 import { languageOf, startLanguage, translated } from "../../../desktop/ui/language.js";
@@ -13,9 +16,11 @@ it("recognizes supported languages without accepting a URL as a locale", () => {
   expect(languageOf("nl-BE")).toBe("nl");
   expect(languageOf("uk-UA")).toBe("uk");
   expect(languageOf("VI-vn")).toBe("vi");
+  expect(languageOf("ru-RU")).toBe("ru");
   expect(languageOf("https://example.com")).toBe("en");
   expect(translated("Get started", "pl")).toBe("Zacznij");
   expect(translated(" Get started ", "pl")).toBe(" Zacznij ");
+  expect(translated("Get started", "ru")).toBe("Начать");
   expect(translated("Preparing AgenticOS… 50%", "de")).toBe("AgenticOS wird vorbereitet… 50%");
   expect(translated("Welcome to AgenticOS", "nl")).toBe("Welkom bij AgenticOS");
   expect(translated("Welcome to AgenticOS", "uk")).toBe("Вітаємо в AgenticOS");
@@ -48,12 +53,15 @@ it("uses Ukrainian system preferences in the native start", async () => {
   expect(invoke).toHaveBeenCalledWith("set_onboarding_language", { language: "uk" });
 });
 
-it.each(["pl", "de", "tr", "pt", "nl", "uk", "vi"] as const)(
+it.each(["pl", "de", "tr", "pt", "nl", "uk", "vi", "ru"] as const)(
   "translates the complete native catalog in %s",
   (locale) => {
+    expect(Object.keys(TRANSLATIONS)).toHaveLength(112);
     for (const [source, translations] of Object.entries(TRANSLATIONS)) {
-      expect(translations, source).toHaveProperty(locale);
-      expect(translated(source, locale), source).toBeTruthy();
+      const value = (translations as Record<string, string | undefined>)[locale];
+      expect(value, source).toEqual(expect.any(String));
+      expect(value?.trim(), source).not.toBe("");
+      expect(translated(source, locale), source).toBe(value);
     }
   },
 );
@@ -69,4 +77,22 @@ it("keeps Vietnamese native copy and connection language together", async () => 
   expect(invoke).toHaveBeenCalledWith("set_onboarding_language", { language: "vi" });
   expect(translated("Continue setup", "vi")).toBe("Tiếp tục thiết lập");
   expect(translated("Your workspace could not start", "vi")).toBe("Không khởi động được workspace");
+});
+
+it("offers Russian in the native language picker and widget catalog", () => {
+  const index = readFileSync(resolve(process.cwd(), "../desktop/ui/index.html"), "utf8");
+  const widgets = JSON.parse(
+    readFileSync(resolve(process.cwd(), "../desktop/widgets/Strings.json"), "utf8"),
+  ) as Record<string, Record<string, string>>;
+
+  expect(index).toContain('<option value="ru" lang="ru">Русский</option>');
+  expect(widgets.ru).toEqual({
+    "widget.ask": "Быстрый вопрос",
+    "widget.chat": "Чат",
+    "widget.inbox": "Входящие",
+    "widget.activity": "Активность",
+    "widget.subtitle": "Напишите, продиктуйте или позвоните агенту.",
+    "widget.name": "Быстрые действия AgenticOS",
+    "widget.description": "Ваши агенты в один клик.",
+  });
 });
