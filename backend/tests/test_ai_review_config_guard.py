@@ -73,6 +73,7 @@ def nested_strings(value: object) -> list[str]:
     return []
 
 
+@pytest.mark.security
 def test_active_workflow_is_a_permissionless_disabled_stub() -> None:
     workflow = yaml.safe_load(ACTIVE_WORKFLOW.read_text())
     triggers = workflow.get("on", workflow.get(True))
