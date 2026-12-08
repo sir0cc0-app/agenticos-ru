@@ -24,8 +24,6 @@ on:
   schedule:
     # Monday morning, before the Dependabot PRs land.
     - cron: '0 6 * * 1'
-  workflow_dispatch:
-
 permissions:
   contents: read
 
@@ -45,7 +43,7 @@ jobs:
       postgres:
         # pgvector, not stock postgres: the RAG store issues
         # `CREATE EXTENSION IF NOT EXISTS vector` on first write.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -58,7 +56,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -85,7 +83,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          version: "0.13.13"
 
       - name: Set up Python
         run: uv python install 3.15

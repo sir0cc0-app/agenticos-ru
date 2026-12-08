@@ -10,12 +10,12 @@ feat/… fix/… ──pull request──▶ main
 Everything reaching it does so as a squashed commit from a short-lived branch,
 after CI has run on the pull request.
 
-A push to `main` and a `v*` tag each also publish the two container images -
-`ghcr.io/vstorm-co/agenticos-backend` and `-frontend`, `edge` and `sha-<short>`
-from the branch, the version and `latest` from the tag - through
+A push to `main` publishes `edge` and `sha-<short>` container images. After a
+stable release is published, a trusted `release-published` repository dispatch
+publishes the version and `latest` from reviewed `main` through
 `.github/workflows/images.yml`. It has no pull-request trigger, so a fork cannot
 publish under the organization's name, and it refuses a commit that is not on
-`main`, so a tag pushed from a branch cannot move `latest` either;
+`main`; a tag-selected workflow cannot publish at all.
 [Deploy](deploy.md#the-images) says what pulls them.
 
 There is no `dev`. There was, briefly: work landed there and reached `main` in
@@ -367,7 +367,7 @@ workflow is:
 2. Mark the PR Ready for review to start the full applicable CI and CodeQL.
 3. Merge each reviewed, green PR independently. Do not wait for the previous PR's release.
 4. Once per day, prepare one cut containing all merged Unreleased changes. Use a minor bump for features or breaking changes and a patch for fixes only.
-5. Before publishing, require successful CI and CodeQL for the cut merge SHA, including permitted checked-source reuse. Publish the release and tag together. Production deployment retains its separate approval.
+5. Before publishing, require successful CI and CodeQL for the cut merge SHA, including permitted checked-source reuse. Publish the release and tag together, then send the trusted `release-published` repository dispatch with that tag. Image, app and deployment workflows load from reviewed `main`; production deployment retains its separate approval.
 6. Ship urgent hotfixes immediately through the same review, checks, cut and approval process, outside the daily cadence.
 
 Stacked PRs merge in dependency order and may share the same release. Combining
@@ -381,7 +381,8 @@ bump shipped: `make release-cut BUMP=patch` or `BUMP=minor` prints a plan from f
 changelog and three application versions, commit, push and open the cut PR using
 your `gh` login. It refuses empty Unreleased sections and concurrent open cuts.
 It never merges or publishes. After the cut merges, create the release and its tag
-together, targeting the cut merge commit, as described in `AGENTS.md`.
+together, targeting the cut merge commit, then send the trusted default-branch
+release dispatch described in `AGENTS.md`.
 
 Both CI and CodeQL recognize cuts by their actual git trees. Only CHANGELOG and
 application versions may differ; dependencies, configuration, file modes and all
@@ -409,7 +410,7 @@ updates force a refresh on the first build of each week. SHA and version aliases
 remain available for deployment and rollback.
 
 Production deployment is offered when a stable release is published. Drafts and
-prereleases do not offer it. The production approval, main ancestry check and
-manual `workflow_dispatch` remain; explicitly select a commit or tag for rollback.
-The queue watcher compares against the latest stable release, rather than unreleased
-commits on main, and reports unknown lag after a manual deployment.
+prereleases do not offer it. Production approval and the main ancestry check
+remain; branch-selectable manual dispatch is disabled. Rollbacks use the reviewed
+deploy procedure with an explicit merged commit SHA. The queue watcher compares
+against the latest stable release rather than unreleased commits on main.

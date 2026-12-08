@@ -35,14 +35,7 @@ on:
   schedule:
     # Every six hours. The threshold below is what decides when a run is stale;
     # this only decides how soon after that it is noticed.
-    - cron: '17 */6 * * *'
-  workflow_dispatch:
-    inputs:
-      stale_after_hours:
-        description: "Cancel a Deploy run that has waited longer than this"
-        required: false
-        default: "12"
-        type: string
+    - cron: "17 */6 * * *"
 
 # Its own group, and not `deploy-production`: a workflow that watches the queue
 # must not join it.
@@ -76,7 +69,7 @@ jobs:
         env:
           # Through the environment rather than `${{ }}` inside the script: the
           # expression is substituted into the source before Node parses it.
-          STALE_AFTER_HOURS: ${{ inputs.stale_after_hours || '12' }}
+          STALE_AFTER_HOURS: "12"
         with:
           script: |
             const staleAfterHours = Number(process.env.STALE_AFTER_HOURS) || 12;
@@ -133,18 +126,30 @@ jobs:
             // Lag against the latest stable release, measured against the last Deploy
             // that actually finished rather than against the last one started.
             //
-            // Only a `release` run is compared. A `workflow_dispatch` deploys the
-            // commit its `ref` input names, which is not the run's own
-            // `head_sha`, so comparing against that would report a rollback as
-            // no drift at all. Saying nothing is better than a number that is
-            // wrong in the direction of reassurance.
-            const lastSuccess = (await runsOf('success'))[0];
-            const succeeded = lastSuccess?.event === 'release' ? lastSuccess : null;
+            const succeeded = (await runsOf('success')).find(
+              (run) => run.event === 'repository_dispatch' && run.display_title.startsWith('Deploy v'),
+            );
+            const succeededTag = succeeded?.display_title.slice('Deploy '.length);
             let behind = null;
             const { data: latest } = await github.rest.repos.getLatestRelease({ owner, repo });
+            const { data: releaseRuns } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id, event: 'repository_dispatch', per_page: 100,
+            });
+            const cancelledIds = new Set(cancelled.map((run) => run.id));
+            const latestReleaseRuns = releaseRuns.workflow_runs.filter(
+              (candidate) =>
+                candidate.display_title === `Deploy ${latest.tag_name}` &&
+                !cancelledIds.has(candidate.id),
+            );
+            const activeLatestRun = latestReleaseRuns.find(
+              (candidate) => candidate.status !== 'completed',
+            );
+            const rerunnableLatestRun = latestReleaseRuns.find(
+              (candidate) => candidate.status === 'completed',
+            );
             if (succeeded) {
               const { data } = await github.rest.repos.compareCommitsWithBasehead({
-                owner, repo, basehead: `${succeeded.head_sha}...${latest.tag_name}`,
+                owner, repo, basehead: `${succeededTag}...${latest.tag_name}`,
               });
               behind = data.ahead_by;
             }
@@ -160,6 +165,25 @@ jobs:
             }
 
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const recovery = activeLatestRun
+              ? [
+                  `The latest stable release already has an active Deploy run: [${activeLatestRun.id}](${activeLatestRun.html_url})`,
+                  `(status: \`${activeLatestRun.status}\`). Do not rerun it. Open that run; approve it if it is`,
+                  'waiting at **Review deployments**, or let it advance if it is still queued or running.',
+                ]
+              : rerunnableLatestRun
+                ? [
+                    'The latest stable release has no active Deploy run. Re-run its completed',
+                    'trusted release-dispatch run, then approve the new run:',
+                    '',
+                    '```bash',
+                    `gh run rerun ${rerunnableLatestRun.id} --repo ${owner}/${repo}`,
+                    '```',
+                  ]
+                : [
+                    `No trusted release-dispatch Deploy run was found for \`${latest.tag_name}\`.`,
+                    'Send the release-published repository dispatch before publishing another stable release.',
+                  ];
             const body = [
               `The Deploy queue was blocked. ${cancelled.length} run(s) had been waiting for`,
               `approval longer than ${staleAfterHours} hours, and a run at that gate holds the`,
@@ -173,19 +197,15 @@ jobs:
               ),
               '',
               behind === null
-                ? 'No successful Deploy run from a release to compare against - the last one ' +
-                  'was a manual dispatch, whose deployed commit is not the run\'s own.'
+                ? 'No successful Deploy run from a release exists to compare against.'
                 : `\`${latest.tag_name}\` is **${behind} commit(s)** ahead of the last successful deploy ` +
-                  `(\`${succeeded.head_sha.slice(0, 7)}\`).`,
+                  `(\`${succeededTag}\`).`,
               '',
-              'Nothing was deployed and nothing was approved. To put the latest stable',
-              'release on the server, run the Deploy workflow and approve *that* run - not',
-              "an older one from the environment's queue, which is what approving from",
-              'there gives you:',
+              'Nothing was deployed and nothing was approved by this watcher. To put the latest stable',
+              'release on the server, use its current run - not an older one from the environment queue,',
+              'which is what approving from there gives you:',
               '',
-              '```bash',
-              `gh workflow run deploy.yml --repo ${owner}/${repo} --ref main -f ref=${latest.tag_name}`,
-              '```',
+              ...recovery,
               '',
               `Detected by: ${run}`,
             ].join('\n');

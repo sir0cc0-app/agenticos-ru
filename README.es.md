@@ -1,4 +1,4 @@
-<!-- source_sha: f040fca930af -->
+<!-- source_sha: 87a6b7e7e838 -->
 
 <div align="center">
 
@@ -51,6 +51,14 @@
 </p>
 
 </div>
+
+> [!IMPORTANT]
+> Esta es una distribución modificada no oficial, mantenida por `sir0cc0-app` y
+> basada en el proyecto AgenticOS original. La rama predeterminada actual incluye
+> refuerzos para una publicación segura. La localización rusa está pendiente en el
+> Pull Request 3 y no forma parte de la rama predeterminada hasta que se fusione.
+> Este repositorio no está afiliado ni respaldado por Vstorm. Consulta
+> [MODIFICATIONS.md](MODIFICATIONS.md) y [NOTICE](NOTICE).
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Revisión comercial preparada de Revenue Pulse en la ventana completa de AgenticOS: ingresos frente al objetivo y aportación del equipo." width="100%"></a>
 

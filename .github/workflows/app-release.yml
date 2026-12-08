@@ -1,21 +1,12 @@
 name: App release
+run-name: App release ${{ github.event.client_payload.tag }}
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing stable platform release tag on main
-        required: true
-        type: string
-      ios_only:
-        description: Upload only the iOS build to TestFlight
-        type: boolean
-        default: false
+  repository_dispatch:
+    types: [release-published]
 permissions:
   contents: read
 concurrency:
-  group: app-release-${{ github.event.release.tag_name || inputs.tag }}
+  group: app-release-${{ github.event.client_payload.sha }}
   cancel-in-progress: false
 jobs:
   resolve:
@@ -26,47 +17,50 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       id: ${{ steps.release.outputs.id }}
     steps:
-      - name: Require TestFlight for an iOS-only release
-        if: inputs.ios_only && vars.AGENTICOS_TESTFLIGHT_ENABLED != 'true'
-        run: |
-          echo "::error::Set the AGENTICOS_TESTFLIGHT_ENABLED repository variable before running an iOS-only release."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: { fetch-depth: 0, persist-credentials: false }
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.client_payload.tag }}
+          EXPECTED_SHA: ${{ github.event.client_payload.sha }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           COMMIT=$(git rev-parse --verify "$TAG^{commit}")
+          [ "$COMMIT" = "$EXPECTED_SHA" ]
           git merge-base --is-ancestor "$COMMIT" origin/main
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
-          jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false and .prerelease == false and .published_at != null' "$RUNNER_TEMP/release.json"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "id=$(jq -r .id "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
   desktop:
     needs: resolve
-    if: '!inputs.ios_only'
     environment: apps-release
     strategy:
       fail-fast: false
       # Platform assets have distinct names; only the final publisher writes latest.json.
       matrix:
         include:
-          - {os: macos-latest, target: aarch64-apple-darwin}
-          - {os: macos-15-intel, target: x86_64-apple-darwin}
-          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu}
-          - {os: windows-latest, target: x86_64-pc-windows-msvc}
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    permissions: {contents: write}
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+        with:
+          {
+            ref: "${{ needs.resolve.outputs.commit }}",
+            persist-credentials: false,
+          }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          no-cache: true
       - name: Linux libraries
         if: runner.os == 'Linux'
         timeout-minutes: 8
@@ -105,6 +99,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
+          RELEASE_TARGET: ${{ matrix.target }}
           UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           UPDATE_PUBLIC_KEY: ${{ vars.AGENTICOS_UPDATER_PUBLIC_KEY }}
         run: |
@@ -112,7 +107,7 @@ jobs:
           test -n "$UPDATE_KEY"
           test -n "$UPDATE_PUBLIC_KEY"
           python3 scripts/prepare_app_release.py "$TAG"
-          rustup target add '${{ matrix.target }}'
+          rustup target add "$RELEASE_TARGET"
           cd desktop && bun install --frozen-lockfile
       - name: Configure updater public key
         shell: bash
@@ -242,21 +237,43 @@ jobs:
 
   arch:
     needs: resolve
-    if: '!inputs.ios_only'
-    permissions: {contents: write}
+    permissions: { contents: read }
     uses: ./.github/workflows/arch-package.yml
     with:
       source_ref: ${{ needs.resolve.outputs.commit }}
-      release_tag: ${{ needs.resolve.outputs.tag }}
+
+  arch-publish:
+    needs: [resolve, arch]
+    environment: apps-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arch-native-packages
+          path: ${{ runner.temp }}/agenticos-arch
+      - name: Upload the verified pacman package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+          ARCH_OUTPUT: ${{ runner.temp }}/agenticos-arch
+        run: |
+          gh release upload "$RELEASE_TAG" --clobber "$ARCH_OUTPUT"/agenticos-*-1-x86_64.pkg.tar.zst "$ARCH_OUTPUT/SHA256SUMS.arch" --repo "$GITHUB_REPOSITORY"
 
   updater:
     needs: [resolve, desktop]
+    environment: apps-release
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions: {contents: write}
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+        with:
+          {
+            ref: "${{ needs.resolve.outputs.commit }}",
+            persist-credentials: false,
+          }
       - name: Publish the complete signed updater manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -271,15 +288,21 @@ jobs:
 
   android:
     needs: resolve
-    if: "!inputs.ios_only && vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'"
+    if: "vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'"
     environment: apps-release
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    permissions: {contents: write}
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+        with:
+          {
+            ref: "${{ needs.resolve.outputs.commit }}",
+            persist-credentials: false,
+          }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          no-cache: true
       - name: Identify the Rust compiler for the cache
         id: rust-cache-key
         shell: bash
@@ -338,8 +361,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+        with:
+          {
+            ref: "${{ needs.resolve.outputs.commit }}",
+            persist-credentials: false,
+          }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          no-cache: true
       - name: Identify the Rust compiler for the cache
         id: rust-cache-key
         shell: bash
@@ -507,10 +536,14 @@ jobs:
     needs: [resolve, desktop]
     environment: apps-release
     runs-on: macos-latest
-    permissions: {contents: write}
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+        with:
+          {
+            ref: "${{ needs.resolve.outputs.commit }}",
+            persist-credentials: false,
+          }
       - name: Attach the cask for both Mac architectures
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,5 @@
 ---
-source_sha: "98b351796193"
+source_sha: "5e0a4acd6c07"
 ---
 
 # Ramas y qué las protege { #branches-and-what-protects-them }
@@ -14,13 +14,12 @@ feat/… fix/… ──pull request──▶ main
 Todo lo que llega ahí lo hace como un commit aplastado desde una rama de vida
 corta, después de que la CI haya corrido sobre la pull request.
 
-Un push a `main` y un tag `v*` publican además, cada uno, las dos imágenes de
-contenedor - `ghcr.io/vstorm-co/agenticos-backend` y `-frontend`, `edge` y
-`sha-<short>` desde la rama, la versión y `latest` desde el tag - a través de
+Un push a `main` publica `edge` y `sha-<short>`. Tras publicar un release estable,
+un dispatch de repositorio confiable `release-published` publica la versión y
+`latest` desde `main` revisada a través de
 `.github/workflows/images.yml`. No tiene disparador de pull request, así que un
 fork no puede publicar bajo el nombre de la organización, y rechaza un commit que
-no esté en `main`, de modo que un tag empujado desde una rama tampoco puede mover
-`latest`; [Deploy](deploy.md#the-images) dice qué las descarga.
+no esté en `main`. Un workflow seleccionado por un tag no puede publicar.
 
 No hay `dev`. Lo hubo, brevemente: el trabajo aterrizaba allí y llegaba a `main`
 en pull requests de release. A este tamaño compraba una rama de staging que nadie
@@ -393,7 +392,7 @@ El proceso del equipo:
 2. Marca el PR como Ready for review para iniciar todo el CI correspondiente y CodeQL.
 3. Fusiona cada PR revisado con checks verdes por separado. No esperes a que se publique el PR anterior.
 4. Una vez al día, prepara un cut con todos los cambios fusionados en Unreleased. Las funciones y cambios incompatibles requieren minor; solo correcciones requieren patch.
-5. Antes de publicar, exige CI y CodeQL correctos para el SHA de fusión del cut, incluida la reutilización permitida de resultados verificados. Publica la release y el tag juntos. El despliegue de producción conserva su aprobación independiente.
+5. Antes de publicar, exige CI y CodeQL correctos para el SHA de fusión del cut, incluida la reutilización permitida de resultados verificados. Publica la release y el tag juntos y envía después el dispatch confiable `release-published`. El despliegue de producción conserva su aprobación independiente.
 6. Publica hotfixes urgentes inmediatamente, fuera del ritmo diario, con la misma revisión, controles, cut y aprobación.
 
 Los PR apilados se fusionan en orden de dependencia y pueden compartir una release.
@@ -407,7 +406,7 @@ muestra un plan desde `origin/main` actualizado. Añade `CREATE_PR=1` para crear
 un worktree dedicado, actualizar changelog y tres versiones de aplicación, hacer
 commit y push y abrir el PR con tu sesión `gh`. Rechaza secciones Unreleased
 vacías y otros PR de corte abiertos. No fusiona ni publica. Tras fusionar el corte,
-crea release y etiqueta juntos sobre su commit de merge, según `AGENTS.md`.
+crea release y etiqueta juntos sobre su commit de merge y envía el dispatch descrito en `AGENTS.md`.
 
 CI y CodeQL reconocen el corte mediante los árboles reales de git. Solo pueden
 variar CHANGELOG y las versiones de aplicación; dependencias, configuración,
@@ -437,7 +436,7 @@ Los alias de SHA y versión siguen disponibles para despliegue y rollback.
 
 El despliegue de producción se ofrece al publicar un release estable; borradores
 y versiones preliminares no lo ofrecen. Se mantienen aprobación de producción,
-comprobación de pertenencia a main y `workflow_dispatch` manual; elige explícitamente
-commit o etiqueta para rollback. El monitor de cola compara con el último release
-estable y no con commits sin publicar de main; tras un despliegue manual informa
-que se desconoce el retraso.
+comprobación de pertenencia a main; el dispatch manual con selección de rama está
+deshabilitado. Los rollbacks usan el procedimiento de despliegue revisado con un
+SHA ya fusionado. El monitor de cola compara con el último release estable y no
+con commits sin publicar de main.

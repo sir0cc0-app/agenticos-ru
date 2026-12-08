@@ -27,16 +27,16 @@ existing reviewer.
 
 ## Custom review workflow
 
-!!! warning "The custom workflow is switched off on pull requests — [#311](https://github.com/vstorm-co/agenticos/issues/311)"
+!!! warning "The custom workflow is disabled in this public mirror"
 
     Since 2026-08-05 evening every run died about twelve seconds into
     `Review the diff` (`codex exited with code 1`), concluded `success`, and
     posted "the reviewer did not produce a result" — so eleven pull requests
     merged with no review and nothing said the reviewer was broken rather than
-    quiet. The `pull_request` trigger has been removed until that is understood;
-    `workflow_dispatch` still works, for testing the fix. Everything below
-    describes the workflow as it will behave when the trigger is restored, and
-    [When it runs](#when-it-runs) says what is live today.
+    quiet. The reviewer definition is kept at
+    `.github/disabled-workflows/ai-review.yml`, outside GitHub's executable
+    workflows directory. This also prevents a manual dispatch from selecting an
+    unreviewed branch before the protected `ai-review` environment exists.
 
     The **reporting** half of #311 is fixed: a run that does not review now
     fails and says which stage broke, in the words Codex used —
@@ -45,8 +45,9 @@ existing reviewer.
     configured enforced spend limit`, which is a setting in the OpenAI project,
     not in this repository.
 
-    This custom workflow does not automatically review pull requests until its
-    trigger is restored. Human review and the local `/review` command in
+    This custom workflow does not review pull requests until it is moved back
+    behind verified environment policies. Human review and the local `/review`
+    command in
     `.claude/commands/review.md` remain available; separately installed GitHub
     integrations operate independently.
 
@@ -82,16 +83,14 @@ is the second half of this page.
 
 | Trigger | Who | Note |
 |---|---|---|
-| `workflow_dispatch` with a pull request number | write access | Manual, for testing. **The only live trigger for this workflow today** |
-| A pull request is opened, reopened or marked ready | automatic | Drafts are skipped. Removed by [#311](https://github.com/vstorm-co/agenticos/issues/311) |
-| The `ai-review` label is added | anyone with write access | On demand. Removed by [#311](https://github.com/vstorm-co/agenticos/issues/311) |
+| None | n/a | The executable workflow is a safe disabled stub |
+| A pull request is opened, reopened or marked ready | automatic | Planned after authentication and environment protection are verified |
+| The `ai-review` label is added | anyone with write access | Planned on the same protected pull-request trigger |
 
-The last two rows are what the workflow does when the `pull_request` trigger is
-in it. Restoring them is putting two lines back at the top of
-`.github/workflows/ai-review.yml` — the label gate, the draft gate and the fork
-refusal were left in place, so nothing else has to be rebuilt. Adding the label
-today does nothing at all, which is the point: it is visibly not running rather
-than running and reporting nothing.
+The last two rows describe the retained definition in
+`.github/disabled-workflows/ai-review.yml`. Re-enabling requires a security
+review, verified environment restrictions and moving that file back into
+`.github/workflows/`. Adding the label today does nothing at all.
 
 Deliberately **not** on `synchronize`. Two developers, a dozen pushes per pull
 request: a review on every one of them is a review nobody reads. Ask for a
@@ -124,7 +123,7 @@ was checking with `author_association`.
 
 ## The three jobs, and why
 
-`.github/workflows/ai-review.yml` splits the work by privilege, because the
+`.github/disabled-workflows/ai-review.yml` splits the work by privilege, because the
 middle job runs a model over code the pull request controls.
 
 ```mermaid
