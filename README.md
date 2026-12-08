@@ -50,6 +50,14 @@
 
 </div>
 
+> [!IMPORTANT]
+> This is an unofficial modified distribution maintained by `sir0cc0-app`, based
+> on the upstream AgenticOS project. The current default branch includes
+> public-readiness hardening. Russian localization is pending in Pull Request 3 and
+> is not included in the current default branch until merged. This repository is
+> not affiliated with or endorsed by Vstorm. See
+> [MODIFICATIONS.md](MODIFICATIONS.md) and [NOTICE](NOTICE).
+
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Prepared Revenue Pulse sales review in the full AgenticOS chat: revenue vs target and team contribution." width="100%"></a>
 
 *Prepared conversation with fictional sales data in the real Visuals renderer. No live CRM or new model-generation run is represented.*
