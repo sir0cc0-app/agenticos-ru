@@ -952,7 +952,7 @@ describe("a run waiting for its person", () => {
         idleSlot={<button>Call</button>}
       />,
     );
-    const button = screen.getByRole("button", { name: "Stop generating" });
+    const button = screen.getByRole("button", { name: "Stopping…" });
     expect(button).toBeDisabled();
     await userEvent.click(button);
     expect(stop).not.toHaveBeenCalled();
@@ -977,7 +977,7 @@ describe("a run waiting for its person", () => {
   });
 });
 
-it("keeps composing while focus moves to Send, and exits without losing an unsent draft", async () => {
+it("keeps the composer's layout when it is focused, and an unsent draft when focus leaves", async () => {
   const onSend = vi.fn();
   render(
     <>
@@ -988,16 +988,11 @@ it("keeps composing while focus moves to Send, and exits without losing an unsen
   const editor = screen.getByRole("textbox");
   const form = editor.closest("form");
   await userEvent.type(editor, "Phone draft");
-  expect(form).toHaveAttribute("data-editing", "true");
-  await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+  // Focus marks nothing a stylesheet could rearrange the composer by.
   expect(form).not.toHaveAttribute("data-editing");
+  await userEvent.click(screen.getByRole("button", { name: "Outside" }));
   expect(messageOf(editor)).toBe("Phone draft");
-  await userEvent.click(editor);
-  const send = screen.getByRole("button", { name: "Send message" });
-  fireEvent.blur(editor, { relatedTarget: send });
-  fireEvent.focus(send, { relatedTarget: editor });
-  expect(form).toHaveAttribute("data-editing", "true");
-  await userEvent.click(send);
+  await userEvent.click(screen.getByRole("button", { name: "Send message" }));
   expect(onSend).toHaveBeenCalledWith("Phone draft", undefined, undefined, undefined);
 });
 
@@ -1141,12 +1136,11 @@ describe("chat entry focus", () => {
   });
 });
 
-it("distinguishes an empty focus from writing so mobile welcome stays visible", async () => {
+it("distinguishes an empty focus from writing", async () => {
   render(<ChatInput onSend={vi.fn()} />);
   const editor = screen.getByRole("textbox");
   const form = editor.closest("form");
   await userEvent.click(editor);
-  expect(form).toHaveAttribute("data-editing", "true");
   expect(form).not.toHaveAttribute("data-drafting");
   await userEvent.type(editor, "Draft");
   expect(form).toHaveAttribute("data-drafting", "true");
@@ -1155,24 +1149,25 @@ it("distinguishes an empty focus from writing so mobile welcome stays visible", 
 });
 
 describe("clean composer draft actions", () => {
-  it("promotes dictation only for an empty main-chat composer", async () => {
+  it("keeps dictation next to Call or Send in the main chat", async () => {
     const send = vi.fn();
     render(
       <MainChatContext.Provider value={true}>
-        <ChatInput onSend={send} idleSlot={<button>Call</button>} />
+        <ChatInput onSend={send} idleSlot={<button type="button">Call</button>} />
       </MainChatContext.Provider>,
     );
     const mic = screen.getByRole("button", { name: "Voice input" });
     expect(mic).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Call" })).toBeEnabled();
     await userEvent.type(screen.getByRole("textbox"), "Hello");
     expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Send message" })).toBe(mic);
-    expect(screen.queryByRole("button", { name: "Voice input" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Voice input" })).toBe(mic);
+    expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
     await userEvent.clear(screen.getByRole("textbox"));
     expect(screen.getByRole("button", { name: "Voice input" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Call" })).toBeEnabled();
     expect(send).not.toHaveBeenCalled();
   });
 

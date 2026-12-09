@@ -1,4 +1,4 @@
-<!-- source_sha: 87a6b7e7e838 -->
+<!-- source_sha: 0bd6539a9f8a -->
 
 <div align="center">
 
@@ -31,6 +31,16 @@
 </p>
 
 <p>
+  <b>Uygulamayı indirin</b><br>
+  <a href="https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_aarch64.dmg"><img src="https://img.shields.io/badge/macOS-Apple%20silicon-111111?style=for-the-badge&logo=apple&logoColor=white" alt="macOS için indir, Apple silicon"></a>
+  <a href="https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_x64.dmg"><img src="https://img.shields.io/badge/macOS-Intel-111111?style=for-the-badge&logo=apple&logoColor=white" alt="macOS için indir, Intel"></a>
+  <a href="https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_x64-setup.exe"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge" alt="Windows için indir"></a>
+  <a href="#masaüstü-uygulamasını-yükleyin"><img src="https://img.shields.io/badge/Linux-DEB%20%C2%B7%20RPM%20%C2%B7%20AppImage-333333?style=for-the-badge&logo=linux&logoColor=white" alt="Linux paketleri"></a>
+  <a href="https://apps.apple.com/app/agenticos-by-vstorm/id6841941462"><img src="https://img.shields.io/badge/App%20Store-iPhone-0D96F6?style=for-the-badge&logo=appstore&logoColor=white" alt="App Store'dan indirin"></a><br>
+  <sub>Kurun, açın ve ekibinizin çalışma alanı adresini girin. <a href="#masaüstü-uygulamasını-yükleyin">Hangi dosya gerekli?</a></sub>
+</p>
+
+<p>
   <a href="https://github.com/vstorm-co/agenticos/actions/workflows/ci.yml"><img src="https://github.com/vstorm-co/agenticos/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/vstorm-co/agenticos/releases"><img src="https://img.shields.io/github/v/release/vstorm-co/agenticos?label=release&color=blue" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Apache-2.0"></a>
@@ -57,10 +67,9 @@
 > [!IMPORTANT]
 > Bu depo, AgenticOS üst projesini temel alan ve `sir0cc0-app` tarafından sürdürülen
 > resmi olmayan değiştirilmiş bir dağıtımdır. Geçerli varsayılan dal, güvenli
-> yayımlama için sertleştirmeleri içerir. Rusça yerelleştirme Pull Request 3'te
-> beklemektedir ve birleştirilene kadar geçerli varsayılan dala dahil değildir.
-> Bu depo Vstorm ile bağlantılı değildir ve Vstorm tarafından desteklenmemektedir.
-> Ayrıntılar için
+> yayımlama için sertleştirmeleri ve AgenticOS v1.118.1 ile eşitlenmiş Rusça
+> yerelleştirmeyi içerir. Bu depo Vstorm ile bağlantılı değildir ve Vstorm tarafından
+> desteklenmemektedir. Ayrıntılar için
 > [MODIFICATIONS.md](MODIFICATIONS.md) ve [NOTICE](NOTICE) dosyalarına bakın.
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Tam AgenticOS sohbetinde hazırlanmış Revenue Pulse satış değerlendirmesi: hedefe karşı gelir ve ekip katkısı." width="100%"></a>
@@ -203,7 +212,7 @@ Tanıdık bir görevle başlayın: bir [Projede LLM wiki'si](https://vstorm-co.g
 
 ## 💡 AgenticOS nedir?
 
-**AgenticOS, bir şirket genelinde yapay zeka agentları oluşturmak, paylaşmak ve yönetmek için açık kaynaklı (Apache-2.0), kendi sunucunuzda barındırabileceğiniz bir katmandır.** Ekipler, tarayıcıda talimatlarını yazarak, bir model seçerek ve araçları açarak bir agentı yapılandırır. Onu şirket belgelerine ve uygulamalarına bağlar; web sohbeti, Slack, Teams, Discord, Mattermost, Telegram, bir web sitesi widget'ı veya bir API'ye yayınlarlar. Yöneticiler her agentı kimin kullanabileceğini, ne kadar harcayabileceğini ve hangi eylemlerin bir kişinin onayını gerektirdiğini kontrol eder. Her çalıştırma kaydedilir.
+**AgenticOS, bir şirket genelinde yapay zeka agentları oluşturmak, paylaşmak ve yönetmek için açık kaynaklı (Apache-2.0), kendi sunucunuzda barındırabileceğiniz bir katmandır.** Ekipler, tarayıcıda talimatlarını yazarak, bir model seçerek ve araçları açarak bir agentı yapılandırır. Onu şirket belgelerine ve uygulamalarına bağlar; web sohbeti, Slack, Teams, Discord, Mattermost, Telegram, WhatsApp, bir web sitesi widget'ı veya bir API'ye yayınlarlar. Yöneticiler her agentı kimin kullanabileceğini, ne kadar harcayabileceğini ve hangi eylemlerin bir kişinin onayını gerektirdiğini kontrol eder. Her çalıştırma kaydedilir.
 
 Çoğu agent çatısı size bir kütüphane verir; bu nedenle bir agentın davranışındaki her değişiklik bir pull request, bir inceleme ve bir sürüm yayını demektir. Bu, bir şirketin gerçekten istediği küçük agentlar için yanlış bir şekildir, çünkü agentın ne söylemesi gerektiğini bilen kişi commit erişimi olan kişi değildir. **Kod tanımlar, yapılandırma birleştirir:** mühendisler birleştirilebilecek olanı genişletir ve yapılandırma yalnızca kodun kaydettiklerine ulaşabilir.
 
@@ -333,19 +342,19 @@ docker compose --env-file backend/.env -f docker-compose-prod.yml \
 
 ### Masaüstü uygulamasını yükleyin
 
-[v1.38.2 sürümünden](https://github.com/vstorm-co/agenticos/releases/tag/v1.38.2) bir yükleyici indirin:
+[En son sürümden](https://github.com/vstorm-co/agenticos/releases/latest) bir yükleyici indirin. Aşağıdaki bağlantılar her zaman en yeni sürüme gider:
 
-| Sistem | v1.38.2 İndir | Ne yapmalı |
+| Sistem | İndir | Ne yapmalı |
 |---|---|---|
-| <img src="docs/assets/readme/platforms/apple.svg" width="18" height="18" alt="" /> **macOS** | [Apple silicon · DMG](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_aarch64.dmg) · [Intel · DMG](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_x64.dmg) | DMG'yi açın ve AgenticOS'u Uygulamalar'a sürükleyin. |
-| <img src="docs/assets/readme/platforms/windows.svg" width="18" height="18" alt="" /> **Windows x64** | [EXE](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_x64-setup.exe) · [MSI](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_x64_en-US.msi) | EXE'yi açın ve yükleyiciyi izleyin. MSI, yönetilen BT dağıtımı içindir. |
-| <img src="docs/assets/readme/platforms/linux.svg" width="18" height="18" alt="" /> **Linux x64** | [DEB](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_amd64.deb) · [RPM](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS-1.38.2-1.x86_64.rpm) · [AppImage](https://github.com/vstorm-co/agenticos/releases/download/v1.38.2/AgenticOS_1.38.2_amd64.AppImage) | DEB/RPM'yi yazılım yükleyicinizde açın. AppImage için dosya özelliklerinden çalıştırmaya izin verin. |
+| <img src="docs/assets/readme/platforms/apple.svg" width="18" height="18" alt="" /> **macOS** | [Apple silicon · DMG](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_aarch64.dmg) · [Intel · DMG](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_x64.dmg) | DMG'yi açın ve AgenticOS'u Uygulamalar'a sürükleyin. |
+| <img src="docs/assets/readme/platforms/windows.svg" width="18" height="18" alt="" /> **Windows x64** | [EXE](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_x64-setup.exe) · [MSI](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_x64_en-US.msi) | EXE'yi açın ve yükleyiciyi izleyin. MSI, yönetilen BT dağıtımı içindir. |
+| <img src="docs/assets/readme/platforms/linux.svg" width="18" height="18" alt="" /> **Linux x64** | [DEB](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_amd64.deb) · [RPM](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS.x86_64.rpm) · [AppImage](https://github.com/vstorm-co/agenticos/releases/latest/download/AgenticOS_amd64.AppImage) | DEB/RPM'yi yazılım yükleyicinizde açın. AppImage için dosya özelliklerinden çalıştırmaya izin verin. |
 
 Mac'te **Apple menüsü → Bu Mac Hakkında**'yı seçin: "Çip" Apple silicon'u; "İşlemci: Intel" bir Intel Mac'i belirtir.
 
 **macOS'ta Homebrew'ı mı tercih edersiniz?**
 
-Projenin [Homebrew tap'i](https://github.com/vstorm-co/homebrew-agenticos) doğru Mac yükleyicisini seçer. Cask'ı AgenticOS için indirme karantina bayrağını temizler; Apple noter onayı (notarization) sağlamaz:
+Projenin [Homebrew tap'i](https://github.com/vstorm-co/homebrew-agenticos) doğru Mac yükleyicisini seçer:
 
 ```bash
 brew install --cask vstorm-co/agenticos/agenticos
@@ -353,7 +362,7 @@ brew install --cask vstorm-co/agenticos/agenticos
 
 **Kurulumdan sonra:** AgenticOS'u açın, ekibinizin size verdiği HTTPS çalışma alanı adresini girin ve oturum açın. Mevcut bir sunucuya bağlanmak yerel Docker gerektirmez. Bunun yerine yerel bir çalışma alanı oluşturmak için sihirbazda yerel örnek seçeneğini seçin; bu Docker gerektirir.
 
-macOS'ta derlemeler Apple onaylı değildir; tarayıcıdan indirilen bir DMG için **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** gerekebilir. [Kurulum kılavuzuna](https://vstorm-co.github.io/agenticos/desktop/#installing-the-app) bakın.
+macOS derlemeleri Vstorm'un Developer ID sertifikasıyla imzalanır ve Apple tarafından onaylanır (notarization); tarayıcıdan indirilen bir DMG, Gatekeeper uyarısı olmadan açılır. [Kurulum kılavuzuna](https://vstorm-co.github.io/agenticos/desktop/#installing-the-app) bakın.
 
 Konsolun ötesinde, masaüstü uygulaması Quick Ask'ı, izninizle yerel dosya ve bilgisayar erişimini ve yerel Claude Code / Codex'i ekler. **Settings → Desktop app** altında kurulu kodlama agentlarını kontrol edin ve terminalleri üzerinden oturum açın. **Chat controls** içinde birini seçin, bir çalışma klasörüne tam erişim verin ve yerel iletişim kutusunda görevi onaylayın. **My skills and instructions**, her sohbet için ayrı, isteğe bağlı bir seçimdir.
 
@@ -363,7 +372,9 @@ Konsolun ötesinde, masaüstü uygulaması Quick Ask'ı, izninizle yerel dosya v
 
 **Derleme yapmadan hemen kullanılabilir:** dağıtımınızın HTTPS adresini bir mobil tarayıcıda açın ve oturum açın. Desteklenen bir tarayıcıda yükleme istemini kullanın; iPhone'da **Paylaş → Ana Ekrana Ekle**'yi seçin. Konsol; sohbet, dosyalar ve onaylar dahil olmak üzere bir telefona uyum sağlar.
 
-**Yerel iOS ve Android:** kaynak kodu biyometrik kilitleme, paylaşım, widget'lar ve yerel bildirim entegrasyonlarıyla `mobile/` içinde yer alır. Bunlar şu anda herkese açık App Store, Google Play, TestFlight veya desteklenen sürüm indirmesi olmayan **geliştirme derlemeleridir**. Yerel uygulamayı denemek için macOS'ta (iOS) Rust ve Xcode'u ya da Android SDK/NDK ve JDK'yı (Android) kurun, ardından:
+**iPhone:** [AgenticOS'u App Store'dan](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462) indirin, ardından **Settings → Mobile app** üzerinden eşleştirin veya dağıtımınızın adresini girin. Uygulama yalnızca sizin ya da kuruluşunuzun çalıştırdığı bir sunucuya bağlanır.
+
+**Android veya kendiniz derlemek:** kaynak kodu biyometrik kilitleme, paylaşım, widget'lar ve yerel bildirim entegrasyonlarıyla `mobile/` içinde yer alır. Android, Google Play kaydı veya desteklenen sürüm indirmesi olmayan bir **geliştirme derlemesidir**. Yerel uygulamayı derlemek için macOS'ta (iOS) Rust ve Xcode'u ya da Android SDK/NDK ve JDK'yı (Android) kurun, ardından:
 
 ```bash
 cd mobile
@@ -382,9 +393,9 @@ AgenticOS agentları bir şirketin halihazırda kullandığı modellere, sohbet 
 
 | Bağlan | Nasıl | Oku |
 |---|---|---|
-| **Sohbet araçları** | Bir agentı Slack, Mattermost veya Telegram'a, bir web sitesi widget'ına, barındırılan bir sayfaya, API'ye veya bir WebSocket'e yayınlayın | [Kanallar](https://vstorm-co.github.io/agenticos/channels/) |
+| **Sohbet araçları** | Bir agentı Slack, Mattermost, Telegram veya WhatsApp'a, bir web sitesi widget'ına, barındırılan bir sayfaya, API'ye veya bir WebSocket'e yayınlayın | [Kanallar](https://vstorm-co.github.io/agenticos/channels/) |
 | **İş araçları** | Galeride **4.700+ MCP sunucusu** (Notion, GitHub, Jira, HubSpot, Stripe…) ve kendi sunucularınız; her agentın hangi araçları çağırabileceğini seçin | [MCP](https://vstorm-co.github.io/agenticos/mcp/) |
-| **Belgeler** | Google Drive, S3/MinIO, Git depoları, web siteleri, SharePoint ve OneDrive'ı bilgi tabanlarına senkronize edin | [Senkronizasyon kaynakları](https://vstorm-co.github.io/agenticos/howto/configure-sync-sources/) |
+| **Belgeler** | Google Drive, S3/MinIO, Git depoları, web siteleri, SharePoint, OneDrive ve Dropbox'ı bilgi tabanlarına senkronize edin | [Senkronizasyon kaynakları](https://vstorm-co.github.io/agenticos/howto/configure-sync-sources/) |
 | **Olaylar** | Agentları bir zamanlamada, yeni bir GitHub issue'sunda, bir Gmail mesajında veya imzalı bir webhook'ta başlatın | [Rutinler](https://vstorm-co.github.io/agenticos/triggers/) |
 | **Modeller** | 28 sağlayıcı, ChatGPT aboneliğiniz, bulut sözleşmeniz (Azure, Bedrock, Vertex) veya yerel modeller (Ollama, vLLM) | [Modeller](https://vstorm-co.github.io/agenticos/models/) |
 
@@ -400,7 +411,7 @@ Tarayıcıda bir agentın modelini, talimatlarını ve araçlarını seçin. İ�
 
 Agent oluşturucunun dört alanı vardır: **(1)** bir taslağın siz bir sürüm yayınlayana kadar gizli kaldığı ad ve yayınlama durumu; **(2)** araç kutusu, MCP sunucuları, sınırlar, kullanılabilirlik ve sürüm geçmişi sekmeleri; **(3)** yeni bir iş arkadaşı için bir brifing gibi sade bir dille yazılmış talimatlar; ve **(4)** yapılandırılmış sağlayıcılarınızdan agent başına seçilen model.
 
-İş arkadaşları yayınlanan bir agentı, bu kanallar yapılandırıldığında **web sohbeti, Slack, Mattermost veya Telegram**'da, bir **web sitesi widget'ı** veya **barındırılan bir sayfa** üzerinde ya da **API** ve **WebSocket** aracılığıyla kullanabilir. [Bir agent oluşturun](https://vstorm-co.github.io/agenticos/first-agent/) · [Bir kanal bağlayın](https://vstorm-co.github.io/agenticos/channels/)
+İş arkadaşları yayınlanan bir agentı, bu kanallar yapılandırıldığında **web sohbeti, Slack, Mattermost, Telegram veya WhatsApp**'ta, bir **web sitesi widget'ı** veya **barındırılan bir sayfa** üzerinde ya da **API** ve **WebSocket** aracılığıyla kullanabilir. [Bir agent oluşturun](https://vstorm-co.github.io/agenticos/first-agent/) · [Bir kanal bağlayın](https://vstorm-co.github.io/agenticos/channels/)
 
 ### 📂 Dosyalar ve kodla çalışın
 
@@ -416,7 +427,7 @@ Bir agentdan bir elektronik tabloyu analiz etmesini, bir grafik üretmesini, bir
 
 <img src="docs/assets/readme/rag-pipeline.webp" alt="Bir dosyadan alıntılı yanıta: kaynaklar, okuma, bölme, gömme, yanıt." width="100%">
 
-**AgenticOS'ta getirme-destekli üretimin (RAG) çalışma şekli:** belgeler Google Drive, S3/MinIO, Git, web siteleri, SharePoint veya OneDrive'dan yüklenir veya senkronize edilir. Bir ayrıştırıcı tarafından okunurlar: PyMuPDF ve LiteParse taramalar için OCR ile yerel olarak çalışırken, LlamaParse bir bulut servisidir. Belgeler daha sonra parçalara bölünür, bir OpenAI, OpenRouter veya yerel Ollama modeliyle gömülür (embedded) ve pgvector ile PostgreSQL'de saklanır. Soru zamanında agent vektörleri filtrelerle arar ve alıntılarla yanıt verir.
+**AgenticOS'ta getirme-destekli üretimin (RAG) çalışma şekli:** belgeler Google Drive, S3/MinIO, Git, web siteleri, SharePoint, OneDrive veya Dropbox'tan yüklenir veya senkronize edilir. Bir ayrıştırıcı tarafından okunurlar: PyMuPDF ve LiteParse taramalar için OCR ile yerel olarak çalışırken, LlamaParse bir bulut servisidir. Belgeler daha sonra parçalara bölünür, bir OpenAI, OpenRouter veya yerel Ollama modeliyle gömülür (embedded) ve pgvector ile PostgreSQL'de saklanır. Soru zamanında agent vektörleri filtrelerle arar ve alıntılarla yanıt verir.
 
 [Skilller](https://vstorm-co.github.io/agenticos/skills/) · [Bağlam](https://vstorm-co.github.io/agenticos/context/) · [Belge işleme](https://vstorm-co.github.io/agenticos/file-processing/) · [Senkronizasyon kaynakları](https://vstorm-co.github.io/agenticos/howto/configure-sync-sources/)
 
@@ -523,7 +534,7 @@ Ayrıca bağlı bir MCP sunucusundan herhangi bir araç ve mühendislerinizin ti
 <img src="docs/assets/readme/eight-surfaces.webp" alt="Tek bir agentın yanıt verebileceği yerlere örnekler." width="100%">
 <img src="docs/assets/readme/model-providers.webp" alt="28 model sağlayıcısı: barındırılan, aboneliğiniz, bulut sözleşmeniz veya donanımınızda." width="100%">
 
-**Agentların yanıt verdiği yerler:** web sohbeti, bir web sitesi widget'ı, barındırılan bir sayfa, HTTP API, akışlı WebSocket, Slack, Teams, Discord, Mattermost ve Telegram.
+**Agentların yanıt verdiği yerler:** web sohbeti, bir web sitesi widget'ı, barındırılan bir sayfa, HTTP API, akışlı WebSocket, Slack, Teams, Discord, Mattermost, Telegram ve WhatsApp.
 
 **Model sağlayıcıları:**
 - **Barındırılan (22):** OpenAI, Anthropic, Google Gemini, OpenRouter, Mistral, DeepSeek, xAI, Cohere, Groq, Cerebras, Together, Fireworks, Hugging Face, GitHub Models, Alibaba, Moonshot, Z.AI, Nebius, OVHcloud, SambaNova, Heroku ve Vercel AI Gateway.
@@ -576,7 +587,7 @@ Yayınlanmış bir agentı kimliği doğrulanmış bir üye olarak `POST /api/v1
 
 [Mimari](https://vstorm-co.github.io/agenticos/architecture/) · [API](https://vstorm-co.github.io/agenticos/api/) · [Bir yetenek ekleyin](https://vstorm-co.github.io/agenticos/howto/add-capability/) · [Yetenek referansı](https://vstorm-co.github.io/agenticos/reference/capabilities/) · [Katkıda Bulunma](https://vstorm-co.github.io/agenticos/help/)
 
-[İşletim sistemi benzetmesi](https://vstorm-co.github.io/agenticos/about/) mimariyi açıklar. İsteğe bağlı [masaüstü uygulaması](https://vstorm-co.github.io/agenticos/desktop/) Quick Ask, onaylı yerel dosyalar ve bilgisayar erişimi ile yerel Claude Code veya Codex ekler. [Mobil kılavuz](https://vstorm-co.github.io/agenticos/mobile/) ana ekran konsolunu ve yerel geliştirme derlemelerini kapsar.
+[İşletim sistemi benzetmesi](https://vstorm-co.github.io/agenticos/about/) mimariyi açıklar. İsteğe bağlı [masaüstü uygulaması](https://vstorm-co.github.io/agenticos/desktop/) Quick Ask, onaylı yerel dosyalar ve bilgisayar erişimi ile yerel Claude Code veya Codex ekler. [Mobil kılavuz](https://vstorm-co.github.io/agenticos/mobile/) ana ekran konsolunu, iPhone uygulamasını ve Android geliştirme derlemelerini kapsar.
 
 ## ❓ Sıkça sorulan sorular
 

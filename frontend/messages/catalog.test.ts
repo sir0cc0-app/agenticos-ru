@@ -461,16 +461,18 @@ it("covers the complete Russian authentication and dashboard error slice", () =>
   expect(ru.pages.root.sectionFailed).toBe("Не удалось загрузить этот раздел");
 });
 
-it("keeps the adapted Russian catalog broad without carrying removed English keys", () => {
+it("keeps the Russian catalog complete without carrying removed English keys", () => {
   const sourceKeys = new Set(
     entries(en)
       .map(([key]) => key)
       .filter((key) => !key.startsWith("legal.pl.")),
   );
   const translatedKeys = entries(ru).map(([key]) => key);
+  const translatedKeySet = new Set(translatedKeys);
 
   expect(translatedKeys.filter((key) => !sourceKeys.has(key))).toEqual([]);
-  expect(translatedKeys).toHaveLength(15_956);
+  expect([...sourceKeys].filter((key) => !translatedKeySet.has(key))).toEqual([]);
+  expect(translatedKeys).toHaveLength(sourceKeys.size);
 });
 
 it("preserves every Russian caller argument, rich-text tag and selector", () => {
@@ -587,6 +589,23 @@ describe.each([
     const messages = new Map(entries(catalog));
     for (const key of ["datasets.maskedConversation", "datasets.scoring.maskedConversation"]) {
       expect(messages.get(key), key).toBeTruthy();
+    }
+  });
+});
+
+describe.each([
+  ["en", en],
+  ["pl", pl],
+  ["de", de],
+  ["tr", tr],
+])("%s native Odoo node descriptions", (_locale, catalog) => {
+  it("renders payload field names as literal copy without ICU arguments", () => {
+    const descriptions = Object.entries(catalog.workflowNodes.node)
+      .filter(([key]) => key.startsWith("integration_odoo_"))
+      .map(([, entry]) => entry.description);
+    expect(descriptions.length).toBeGreaterThan(0);
+    for (const description of descriptions) {
+      expect(icuContract(description).arguments).toEqual([]);
     }
   });
 });

@@ -26,7 +26,7 @@ import { AttachmentRow } from "./attachment-row";
 import { ReplyingTo } from "./reply-quote";
 import { browserSpeechFailure } from "./browser-speech-failure";
 import { useChatStore } from "@/stores";
-import { useMinimalComposer } from "./main-chat-context";
+import { useMainChat, useMinimalComposer } from "./main-chat-context";
 import "./composer-action.css";
 import { ComposerSheet, type AttachSource, type ComposerCall } from "./composer-sheet";
 
@@ -59,7 +59,7 @@ import { FileDropOverlay } from "@/components/files";
 import { useChanged } from "@/hooks/use-changed";
 import { useShell } from "@/hooks/use-shell";
 import { isMobileShell, reportShellFailure } from "@/lib/desktop/shell";
-import { offerRecentPhoto, openAttachSheet } from "@/lib/mobile/attach";
+import { openAttachSheet } from "@/lib/mobile/attach";
 import type { SharedContent } from "@/lib/mobile/shared";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { useTranslations } from "next-intl";
@@ -132,6 +132,8 @@ export interface ComposerDraft {
   consume: () => void;
 }
 
+export type StopBrowserDictation = (mode?: "abort") => void;
+
 interface ChatInputProps {
   composerDraft?: ComposerDraft;
   /** Focus once the composer becomes writable on entry to the main chat. */
@@ -158,6 +160,7 @@ interface ChatInputProps {
   /** A live or parked run can be stopped even while the composer is disabled. */
   canStop?: boolean;
   stopDisabled?: boolean;
+  isFollowingOtherTurn?: boolean;
   /** When set, a stop control replaces the send button for a stoppable run. */
   onStop?: () => void;
   /** Local actions for slash commands. Wire from <ChatContainer>. */
@@ -229,7 +232,7 @@ interface ChatInputProps {
    * Hears when the browser's own recognition starts listening, with how to stop
    * it, and when it stops - for the page's dictation pill (#54).
    */
-  onListeningChange?: (stop: (() => void) | null) => void;
+  onListeningChange?: (stop: StopBrowserDictation | null) => void;
   /**
    * Files handed in from outside the composer - the AI Architect's screenshot of
    * the page (#2063) - attached as if picked, once per `id`.
@@ -250,6 +253,11 @@ interface ChatInputProps {
    * which they are told about, and the agent is not.
    */
   people?: Mentionable[];
+  /**
+   * Other agents `@` can bring into the chat: the first one named answers the
+   * message instead of the picked agent, and the others after it.
+   */
+  participants?: Mentionable[];
   /**
    * Asked before a message naming people goes out. Answers the mentions to send,
    * with the shares the author chose for whoever cannot open the chat, or null to
@@ -282,6 +290,7 @@ export function ChatInput({
   isProcessing,
   canStop = isProcessing,
   stopDisabled = false,
+  isFollowingOtherTurn = false,
   onStop,
   slashContext,
   commands,
@@ -308,9 +317,11 @@ export function ChatInput({
   composerDraft,
   projects,
   people,
+  participants,
   confirmMentions,
   onPickProject,
 }: ChatInputProps) {
+  const mainChat = useMainChat();
   const minimal = useMinimalComposer();
   const tErrors = useTranslations("errors");
   const t = useTranslations("chat.input");
@@ -329,7 +340,6 @@ export function ChatInput({
   useEffect(() => {
     composerDraft?.consume();
   }, [composerDraft]);
-  const [editing, setEditing] = useState(false);
   const [confirmingMentions, setConfirmingMentions] = useState(false);
   const pendingMentionSubmission = useRef(false);
   const drafting = message.length > 0;
@@ -479,16 +489,19 @@ export function ChatInput({
   const [mentionIndex, setMentionIndex] = useState(0);
   const mentionOpen = mentionQuery !== null && agentId !== null && !showPalette;
   const offered = useMentionables(agentId, mentionsFromDraft);
-  const mentionOffer = useMemo(
-    () =>
-      mentionOpen && mentionQuery
-        ? shortlisted(
-            [...offered.items, ...(people ?? []), ...(projects ?? [])],
-            mentionQuery.query,
-          )
-        : { items: [], more: {} },
-    [mentionOpen, mentionQuery, offered.items, people, projects],
-  );
+  const mentionOffer = useMemo(() => {
+    if (!mentionOpen || !mentionQuery) return { items: [], more: {} };
+    // An agent the person can bring in is offered once, as somebody to answer:
+    // naming it hands it the message rather than a task.
+    const joining = new Set((participants ?? []).map((agent) => agent.id));
+    const reachable = offered.items.filter(
+      (item) => item.kind !== "agent" || !joining.has(item.id),
+    );
+    return shortlisted(
+      [...reachable, ...(participants ?? []), ...(people ?? []), ...(projects ?? [])],
+      mentionQuery.query,
+    );
+  }, [mentionOpen, mentionQuery, offered.items, participants, people, projects]);
   const mentionMatches = mentionOffer.items;
   if (useChanged(`${mentionMatches.length}|${mentionQuery?.query ?? ""}`)) setMentionIndex(0);
   // Another agent's servers and knowledge are not this one's, so a switch drops
@@ -717,12 +730,28 @@ export function ChatInput({
   useLayoutEffect(() => {
     micRef.current = mic;
   });
-  const stopListening = useCallback(() => {
-    recognitionRef.current?.stop();
-    micRef.current?.stop();
-    setIsListening(false);
-    if (minimal && !touchKeyboard()) editorRef.current?.focus({ preventScroll: true });
-  }, [minimal]);
+  const stopListening = useCallback<StopBrowserDictation>(
+    (mode) => {
+      const recognition = recognitionRef.current;
+      if (mode === "abort" && recognition) {
+        // A call takes over the microphone. Keep the text already shown and
+        // discard any recognition events still in flight.
+        recognitionRef.current = null;
+        recognition.onresult = null;
+        recognition.onend = null;
+        recognition.onerror = null;
+        recognition.abort();
+        setMessage((previous) => previous.replaceAll("\u200B", ""));
+      } else {
+        recognition?.stop();
+      }
+      micRef.current?.stop();
+      setIsListening(false);
+      if (mode !== "abort" && minimal && !touchKeyboard())
+        editorRef.current?.focus({ preventScroll: true });
+    },
+    [minimal],
+  );
   useEffect(() => {
     onListeningChange?.(isListening ? stopListening : null);
   }, [isListening, stopListening, onListeningChange]);
@@ -889,24 +918,6 @@ export function ChatInput({
       .then(takeFromPhone)
       .catch((error: unknown) => reportShellFailure("could not open the attach sheet", error));
   };
-  useEffect(() => {
-    if (!onPhone) return;
-    let gone = false;
-    const offer = () => {
-      if (document.visibilityState !== "visible") return;
-      offerRecentPhoto()
-        .then((chosen) => {
-          if (!gone) takeFromPhone(chosen);
-        })
-        .catch((error: unknown) => reportShellFailure("could not offer a recent photo", error));
-    };
-    offer();
-    document.addEventListener("visibilitychange", offer);
-    return () => {
-      gone = true;
-      document.removeEventListener("visibilitychange", offer);
-    };
-  }, [onPhone, takeFromPhone]);
   // The words that came with them, once per hand-off and after whatever is
   // already typed - written during render, as state that follows a prop is.
   const [wroteIncoming, setWroteIncoming] = useState<number | null>(null);
@@ -987,10 +998,16 @@ export function ChatInput({
   const hasDraft = message.trim().length > 0 || attachedFiles.length > 0;
   const showPrimary = canStop || isProcessing || hasDraft;
   const primary = canStop && onStop ? "stop" : isProcessing ? "busy" : showPrimary ? "send" : "mic";
+  const showCall = mainChat && primary === "mic" && Boolean(idleSlot) && !disabled && !isUploading;
+  const showDictate = mainChat && (showCall || primary === "send");
   const toggleDictation = server ? startDictation : toggleMic;
   const micLabel = isListening ? t("stopRecording") : t("voiceInput");
-  const primaryLabel =
-    primary === "mic" ? micLabel : primary === "stop" ? t("stopGenerating") : t("send");
+  const stopLabel = stopDisabled
+    ? t("stopping")
+    : isFollowingOtherTurn
+      ? t("stopFollowing")
+      : t("stopGenerating");
+  const primaryLabel = primary === "mic" ? micLabel : primary === "stop" ? stopLabel : t("send");
   const sendDisabled = disabled || isUploading || confirmingMentions || !hasDraft;
 
   const stopButtonRef = useRef<HTMLButtonElement>(null);
@@ -1021,22 +1038,8 @@ export function ChatInput({
         }
       }}
       className="chat-input-form relative"
-      data-editing={editing || undefined}
+      data-main-composer={mainChat || undefined}
       data-drafting={drafting || undefined}
-      onFocusCapture={(event) => {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.getAttribute("contenteditable") === "true"
-        )
-          setEditing(true);
-      }}
-      onBlurCapture={(event) => {
-        if (
-          !(event.relatedTarget instanceof Node) ||
-          !event.currentTarget.contains(event.relatedTarget)
-        )
-          setEditing(false);
-      }}
     >
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
@@ -1146,9 +1149,8 @@ export function ChatInput({
         />
         <ComposerSheet
           onAttach={attach}
-          // The microphone's place is Send's once there is a draft; dictating
-          // into one - at the caret - starts here instead.
-          onVoice={primary === "mic" ? undefined : toggleDictation}
+          // Offer dictation in the menu only while its button is absent.
+          onVoice={primary === "mic" || showDictate ? undefined : toggleDictation}
           onProject={onProject}
           call={call}
           phoneRows={phoneRows}
@@ -1160,6 +1162,20 @@ export function ChatInput({
 
         <div className="chat-input-send ml-auto flex shrink-0 items-center gap-1">
           {actionsSlot}
+          {showDictate && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={micLabel}
+              title={micLabel}
+              disabled={disabled || dictating || confirmingMentions}
+              onClick={toggleDictation}
+              className="chat-input-dictate text-muted-foreground size-9 shrink-0 rounded-full"
+            >
+              <Mic aria-hidden />
+            </Button>
+          )}
           {hasDraft && canStop && onStop && (
             <Button
               type="submit"
@@ -1176,7 +1192,9 @@ export function ChatInput({
           )}
           {/* Give Stop a separate DOM identity in both layouts. If a turn ends
               between pointer-down and pointer-up, that click must not submit. */}
-          {minimal ? (
+          {showCall ? (
+            idleSlot
+          ) : minimal ? (
             <Button
               key={primary === "stop" ? "stop" : "primary"}
               ref={primary === "stop" ? stopButtonRef : primary === "send" ? sendButtonRef : null}
@@ -1212,8 +1230,12 @@ export function ChatInput({
                 <span className="composer-action-icon" data-active={primary === "send"}>
                   <ArrowUp className="composer-primary-glyph stroke-[2.5]" />
                 </span>
-                {primary === "stop" && <span className="size-3 rounded-[3px] bg-current" />}
-                {primary === "busy" && <Spinner className="size-4" />}
+                {primary === "stop" && !stopDisabled && (
+                  <span className="size-3 rounded-[3px] bg-current" />
+                )}
+                {(primary === "busy" || (primary === "stop" && stopDisabled)) && (
+                  <Spinner className="size-4" />
+                )}
               </span>
             </Button>
           ) : (
@@ -1246,12 +1268,16 @@ export function ChatInput({
                   disabled={stopDisabled}
                   variant="ghost"
                   className="chat-input-primary group h-9 w-9 shrink-0 rounded-lg hover:bg-transparent active:bg-transparent"
-                  title={t("stopGenerating")}
+                  title={stopLabel}
                 >
                   <span className={PRIMARY_ACTION_FACE} aria-hidden>
-                    <span className="size-3 rounded-[3px] bg-current" />
+                    {stopDisabled ? (
+                      <Spinner className="size-4" />
+                    ) : (
+                      <span className="size-3 rounded-[3px] bg-current" />
+                    )}
                   </span>
-                  <span className="sr-only">{t("stopGenerating")}</span>
+                  <span className="sr-only">{stopLabel}</span>
                 </Button>
               ) : idleSlot && !isProcessing && !message.trim() && attachedFiles.length === 0 ? (
                 idleSlot

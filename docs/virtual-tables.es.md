@@ -1,5 +1,5 @@
 ---
-source_sha: "f14b11b65413"
+source_sha: "0b3627376c78"
 ---
 
 # Virtual Tables { #virtual-tables }
@@ -21,6 +21,8 @@ contrato.
 
 El espacio de la tabla ocupa automáticamente el área disponible, sin botón de ampliación. Un registro se abre en un panel lateral, que en el teléfono ocupa la pantalla. Las filas quedan directamente bajo la barra, sin un segundo marco ni un panel vacío con márgenes. El catálogo ocupa el espacio disponible y solo muestra paginación cuando hay varias páginas.
 
+En el teléfono, la tabla se abre en **Lista** cuando no hay una vista predeterminada guardada ni un formato elegido en el enlace. En **Formato**, elige **Tabla** para abrir la cuadrícula editable.
+
 Cada tabla muestra los campos bloqueados `created_at`, `updated_at`, `created_by` y `updated_by` del registro. Son las mismas propiedades que aparecen sobre Markdown, no copias editables en celdas. Antes de la primera actualización, `updated_at` muestra la fecha de creación. Permanecen visibles al ocultar columnas propias. Sus nombres están reservados al añadir o renombrar columnas; los nombres antiguos existentes siguen siendo legibles.
 
 Configura un **Default value** con su tipo en los ajustes o al añadir una columna. Los registros nuevos lo usan solo si se omite el campo; un valor explícito o null tiene prioridad. Al enviar un esquema, los valores predeterminados de selección pueden usar IDs o etiquetas; el servidor guarda IDs. Elige el color de cada opción en su lista; **Automatic** conserva la paleta original. Cambiar el color mantiene los IDs y la revisión de significado de la columna.
@@ -28,6 +30,8 @@ Configura un **Default value** con su tipo en los ajustes o al añadir una colum
 La entrada rápida está justo después de las filas cargadas, en su área de desplazamiento. El CSV de la consola incluye las cuatro propiedades del registro. Las exportaciones API mantienen su formato salvo que se solicite `include_metadata: true`. Al crear una tabla desde un CSV exportado se omiten las propiedades del sistema; los registros importados reciben nuevos metadatos del sistema.
 
 En un documento Markdown, escribe `/` al principio de una línea para buscar un bloque: tarea, título, lista, cita, código, separador, tabla, imagen, vídeo o enlace. Las flechas y Enter eligen el bloque; Escape cierra el menú. Pega imágenes copiadas directamente en el editor. Las imágenes PNG, JPEG, GIF y WebP de hasta 5 MiB se guardan con la tabla, cuentan para su cuota y respetan sus permisos actuales. Siguen disponibles tras archivar la tabla, también mediante las referencias del historial de registros.
+
+Una imagen de una base de conocimiento que un agente o un workflow escribe como `![pie](picture:<id>)` se copia a la tabla al guardar, con el acceso de quien escribe a la base de conocimiento, y después se muestra a los lectores de la tabla como una imagen pegada; una imagen que quien escribe no puede leer rechaza el registro como `INVALID_RECORD`. Una escritura copia como máximo 20 imágenes, y lee cada una una sola vez, sin importar cuántos registros y celdas la nombren. El paso de workflow `convert.markdown_to_email` convierte esa celda en el cuerpo de un correo con las imágenes adjuntas en línea, para un envío por Outlook.
 
 Los tipos de columna `user` y `agent` hacen referencia a un miembro de la organización o un agente de IA accesible; `multi_user` y `multi_agent` a un máximo de 100 identidades distintas. Elige por nombre entre sugerencias con avatares. Se guardan UUID estables; la pertenencia y el acceso al agente se comprueban al escribir y al configurar valores predeterminados. Las referencias individuales admiten `eq`, `ne`, `in` e `is_null`; las múltiples, `contains` e `is_null`. Las columnas de identidad no se pueden ordenar.
 

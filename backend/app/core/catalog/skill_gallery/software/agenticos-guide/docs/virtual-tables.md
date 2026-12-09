@@ -16,6 +16,8 @@ under `/api/v1/tables`; the OpenAPI document is the contract for them.
 
 The table workspace fills the available area by default, without an expansion button. A record opens in a side panel, which fills the screen on a phone. Table rows sit directly below the toolbar, without a second frame or padded empty panel. The catalog fills the available page area and shows a pager only when more than one page exists.
 
+On phones, the table opens in **List** when there is no saved default or format selected in the link. Use **Format** to switch to **Table** for the editable grid.
+
 Every table shows locked `created_at`, `updated_at`, `created_by` and `updated_by` fields from the record. They are the same properties shown above Markdown, not editable copies in cell values. Before the first update, `updated_at` displays the creation time. These fields stay visible when custom columns are hidden. Their names are reserved for newly added or renamed columns; existing legacy names remain readable.
 
 Set a typed **Default value** in column settings or when adding a column. New records use it only when the field is omitted; an explicit value or null wins. Select defaults can name option IDs or labels when submitting a schema; the server stores IDs. Choose each option's color in its options list; **Automatic** keeps the original palette. Changing a color preserves option IDs and the column's meaning revision.
@@ -23,6 +25,8 @@ Set a typed **Default value** in column settings or when adding a column. New re
 Quick add sits directly after the loaded rows in their scroll area. The console's CSV export includes the four record properties. API exports keep their existing shape unless `include_metadata: true` is requested. System properties are skipped when creating a table from an exported CSV; imported records receive fresh system metadata.
 
 In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 5 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
+
+A knowledge base picture an agent or a workflow writes as `![caption](picture:<id>)` is copied into the table on save, under the writer's access to the knowledge base, and is then shown to the table's readers like a pasted image; a picture the writer cannot read refuses the record as `INVALID_RECORD`. One write copies at most 20 pictures, each read once however many records and cells name it. The workflow step `convert.markdown_to_email` turns such a cell into an email body with its images attached inline, for an Outlook send.
 
 The `user` and `agent` column types reference one organization member or accessible AI agent; `multi_user` and `multi_agent` reference up to 100 distinct identities. Choose by name from suggestions with avatars. Stored values are stable UUIDs, and membership or agent visibility is checked on writes and defaults. Single references support `eq`, `ne`, `in` and `is_null`; multiple references support `contains` and `is_null`. Identity columns are not sortable.
 
