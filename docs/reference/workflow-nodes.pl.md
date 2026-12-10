@@ -1,5 +1,5 @@
 ---
-source_sha: "d0431cbb9261"
+source_sha: "84e8932f92bd"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -50,7 +50,7 @@ powierzchnię w `triggered_by`.
 ::: app.workflows.contracts.io.WorkflowInputPayload
 
 Jego **pola wejścia** robią z wejścia kontrakt. Pole ma nazwę, typ - tekst, lista tekstów, liczba,
-liczba całkowita, tak lub nie, data albo wybór - i to, czy jest wymagane. Bez pól
+liczba całkowita, tak lub nie, data, wybór, plik albo pliki - i to, czy jest wymagane. Bez pól
 i schematu run przyjmuje dowolny obiekt JSON. Z polami **Start a run** prosi o każde po nazwie, run,
 którego wejściu brakuje pola, który wysyła pole złego typu albo niezadeklarowane,
 jest odrzucany przed startem błędem `WORKFLOW_RUN_INPUT_INVALID`, a binding do
@@ -67,6 +67,16 @@ Formularz usuwa białe znaki na końcach każdego wiersza i pomija puste wiersze
 Pusta wymagana lista wymaga elementu; pusta opcjonalna lista jest pomijana. Wartości z API
 są zachowywane dokładnie, w tym białe znaki i puste ciągi znaków. Ten sam typ pola
 jest dostępny w wyzwalaczach Manual, Form i Called by a workflow.
+
+**Plik** (`file`) i **Pliki** (`files`, do 20) przyjmują pliki, które dostarcza
+[zadanie aplikacji](../artifacts.md#app-tasks), albo pliki wgrane przy starcie runa:
+**Start a run** i **Test draft** proszą o nie z dysku, a API przyjmuje je przez
+[`POST /api/v1/workflow-runs/with-files`](../api.md#running-a-workflow). Kolejne kroki
+czytają każdy jako referencję pliku - `{kind, file_id, content_type, byte_size}` - którą
+otwierają kroki plikowe i kroki agenta. Wgrany plik staje się jednym z własnych plików
+runa, więc usuwa go retencja runów. Referencja wpisana ręcznie do wejścia jest odrzucana z
+`file_not_supplied`, zanim run powstanie. Ponowienie i workflow wywołany przez run dostają
+te same pliki. Wyzwalacz Form nie może ich deklarować.
 
 ::: app.workflows.contracts.fields.InputField
 
@@ -822,8 +832,17 @@ Agent z własnym formatem odpowiedzi przekazuje swój obiekt jako `structured`.
 `structured_output_schema` prosi w zamian o inny kształt: agent jest uruchamiany
 z tym schematem, a odpowiedź, która go łamie, wraca do modelu do poprawki. Obiekt
 jest sprawdzany jeszcze raz, zanim cokolwiek dalej się wykona. Agent, który nigdy
-nie da pasującego obiektu, kończy krok błędem `AGENT_RUN_FAILED`, a odpowiedź bez
-obiektu tam, gdzie o niego proszono, błędem `STRUCTURED_OUTPUT_MISMATCH`.
+nie da pasującego obiektu, kończy krok błędem `AGENT_RUN_FAILED`, a komunikat błędu
+wskazuje regułę złamaną przez ostatnią odpowiedź albo mówi, że model wciąż odpowiadał
+w innej formie. Nigdy nie cytuje odpowiedzi. Odpowiedź bez obiektu tam, gdzie o niego
+proszono, kończy krok błędem `STRUCTURED_OUTPUT_MISMATCH`.
+
+Model, któremu nie da się wymusić wywołania narzędzia, gdy myśli - na przykład
+Claude, który od rodziny 5 myśli domyślnie - dostaje schemat przez natywne wyjście
+JSON schema swojego dostawcy zamiast przez narzędzie `answer`. Schemat, którego
+ścisła gramatyka nie wyrazi, na przykład z dowolną wartością JSON albo granicami
+liczbowymi, zawsze idzie jako narzędzie nieścisłe. Taki model może na niego
+odpowiedzieć tekstem i zostać odesłany do ponownej próby.
 
 | Jak zakończył się run agenta | Wynik kroku |
 |---|---|
@@ -832,7 +851,7 @@ obiektu tam, gdzie o niego proszono, błędem `STRUCTURED_OUTPUT_MISMATCH`.
 | Czeka na odpowiedź | Czeka na osobę, potem wznawia tę samą rozmowę |
 | Przekroczony budżet | `AGENT_BUDGET_EXCEEDED` |
 | Zablokowany przez guardrail | `AGENT_GUARDRAIL_BLOCKED` |
-| Inaczej | `AGENT_RUN_FAILED` |
+| Inaczej | `AGENT_RUN_FAILED` z przyczyną zapisaną przez run |
 
 Powiązane `attachments` to obrazy z plików runa - pobrany plik, wyrenderowana strona
 PDF, przekształcone zdjęcie - pokazywane agentowi jako obrazy, a nie jako link,
@@ -1023,9 +1042,13 @@ Zatwierdzający czyta `title` kroku i powiązane z nim `details` w zakładce
 **Approvals** w Activity albo przez `GET /api/v1/workflow-approvals`.
 `approvers` i `approver_groups` wskazują, kto może zdecydować: te osoby i członkowie
 grup z `approvals:decide` ([grupy akceptujące](../governance.md#approval-groups)).
-Dostają powiadomienie w aplikacji. Gdy obie listy są puste, może każdy z
-`approvals:decide` i wszyscy oni dostają powiadomienie. Prośba trafia też na początek Inboxu każdego, kto może ją
-rozstrzygnąć. Po
+Dostają powiadomienie w aplikacji. Gdy obie listy są puste, prośbę otrzymuje
+aktywny członek, który uruchomił workflow, a przy automatycznym uruchomieniu
+aktywny właściciel workflowu. Gdy żadna z tych osób nie jest dostępna, prośba
+trafia do członków z `approvals:decide`. Członek może rozstrzygnąć przypisaną
+mu prośbę po zalogowaniu. Prośba trafia na początek Inboxu osób, które mogą
+ją rozstrzygnąć.
+Po
 `timeout_hours` prośba wygasa, a krok wychodzi przez `rejected` z
 `decision: "expired"`. Anulowanie runa anuluje jego prośby, tak samo jak anulowanie workflowu, który ten run wywołał. Każdy przebieg kroku
 pyta raz, więc ponowienie ani iteracja pętli nigdy nie pytają dwa razy o to samo.
@@ -1351,8 +1374,20 @@ znajomość id niczego nie daje. Pliki runa są wymienione i do pobrania na jego
 | `convert.csv_to_json` | Plik CSV jako plik JSON z wierszami | write |
 | `convert.json_to_csv` | Lista płaskich obiektów JSON jako plik CSV | write |
 | `convert.text_to_file` | Tekst jako plik TXT | write |
+| `convert.markdown_to_email` | Markdown jako treść e-maila, z obrazami z tabel i dokumentów dołączonymi w treści | read |
 | `convert.pdf_to_png` | Wybrane strony PDF jako obrazy PNG | write |
 | `image.transform` | Przycina, skaluje, obraca albo konwertuje obraz | write |
+
+`convert.markdown_to_email` zamienia komórkę rich text albo odpowiedź agenta na
+treść e-maila. Każdy obraz, który tekst pokazuje z tabeli albo z dokumentu bazy
+wiedzy jako `picture:<id>`, jest czytany jako principal runu i dołączany w treści,
+a HTML wskazuje go przez `cid:`; publiczny obraz `https://` zostaje bez zmian.
+
+`body` i `attachments` mają kształt, w jakim przyjmuje je Microsoft Graph, więc
+podpina się je wprost pod `message` kroku Outlook *Send mail* lub *Create draft*.
+Obraz, którego run nie może odczytać, daje `EMAIL_IMAGE_NOT_FOUND`, a obrazy
+łącznie powyżej 3 MiB dają `EMAIL_IMAGES_TOO_LARGE`, poniżej 4 MB, które Graph
+przyjmuje w jednym żądaniu.
 
 Pobieranie stosuje te same reguły SSRF i poświadczeń co `http.request`, do pięciu
 przekierowań. Jego treść jest liczona w trakcie napływu i odrzucana powyżej

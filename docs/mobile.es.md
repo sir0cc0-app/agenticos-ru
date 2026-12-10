@@ -1,5 +1,5 @@
 ---
-source_sha: "50ca82856765"
+source_sha: "0c73d8ecf331"
 ---
 
 # La app del móvil { #the-phone-app }
@@ -23,13 +23,12 @@ Swift para iOS, Kotlin para Android - en `mobile/src-tauri/`.
 
 ## Disponibilidad e instalación propia { #availability-and-self-installation }
 
-!!! info "Los builds móviles son para desarrollo, no para distribución pública"
+!!! info "iPhone en el App Store, Android para desarrollo"
 
-    Compilamos la aplicación móvil en CI, pero actualmente no la publicamos mediante
-    TestFlight, App Store ni Google Play, ni ofrecemos una versión móvil con soporte
-    para descargar. Para usar la aplicación nativa ahora, debes compilarla e instalarla
-    por tu cuenta y conectarla a un despliegue AgenticOS operado por ti o tu organización.
-    No proporcionamos un servidor AgenticOS alojado ni cuentas Apple para firmar la app.
+    La app de iPhone está en el [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). Se conecta a un despliegue
+    AgenticOS operado por ti o tu organización; no proporcionamos un servidor
+    AgenticOS alojado. Android no está en Google Play ni tiene una descarga con
+    soporte: compílalo e instálalo tú mismo, como se describe abajo.
 
 El workflow **Apps** compila una APK de depuración Android y una aplicación sin firma
 para el simulador iOS. Son verificaciones de desarrollo, no versiones de tienda.
@@ -84,12 +83,16 @@ después de cinco minutos fuera.
 iniciada: «AgenticOS for iOS 0.2.0» para la app, el navegador en otro caso, y
 cuáles reciben push. Revocar una allí cierra la sesión de esa app al instante.
 
+Para eliminar una cuenta normal, abre **Ajustes → Cuenta y seguridad → Eliminar cuenta**. Confirma tu identidad si ha pasado un tiempo desde que iniciaste sesión.
+
 Si la conexión inicial o el regreso del inicio de sesión no termina de cargar
 en 30 segundos, la app vuelve al formulario del servidor con la dirección
 guardada y un mensaje de conexión. Reintenta o escribe otra dirección. Una copia
 sin conexión que carga correctamente permanece abierta.
 
 ## Preparación de la conexión y servidores guardados { #connection-readiness-and-saved-servers }
+
+Desde el inicio de sesión o el registro, toca **Cambiar de servidor** para abrir las conexiones guardadas.
 
 Tras iniciar sesión, **Termina de configurar este teléfono** comprueba la cuenta,
 un agente publicado disponible, el bloqueo y las notificaciones. También se ofrece
@@ -125,6 +128,8 @@ del icono de la app iOS.
 
 
 ## Privacidad de notificaciones { #notification-privacy }
+
+Las actividades en directo de aprobación muestran la acción y el agente que la solicita. Abre la solicitud para revisar los argumentos y decidir.
 
 Las preferencias del teléfono pertenecen al inicio de sesión actual. **Ajustes →
 Notificaciones** permite ocultar el texto; los ajustes del chat permiten silenciar
@@ -197,11 +202,7 @@ mensaje nuevo. Con la app bloqueada no se adjunta nada.
 
 ## Dentro de la app { #in-the-app }
 
-- **Un chat como una app de mensajería.** El `+` del campo de mensaje abre Cámara,
-  Fotos y Archivos, luego la entrada de voz y los comandos, la llamada, el modelo y
-  las aprobaciones. Al abrir el chat se ofrece una foto hecha hace un momento; solo
-  llegan al mensaje las fotos que tocas. Toca una foto adjunta en el campo del
-  mensaje para ver su vista previa antes de enviarla.
+- **Chat en el móvil.** Usa `+` para abrir Cámara, Fotos o Archivos. En el iPhone, el selector de fotos del sistema solo comparte los elementos que elijas. Toca un adjunto para ver su vista previa. El micrófono dicta en el borrador. Si el agente admite llamadas, el botón principal inicia una llamada con el borrador vacío y cambia a Enviar cuando añades texto o un adjunto. La bandeja de entrada y las sugerencias se ocultan al enfocar el editor.
 - **Gestos.** Desliza una aprobación pendiente a la derecha para aprobarla o a la
   izquierda para rechazarla, y tira de una página hacia abajo para volver a leerla,
   con una vibración cuando soltar va a actuar.
@@ -217,8 +218,18 @@ mensaje nuevo. Con la app bloqueada no se adjunta nada.
   debajo de la barra superior, la barra lo muestra. Un interruptor da una vibración
   bajo el dedo al cambiar.
 - **Menú deslizando.** Desliza desde el borde izquierdo para abrir la
-  navegación y de vuelta para cerrarla. El lienzo de workflows y todo lo que está
-  desplazado hacia un lado conservan su propio arrastre.
+  navegación y de vuelta para cerrarla. El menú sigue al dedo; suéltalo pasada
+  la mitad, o deslízalo rápido, y termina el movimiento. El lienzo de workflows
+  y todo lo que está desplazado hacia un lado conservan su propio arrastre.
+- **Consentimiento antes del primer mensaje.** La app del móvil pregunta una
+  vez por cuenta, antes de enviar nada a un modelo. La pregunta nombra los
+  proveedores de IA y los modelos configurados en tu organización. El campo de
+  mensaje se abre después de aceptar, y la aceptación queda guardada en la
+  cuenta, así que una reinstalación o un segundo móvil no vuelven a preguntar.
+  Consulta la [protección de datos](data-protection.md#what-leaves-the-deployment).
+- **Denunciar y bloquear.** La bandera bajo un mensaje
+  [lo denuncia](governance.md#reported-messages) y puede bloquear a un
+  compañero.
 - **Botones redondos y hojas.** Los botones de la barra superior son redondos y
   flotan sobre la página, y su borde aparece solo cuando la página pasa por
   debajo. Una hoja tiene el botón de cerrar a la izquierda y el título centrado.

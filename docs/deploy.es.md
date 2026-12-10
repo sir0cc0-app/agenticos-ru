@@ -1,5 +1,5 @@
 ---
-source_sha: "e2192da1cdc5"
+source_sha: "d48ca081229d"
 ---
 
 # Despliega en un servidor { #deploy-to-a-server }
@@ -570,6 +570,10 @@ o `0` en Docker Desktop, donde el socket montado pertenece a la VM. Un `DOCKER_G
 explícito en el entorno o en la línea de comandos de `make` tiene prioridad. No hace falta nada más en `.env`: el backend llega al
 demonio a través de una *conexión* de sandbox que alguien crea en la consola, y
 `http://sandboxd:8080` se reconoce como propio de este despliegue.
+
+Para mantener las compilaciones pesadas fuera de este host, ejecuta la sandbox en
+una máquina propia, en su lugar o a su lado:
+[Ejecutar los sandboxes en una máquina propia](howto/remote-sandbox.md).
 
 !!! warning "Un perfil del que no se avisa a compose es un servicio que compose detiene"
 

@@ -5,7 +5,9 @@ This repository is an unofficial modified distribution of
 `sir0cc0-app`. It is not affiliated with or endorsed by Vstorm.
 
 The repository started from AgenticOS `v1.109.0`, upstream commit
-`1e25d4fa94ba4249c0eaedff93bfed28fbd00d4a`.
+`1e25d4fa94ba4249c0eaedff93bfed28fbd00d4a`, and has been updated to
+AgenticOS `v1.118.1`, upstream commit
+`115710bf3daa6cf043a0a5d4a767f23f25523193`.
 
 ## Modified areas
 
@@ -13,11 +15,7 @@ The current default branch includes:
 
 - GitHub Actions, release, image-publication and deployment hardening for this
   repository;
-- CI and documentation adjustments required to operate the modified repository.
-
-Pull Request 3 proposes additional changes that are not part of the current
-default branch until that pull request is merged:
-
+- CI and documentation adjustments required to operate the modified repository;
 - Russian message catalogs, locale routing, account preferences and prompt-language
   behavior;
 - Russian desktop, native-start and widget strings;
@@ -37,9 +35,19 @@ Russian localization work by Sukharev Andrey was adapted from the public
 | Backend behavior | `92474f0ebf8da500dfc5b29f7484da95634f0d5a` | `1980c64d1eba24e65f8f1cc0d0c6d915bf347e03`, `850125eaab76bd400725b7b308c2a18d05eec537` |
 | Desktop support | `feaa346bb8d246a669b60d7fd4eadf8189608932` | `1980c64d1eba24e65f8f1cc0d0c6d915bf347e03` |
 
-Those adapted commits are reachable from the public-review candidate branch and
-retain Sukharev Andrey as their author. The Russian localization remains pending
-in Pull Request 3 and is not included in the current default branch until merged.
+Those adapted commits retain Sukharev Andrey as their author. Pull Request 3 was
+merged into the public default branch as commit
+`9067433f447a5f9957fd3f61c6e32ab89c94c78c`. The catalog was subsequently
+synchronized with the AgenticOS `v1.118.1` English schema and completed for every
+current message except the separate Polish legal-text subtree.
+
+## Upstream update
+
+The `v1.118.1` integration preserves the repository's release hardening,
+unofficial-distribution notices and Russian locale behavior while incorporating
+the upstream application, documentation, mobile and database-migration changes.
+Production deployment and database migration remain separate operator-controlled
+steps and are not implied by this source update.
 
 ## Public-readiness hardening
 

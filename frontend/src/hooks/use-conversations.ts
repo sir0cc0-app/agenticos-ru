@@ -5,7 +5,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { getErrorMessage } from "@/lib/api-error";
+import { ApiError, getErrorMessage } from "@/lib/api-error";
 import { useTenantGuard, useTenantId } from "@/hooks/use-organizations";
 import { apiClient } from "@/lib/api-client";
 import { invalidateSoon } from "@/lib/coalesced-invalidation";
@@ -158,6 +158,9 @@ function listParams(query: ConversationQuery): string {
   if (query.workStatus) params.set("work_status", query.workStatus);
   return params.toString();
 }
+
+/** What a transcript read answers when the conversation is gone, not the caller's, or no id at all. */
+const UNREADABLE: ReadonlySet<number> = new Set([403, 404, 422]);
 
 export function useConversations(query: Partial<ConversationQuery> = {}, enabled = true) {
   const tErrors = useTranslations("errors");
@@ -347,6 +350,15 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     () => invalidateSoon(queryClient, qk.conversations.list()),
     [queryClient],
   );
+  const invalidateConversation = useCallback(
+    async (id: string) => {
+      await Promise.all([
+        invalidateLists(),
+        invalidateSoon(queryClient, qk.conversationShares.access(id, tenant)),
+      ]);
+    },
+    [invalidateLists, queryClient, tenant],
+  );
 
   const fetchConversations = useCallback(
     async (signal?: AbortSignal) => {
@@ -382,11 +394,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
             setCurrentConversationId(urlId);
             const page = transcriptPage(msgs);
             setCurrentMessages(page.items, msgs.cost, page.hasEarlier);
-          } catch {
+          } catch (error) {
             // The failure belongs to whoever asked. A refusal answering after
             // somebody else has signed in says nothing about the conversation they
             // are looking at, and clearing the id would close it under them.
             if (!stillCurrent() || !stillAddressed() || !stillSelected()) return;
+            // Only a refusal says the conversation is gone or not theirs. A request
+            // that failed or timed out says nothing about it: dropping the address
+            // then lost the link somebody followed and left them on an empty chat.
+            if (!(error instanceof ApiError && UNREADABLE.has(error.status))) {
+              setError(getErrorMessage(error, tErrors, t("failedFetchMessages")));
+              return;
+            }
             // The rejected address must not keep the page in its opening state.
             const address = new URL(window.location.href);
             address.searchParams.delete("id");
@@ -409,6 +428,9 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       scoped,
       tenant,
       stillSameTenant,
+      setError,
+      t,
+      tErrors,
     ],
   );
 
@@ -637,7 +659,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     async (id: string) => {
       try {
         await apiClient.patch(`/conversations/${id}`, { is_archived: true });
-        await invalidateLists();
+        await invalidateConversation(id);
         toast.success(t("archivedToast"));
       } catch (err) {
         const message = getErrorMessage(err, tErrors, t("failedArchiveConversation"));
@@ -645,7 +667,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         toast.error(message);
       }
     },
-    [invalidateLists, setError, t, tErrors],
+    [invalidateConversation, setError, t, tErrors],
   );
 
   /**
@@ -686,7 +708,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     async (id: string) => {
       try {
         await apiClient.patch(`/conversations/${id}`, { is_archived: false });
-        await invalidateLists();
+        await invalidateConversation(id);
         toast.success(t("conversationRestored"));
       } catch (err) {
         const message = getErrorMessage(err, tErrors, t("failedRestoreConversation"));
@@ -694,7 +716,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         toast.error(message);
       }
     },
-    [invalidateLists, setError, t, tErrors],
+    [invalidateConversation, setError, t, tErrors],
   );
 
   /**
@@ -707,7 +729,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
    * instant; the reordering still comes from the server (#929).
    */
   const patchFavourite = useCallback(
-    (id: string, favourite: boolean) => {
+    (id: string, favourite: boolean, orgId: string | null) => {
       queryClient.setQueriesData<ConversationListResponse>(
         { predicate: (query) => isConversationList(query.queryKey) },
         (prev) =>
@@ -719,6 +741,10 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
                   item.id === id ? { ...item, is_favourite: favourite } : item,
                 ),
               },
+      );
+      queryClient.setQueryData<Conversation>(
+        qk.conversationShares.access(id, orgId),
+        (prev) => prev && { ...prev, is_favourite: favourite },
       );
     },
     [queryClient],
@@ -825,7 +851,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       // conversation in the tenant it was made in - leaving the server on the
       // previous click's answer with nothing on screen saying so.
       const startedIn = useOrgStore.getState().activeOrgId;
-      patchFavourite(id, favourite);
+      patchFavourite(id, favourite, startedIn);
       const chains = favouriteChains;
       const key = chainKey(id, startedAs, startedIn);
       let sent = false;
@@ -846,7 +872,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
           if (!stillHere()) return;
           // Only the newest click owns the row's displayed state; rolling back
           // from an older one would undo a star the reader has since set.
-          if (chains.get(key) === mine) patchFavourite(id, !favourite);
+          if (chains.get(key) === mine) patchFavourite(id, !favourite, startedIn);
           const message = getErrorMessage(err, tErrors, t("failedFavouriteConversation"));
           setError(message);
           toast.error(message);
@@ -868,11 +894,11 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       // The band is an ordering the server applies, so the list is refetched to
       // move the row - the star itself is already right on screen.
       await Promise.all([
-        invalidateLists(),
+        invalidateConversation(id),
         invalidateSoon(queryClient, qk.conversationShares.sharedLists()),
       ]);
     },
-    [patchFavourite, invalidateLists, queryClient, setError, t, tErrors],
+    [patchFavourite, invalidateConversation, queryClient, setError, t, tErrors],
   );
 
   const deleteConversation = useCallback(
@@ -914,7 +940,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     async (id: string, title: string) => {
       try {
         await apiClient.patch(`/conversations/${id}`, { title });
-        await invalidateLists();
+        await invalidateConversation(id);
         toast.success(t("conversationRenamed"));
       } catch (err) {
         const message = getErrorMessage(err, tErrors, t("failedRenameConversation"));
@@ -922,7 +948,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         toast.error(message);
       }
     },
-    [invalidateLists, setError, t, tErrors],
+    [invalidateConversation, setError, t, tErrors],
   );
   const startNewChat = useCallback(
     async (projectId: string | null = null) => {

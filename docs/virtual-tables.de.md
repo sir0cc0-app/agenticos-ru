@@ -1,5 +1,5 @@
 ---
-source_sha: "f14b11b65413"
+source_sha: "0b3627376c78"
 ---
 
 # Virtual Tables { #virtual-tables }
@@ -21,6 +21,8 @@ OpenAPI-Dokument ist ihr Vertrag.
 
 Der Tabellenbereich füllt den verfügbaren Platz automatisch, ohne Vergrößerungsknopf. Ein Datensatz öffnet sich in einem Seitenpanel, das auf dem Smartphone den Bildschirm füllt. Zeilen liegen direkt unter der Leiste, ohne zweiten Rahmen oder leeres gepolstertes Panel. Der Katalog füllt den verfügbaren Seitenbereich und zeigt Seitennavigation nur bei mehreren Seiten.
 
+Auf dem Smartphone öffnet sich die Tabelle als **Liste**, wenn keine Standardansicht gespeichert und kein Format im Link gewählt ist. Wähle unter **Format** die Option **Tabelle**, um zum bearbeitbaren Raster zu wechseln.
+
 Jede Tabelle zeigt die gesperrten Datensatzfelder `created_at`, `updated_at`, `created_by` und `updated_by`. Es sind dieselben Eigenschaften wie über Markdown, keine bearbeitbaren Kopien in Zellen. Vor der ersten Aktualisierung zeigt `updated_at` das Erstellungsdatum. Die Felder bleiben sichtbar, wenn eigene Spalten ausgeblendet werden. Ihre Namen sind beim Hinzufügen und Umbenennen von Spalten reserviert; bestehende ältere Namen bleiben lesbar.
 
 Lege einen typisierten **Standardwert** in den Spalteneinstellungen oder beim Hinzufügen einer Spalte fest. Neue Datensätze verwenden ihn nur, wenn das Feld fehlt; ein expliziter Wert oder null hat Vorrang. Auswahl-Standardwerte dürfen beim Einreichen eines Schemas IDs oder Bezeichnungen nennen; der Server speichert IDs. Wähle die Farbe jeder Option in ihrer Liste; **Automatisch** behält die bisherige Palette. Farbänderungen erhalten Options-IDs und die Bedeutungsrevision der Spalte.
@@ -28,6 +30,8 @@ Lege einen typisierten **Standardwert** in den Spalteneinstellungen oder beim Hi
 Die Schnelleingabe steht direkt hinter den geladenen Zeilen in deren Scrollbereich. Der CSV-Export der Konsole enthält die vier Datensatzeigenschaften. API-Exporte behalten ihr bisheriges Format, sofern nicht `include_metadata: true` angefordert wird. Beim Erstellen einer Tabelle aus einem exportierten CSV werden Systemeigenschaften übersprungen; importierte Datensätze erhalten neue Systemmetadaten.
 
 Geben Sie in einem Markdown-Dokument `/` am Zeilenanfang ein, um einen Block zu suchen: Aufgabe, Überschrift, Liste, Zitat, Code, Trennlinie, Tabelle, Bild, Video oder Link. Pfeiltasten und Eingabe wählen einen Block; Escape schließt das Menü. Kopierte Bilder lassen sich direkt einfügen. PNG-, JPEG-, GIF- und WebP-Bilder bis 5 MiB werden mit der Tabelle gespeichert, zählen zu ihrem Speicherlimit und unterliegen ihren aktuellen Zugriffsrechten. Sie bleiben nach der Archivierung verfügbar, auch über Verweise im Datensatzverlauf.
+
+Ein Bild aus einer Wissensdatenbank, das ein Agent oder ein Workflow als `![Bildunterschrift](picture:<id>)` schreibt, wird beim Speichern mit dem Zugriff des Schreibenden auf die Wissensdatenbank in die Tabelle kopiert und den Lesern der Tabelle dann wie ein eingefügtes Bild gezeigt; ein Bild, das der Schreibende nicht lesen kann, lehnt den Datensatz als `INVALID_RECORD` ab. Ein Schreibvorgang kopiert höchstens 20 Bilder und liest jedes einmal, wie viele Datensätze und Zellen es auch nennen. Der Workflow-Schritt `convert.markdown_to_email` macht aus einer solchen Zelle einen E-Mail-Text mit inline angehängten Bildern, für einen Versand über Outlook.
 
 Die Spaltentypen `user` und `agent` verweisen auf ein Organisationsmitglied oder einen zugänglichen KI-Agenten; `multi_user` und `multi_agent` auf bis zu 100 verschiedene Identitäten. Wählen Sie nach Namen aus Vorschlägen mit Avataren. Gespeichert werden stabile UUIDs; Mitgliedschaft und Agentenzugriff werden beim Schreiben und bei Standardwerten geprüft. Einzelne Referenzen unterstützen `eq`, `ne`, `in` und `is_null`, mehrere Referenzen `contains` und `is_null`. Identitätsspalten sind nicht sortierbar.
 
