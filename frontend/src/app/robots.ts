@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  *  Paths are listed twice - bare and locale-prefixed - because `next-intl`
  *  serves the default locale unprefixed (`/login`) and the others prefixed
  *  (`/pl/login`), and robots.txt has no notion of an optional segment. */
-const PUBLIC_PATHS = ["/login", "/register", "/legal/"];
+const PUBLIC_PATHS = ["/login", "/signup", "/legal/"];
 
 export default function robots(): MetadataRoute.Robots {
   const allow = PUBLIC_PATHS.flatMap((path) => [

@@ -24,6 +24,8 @@ export function postSignInDestination(returnTo?: string | null): string {
 const SIGN_IN_PAGES = new Set<string>([
   ROUTES.LOGIN,
   ROUTES.REGISTER,
+  // Legacy console path. Public deployments reserve it for MCP OAuth DCR.
+  "/register",
   ROUTES.FORGOT_PASSWORD,
   "/reset-password",
   "/magic-link-sent",

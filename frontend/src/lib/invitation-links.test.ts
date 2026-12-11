@@ -119,8 +119,17 @@ describe("the flow a staging is bound to", () => {
 });
 
 describe("where create-an-account points", () => {
-  it("is the plain register page when there is no landing to carry", () => {
-    expect(registerHref("")).toBe(ROUTES.REGISTER);
+  it("uses the signup page instead of the backend OAuth /register endpoint", () => {
+    expect(ROUTES.REGISTER).toBe("/signup");
+    expect(registerHref("")).toBe("/signup");
+  });
+
+  it("keeps the active locale on the signup detour", () => {
+    expect(registerHref("", "ru")).toBe("/ru/signup");
+    expect(registerHref("returnTo=%2Finvitations%2Fpending", "ru")).toBe(
+      "/ru/signup?returnTo=%2Finvitations%2Fpending",
+    );
+    expect(registerHref("", "en")).toBe("/signup");
   });
 
   it("carries the credential-free landing on, and nothing else", () => {
