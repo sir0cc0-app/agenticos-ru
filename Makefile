@@ -686,7 +686,10 @@ AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
 
 audit:
-	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
+	cd backend && uv export --frozen --no-dev --no-emit-project --no-hashes -o requirements-audit.txt
+	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
+		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT)
+	cd backend && uv export --frozen --no-dev --extra browser --extra kerberos --extra mirage --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
 		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT)
 
