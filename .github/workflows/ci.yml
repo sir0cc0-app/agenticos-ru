@@ -167,7 +167,11 @@ jobs:
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Exact-SHA Mirage and Chroma requirements are built from VCS on a cold cache.
+    # Run 48937729186 spent 9m34s in `uv sync`, then the old 10-minute job bound
+    # cancelled lint itself after 16s. Twenty minutes keeps the stall bound while
+    # leaving room for dependency installation and every whole-tree lint gate.
+    timeout-minutes: 20
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
     # plain text on stdout, so a run with 61 of them looked identical to one with

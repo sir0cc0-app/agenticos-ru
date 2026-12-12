@@ -121,6 +121,13 @@ class TestEveryJobBoundsItsOwnRuntime:
             "times the slowest job this workflow has ever run."
         )
 
+    def test_lint_allows_a_cold_vcs_dependency_install(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["lint"]["timeout-minutes"] >= 20, (
+            "the exact-SHA Mirage and Chroma requirements can make a cold `uv sync` take "
+            "nearly ten minutes before lint starts; the job needs bounded execution time "
+            "for both installation and the whole-tree lint gates"
+        )
+
 
 class TestNoStepInstallsSystemPackages:
     """The one stall this workflow has actually had, and the shape of it.
