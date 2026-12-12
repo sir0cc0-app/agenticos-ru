@@ -36,6 +36,12 @@ ENV UV_LINK_MODE=copy
 # choice, made where they build.
 ARG EXTRAS=""
 
+# Immutable VCS requirements in pyproject.toml are resolved by uv during this
+# stage. The runtime has Git for the sync connector too, but stages do not share
+# executables, so the builder needs its own minimal transport installation.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
 # The `kerberos` extra is `gssapi`, which publishes no Linux wheel and builds
 # against the system Kerberos headers (#1773). Only a build that asks for it pays
 # for a compiler here; the runtime stage takes the library alone.

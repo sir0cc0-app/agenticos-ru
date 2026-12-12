@@ -167,6 +167,29 @@ class TestOnePublishPerCommit:
         assert "cancelled()" in publish_if
 
 
+class TestBackendImageBuildInputs:
+    def test_the_builder_can_resolve_locked_vcs_dependencies(self) -> None:
+        dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text()
+        builder, separator, _runtime = dockerfile.partition("# Runtime stage")
+        assert separator, "backend/Dockerfile no longer has a distinct runtime stage"
+
+        pyproject = (REPO_ROOT / "backend" / "pyproject.toml").read_text()
+        assert "git+https://" in pyproject, (
+            "this contract is only needed while production uses VCS deps"
+        )
+
+        first_sync = builder.index("    uv sync --frozen")
+        install_blocks = re.findall(
+            r"RUN .*?apt-get install -y --no-install-recommends(?P<packages>.*?)"
+            r"rm -rf /var/lib/apt/lists/\*",
+            builder[:first_sync],
+            re.DOTALL,
+        )
+        assert any(re.search(r"(?:^|\s)git(?:\s|\\|$)", packages) for packages in install_blocks), (
+            "the builder runs uv sync against immutable Git requirements before Git is installed"
+        )
+
+
 class TestEveryJobBoundsItsOwnRuntime:
     def test_every_job_declares_a_timeout(self, workflow: dict[str, Any]) -> None:
         missing = sorted(
