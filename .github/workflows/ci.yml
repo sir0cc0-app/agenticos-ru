@@ -944,7 +944,11 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Immutable Mirage and Chroma sources make a cold backend sync source-build
+    # work. Run 48939105980 spent the full old 10-minute bound installing them and
+    # never reached either dependency audit, the licence gate, or frontend audit.
+    # Thirty minutes remains bounded while covering every mandatory security gate.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

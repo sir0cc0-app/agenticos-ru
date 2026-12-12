@@ -128,6 +128,12 @@ class TestEveryJobBoundsItsOwnRuntime:
             "for both installation and the whole-tree lint gates"
         )
 
+    def test_security_scan_allows_cold_install_and_all_gates(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["security"]["timeout-minutes"] >= 30, (
+            "the Security Scan must allow a cold immutable VCS install plus backend audits, "
+            "frontend installation, licence inventory, and frontend audit"
+        )
+
 
 class TestNoStepInstallsSystemPackages:
     """The one stall this workflow has actually had, and the shape of it.
