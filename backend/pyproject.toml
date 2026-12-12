@@ -419,6 +419,7 @@ DEP002 = [
     "greenlet",         # SQLAlchemy's async bridge
     "itsdangerous",     # Starlette signs `SessionMiddleware` cookies with it
     "aiohttp",          # `slack_sdk.socket_mode.aiohttp` imports it; nothing here does
+    "chromadb-client",  # Mirage imports `chromadb`; this direct exact-SHA pin overrides its registry dependency
 ]
 
 [tool.ruff]
