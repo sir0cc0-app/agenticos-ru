@@ -179,15 +179,33 @@ class TestBackendImageBuildInputs:
         )
 
         first_sync = builder.index("    uv sync --frozen")
-        install_blocks = re.findall(
-            r"RUN .*?apt-get install -y --no-install-recommends(?P<packages>.*?)"
-            r"rm -rf /var/lib/apt/lists/\*",
-            builder[:first_sync],
-            re.DOTALL,
-        )
-        assert any(re.search(r"(?:^|\s)git(?:\s|\\|$)", packages) for packages in install_blocks), (
-            "the builder runs uv sync against immutable Git requirements before Git is installed"
-        )
+        run_instructions: list[str] = []
+        current: list[str] = []
+        for line in builder[:first_sync].splitlines():
+            if current:
+                current.append(line.strip())
+                if not line.rstrip().endswith("\\"):
+                    run_instructions.append(" ".join(current))
+                    current = []
+            elif line.startswith("RUN "):
+                current = [line.strip()]
+                if not line.rstrip().endswith("\\"):
+                    run_instructions.append(current[0])
+                    current = []
+
+        unconditional_packages: set[str] = set()
+        marker = "apt-get install -y --no-install-recommends"
+        for instruction in run_instructions:
+            prefix, separator, remainder = instruction.partition(marker)
+            if not separator or re.search(r"\b(?:if|for|case|while)\b", prefix):
+                continue
+            package_text = re.split(r"\s+(?:&&|;)", remainder, maxsplit=1)[0]
+            unconditional_packages.update(package_text.replace("\\", " ").split())
+
+        for package in ("git", "gcc", "libc6-dev"):
+            assert package in unconditional_packages, (
+                f"the builder runs uv sync against immutable Git source before {package} is installed"
+            )
 
 
 class TestEveryJobBoundsItsOwnRuntime:
