@@ -167,6 +167,47 @@ class TestOnePublishPerCommit:
         assert "cancelled()" in publish_if
 
 
+class TestBackendImageBuildInputs:
+    def test_the_builder_can_resolve_locked_vcs_dependencies(self) -> None:
+        dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text()
+        builder, separator, _runtime = dockerfile.partition("# Runtime stage")
+        assert separator, "backend/Dockerfile no longer has a distinct runtime stage"
+
+        pyproject = (REPO_ROOT / "backend" / "pyproject.toml").read_text()
+        assert "git+https://" in pyproject, (
+            "this contract is only needed while production uses VCS deps"
+        )
+
+        first_sync = builder.index("    uv sync --frozen")
+        run_instructions: list[str] = []
+        current: list[str] = []
+        for line in builder[:first_sync].splitlines():
+            if current:
+                current.append(line.strip())
+                if not line.rstrip().endswith("\\"):
+                    run_instructions.append(" ".join(current))
+                    current = []
+            elif line.startswith("RUN "):
+                current = [line.strip()]
+                if not line.rstrip().endswith("\\"):
+                    run_instructions.append(current[0])
+                    current = []
+
+        unconditional_packages: set[str] = set()
+        marker = "apt-get install -y --no-install-recommends"
+        for instruction in run_instructions:
+            prefix, separator, remainder = instruction.partition(marker)
+            if not separator or re.search(r"\b(?:if|for|case|while)\b", prefix):
+                continue
+            package_text = re.split(r"\s+(?:&&|;)", remainder, maxsplit=1)[0]
+            unconditional_packages.update(package_text.replace("\\", " ").split())
+
+        for package in ("git", "gcc", "libc6-dev"):
+            assert package in unconditional_packages, (
+                f"the builder runs uv sync against immutable Git source before {package} is installed"
+            )
+
+
 class TestEveryJobBoundsItsOwnRuntime:
     def test_every_job_declares_a_timeout(self, workflow: dict[str, Any]) -> None:
         missing = sorted(
