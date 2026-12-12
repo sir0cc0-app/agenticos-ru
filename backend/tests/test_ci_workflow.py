@@ -136,6 +136,26 @@ class TestEveryJobBoundsItsOwnRuntime:
             "frontend installation, licence inventory, and frontend audit"
         )
 
+    def test_backend_aggregate_allows_a_cold_vcs_install(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["test"]["timeout-minutes"] >= 20, (
+            "the backend aggregate repeats the immutable VCS sync before merging shard "
+            "coverage and needs a cold-install budget"
+        )
+
+    def test_e2e_shards_allow_cold_install_and_browser_journeys(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert workflow["jobs"]["e2e-shards"]["timeout-minutes"] >= 45, (
+            "each E2E shard owns a full backend/frontend/browser stack; a cold immutable "
+            "VCS install must not consume the journey and artifact-upload budget"
+        )
+
+    def test_docs_allow_cold_install_and_strict_build(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["docs"]["timeout-minutes"] >= 20, (
+            "the docs job performs a cold immutable VCS sync before generating and strictly "
+            "building every published page"
+        )
+
 
 class TestNoStepInstallsSystemPackages:
     """The one stall this workflow has actually had, and the shape of it.
