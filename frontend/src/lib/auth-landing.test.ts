@@ -29,6 +29,7 @@ describe("postSignInDestination", () => {
     "/login/",
     "/vi/login",
     "/register",
+    "/signup",
     "/forgot-password",
     "/reset-password?token=t",
     "/magic-link-sent",

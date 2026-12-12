@@ -92,6 +92,7 @@ kerberos = [
     { name = "gssapi" },
 ]
 mirage = [
+    { name = "chromadb-client" },
     { name = "mirage-ai", extra = ["chroma", "email", "gridfs", "hf-buckets", "lancedb", "langfuse", "mem0", "mongodb", "nextcloud", "postgres", "pydantic-ai", "qdrant", "redis", "ssh"] },
 ]
 
@@ -99,6 +100,7 @@ mirage = [
 dev = [
     { name = "anyio", extra = ["trio"] },
     { name = "cdp-use" },
+    { name = "chromadb-client" },
     { name = "deptry" },
     { name = "httpx" },
     { name = "jsonschema" },
@@ -134,6 +136,7 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.15.0" },
     { name = "boto3", specifier = ">=1.44.12" },
     { name = "cdp-use", marker = "extra == 'browser'", specifier = "==1.4.5" },
+    { name = "chromadb-client", marker = "extra == 'mirage'", git = "https://github.com/sir0cc0-app/chroma.git?rev=2a9455ffddcdb25bfc41f6ecf0daae6450e62e99" },
     { name = "click", specifier = ">=8.5.1" },
     { name = "croniter", specifier = ">=7.0.0,<8" },
     { name = "cryptography", specifier = ">=50.0.2" },
@@ -156,8 +159,8 @@ requires-dist = [
     { name = "markdown-it-py", specifier = ">=4.3.0" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "mdit-py-plugins", specifier = ">=0.7.0,<0.8" },
-    { name = "mirage-ai", extras = ["email"], specifier = "==0.1.0" },
-    { name = "mirage-ai", extras = ["pydantic-ai", "ssh", "mongodb", "gridfs", "postgres", "redis", "email", "nextcloud", "hf-buckets", "chroma", "mem0", "langfuse", "qdrant", "lancedb"], marker = "extra == 'mirage'", specifier = "==0.1.0" },
+    { name = "mirage-ai", extras = ["email"], git = "https://github.com/sir0cc0-app/mirage.git?subdirectory=python&rev=3ebdb6a31fbadf74c047f675d8ae64cffbad164d" },
+    { name = "mirage-ai", extras = ["pydantic-ai", "ssh", "mongodb", "gridfs", "postgres", "redis", "email", "nextcloud", "hf-buckets", "chroma", "mem0", "langfuse", "qdrant", "lancedb"], marker = "extra == 'mirage'", git = "https://github.com/sir0cc0-app/mirage.git?subdirectory=python&rev=3ebdb6a31fbadf74c047f675d8ae64cffbad164d" },
     { name = "odfpy", specifier = ">=1.4.1" },
     { name = "olefile", specifier = ">=0.47" },
     { name = "openpyxl", specifier = ">=3.1.0" },
@@ -202,10 +205,11 @@ provides-extras = ["browser", "kerberos", "mirage"]
 dev = [
     { name = "anyio", extras = ["trio"], specifier = ">=4.16.0" },
     { name = "cdp-use", specifier = "==1.4.5" },
+    { name = "chromadb-client", git = "https://github.com/sir0cc0-app/chroma.git?rev=2a9455ffddcdb25bfc41f6ecf0daae6450e62e99" },
     { name = "deptry", specifier = ">=0.23.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "mirage-ai", extras = ["pydantic-ai", "ssh", "mongodb", "gridfs", "postgres", "redis", "email", "nextcloud", "hf-buckets", "chroma", "mem0", "langfuse", "qdrant", "lancedb"], specifier = "==0.1.0" },
+    { name = "mirage-ai", extras = ["pydantic-ai", "ssh", "mongodb", "gridfs", "postgres", "redis", "email", "nextcloud", "hf-buckets", "chroma", "mem0", "langfuse", "qdrant", "lancedb"], git = "https://github.com/sir0cc0-app/mirage.git?subdirectory=python&rev=3ebdb6a31fbadf74c047f675d8ae64cffbad164d" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=6.1.0" },
@@ -829,7 +833,7 @@ wheels = [
 [[package]]
 name = "chromadb-client"
 version = "1.5.9"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/sir0cc0-app/chroma.git?rev=2a9455ffddcdb25bfc41f6ecf0daae6450e62e99#2a9455ffddcdb25bfc41f6ecf0daae6450e62e99" }
 dependencies = [
     { name = "httpx" },
     { name = "jsonschema" },
@@ -837,7 +841,6 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-sdk" },
-    { name = "orjson" },
     { name = "overrides" },
     { name = "pybase64" },
     { name = "pydantic", extra = ["email"] },
@@ -845,10 +848,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "tenacity" },
     { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/73/3b/47c02df4d56883f1dee3548d03a52e75ab1d1c282030ffaf32031bb46569/chromadb_client-1.5.9.tar.gz", hash = "sha256:5e481d51ce6634fe54230b0411bf1ff257607ace222fc64c669e27874c12175b", size = 22112301, upload-time = "2026-05-05T05:36:19.069Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/0c/4ae7985586638bcaf5459f6cad5e81704317df1946419c8a16fb8f9c1fbc/chromadb_client-1.5.9-py3-none-any.whl", hash = "sha256:3200b9f79389974f9a35bbcdd0657289f5352da3a7d0d37c63194283e02d0605", size = 798976, upload-time = "2026-05-05T05:36:15.966Z" },
 ]
 
 [[package]]
@@ -2551,7 +2550,7 @@ wheels = [
 [[package]]
 name = "mirage-ai"
 version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/sir0cc0-app/mirage.git?subdirectory=python&rev=3ebdb6a31fbadf74c047f675d8ae64cffbad164d#3ebdb6a31fbadf74c047f675d8ae64cffbad164d" }
 dependencies = [
     { name = "aiofiles" },
     { name = "aiohttp" },
@@ -2563,24 +2562,12 @@ dependencies = [
     { name = "mcp" },
     { name = "multidict" },
     { name = "opentelemetry-api" },
-    { name = "orjson" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "tenacity" },
     { name = "typer" },
     { name = "uvicorn", extra = ["standard"] },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/cb/79/541083ca48e82602188e57ffdc1a0690b123cff43097b588f0b6f462b41f/mirage_ai-0.1.0.tar.gz", hash = "sha256:51e89ee40754ec46efbaf2f7fedea24363a9e37a01368cca8d8d145a57d77801", size = 7365503, upload-time = "2026-11-24T13:48:33.809Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/50/e023ceff9f0b2e4639fd9d03697ddb66430b5037dd205ff81182d4283192/mirage_ai-0.1.0-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:cd13d2d49fc23cb6053fc67bf286bd94f1282b89ce7e3387735f4a43d547939a", size = 22505479, upload-time = "2026-11-24T13:48:14.07Z" },
-    { url = "https://files.pythonhosted.org/packages/10/45/58e7bf74d7bd4a0919be54b6d127c261b0c7d3fd9ee0f346355e01fcbde0/mirage_ai-0.1.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:3da5d89d73ea2ebf5ad34c39a1c2a9d6fe827b3cbb7804eb92ced84e6d9320fa", size = 21760345, upload-time = "2026-11-24T13:48:42.239Z" },
-    { url = "https://files.pythonhosted.org/packages/bc/15/7f4c706db9b271f829895e4b4f4edc012f0f81ffb1039b49ede7e29938bd/mirage_ai-0.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:e184d61821d54134a542006994183c11caf492e4f0e68100579ed17cdadaee5c", size = 22020187, upload-time = "2026-11-24T13:48:09.764Z" },
-    { url = "https://files.pythonhosted.org/packages/7e/16/f1ae9998f41b90beea0afe3a562e1bd0fd54c4db5c8e4e017debcee1d6d3/mirage_ai-0.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:09932e185f7f1ab6acde73cb46919284eb504722e8b2222844f2cf385f866ff0", size = 22862810, upload-time = "2026-11-24T13:48:18.83Z" },
-    { url = "https://files.pythonhosted.org/packages/c7/0c/bce54f0351e0a26973a5ce154c0cd80826b1b48f378c9cedea4dbe7c7727/mirage_ai-0.1.0-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:7e2595fe30dd3af6f76d9df8171dceff4a6226cdbfcdec4c3fbaf320167d6d28", size = 22195658, upload-time = "2026-11-24T13:48:37.231Z" },
-    { url = "https://files.pythonhosted.org/packages/9f/71/0b5f6dd924ce66525481e8232bb28d5bf3f510f6a1cdac9b002be010bd06/mirage_ai-0.1.0-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:a84b368a0e233c6cf3188ec27025e5cc6726a793bab6a7e1a558221806f948d5", size = 23076241, upload-time = "2026-11-24T13:48:23.226Z" },
-    { url = "https://files.pythonhosted.org/packages/38/3d/272aa9e6e2e10a9f1841f57895b2d7f9512425f4062b7ec97f1a59eb3fbb/mirage_ai-0.1.0-cp312-abi3-win_amd64.whl", hash = "sha256:095dd984729d72c2ea6590a5da32973bc59b7feb68517d5523c6bff598bf56ba", size = 23551185, upload-time = "2026-11-24T13:48:27.136Z" },
-    { url = "https://files.pythonhosted.org/packages/61/73/b2da58342ffe12e4beb2ce7dacf09b1b58f2bebada416d3c01c6dee3fe2a/mirage_ai-0.1.0-cp312-abi3-win_arm64.whl", hash = "sha256:bec5a66b31f1a2fc7709c6817c98f19ecd426d1a757e7e6b322b2c0f5e521192", size = 22544620, upload-time = "2026-11-24T13:48:31.156Z" },
 ]
 
 [package.optional-dependencies]
@@ -3245,24 +3232,6 @@ wheels = [
 ]
 
 [[package]]
-name = "orjson"
-version = "3.13.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f2/72/380b97dc45bd162d23afe5194721ef678d9eac7cfaa549fe2873f7f0a518/orjson-3.13.0.tar.gz", hash = "sha256:d1de5eb04485110c5da4c657e49168995d55e076b1ce60f1a042e254f4186c4f", size = 2732604, upload-time = "2026-10-07T14:09:25.719Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8c/15/d265f2b556c0c7c0b30ea830316d6e5af5b85dde08f234a1ebed60fab386/orjson-3.13.0-cp315-cp315-macosx_10_15_x86_64.macosx_11_0_arm64.macosx_10_15_universal2.whl", hash = "sha256:5ef4d4157392a0439b74f7e49e5636b4ea43d9616bd0884effc0195fffcaa2d5", size = 223305, upload-time = "2026-10-07T14:09:08.84Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/97/781be8b80a33b8171b3f5acea941af47182c8b4b5827c2b7c3fea706f21c/orjson-3.13.0-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:84d87e322e1674408f85adea63f11aa19201eba082755aec20ebc217f493bbd2", size = 123515, upload-time = "2026-10-07T14:09:10.792Z" },
-    { url = "https://files.pythonhosted.org/packages/20/68/011bb98fa7da7b430b363db1bb7ef9160c438fc5c43e7468fb593c220037/orjson-3.13.0-cp315-cp315-manylinux_2_39_aarch64.whl", hash = "sha256:8c2ac5c09b017c484df1b4c68b2cf250b4e8ba08204cb58e7cd6cbbc71a9c902", size = 129222, upload-time = "2026-10-07T14:09:12.542Z" },
-    { url = "https://files.pythonhosted.org/packages/86/7f/d96fa2aedaaec14c095ea9cd48d2158fdf33c0f4fd6e7a598d899d536b03/orjson-3.13.0-cp315-cp315-manylinux_2_39_armv7l.whl", hash = "sha256:51d11525bc3ca736fa97ce4e4c7da9999cc00bf261522bede43b4e7531bd7965", size = 113152, upload-time = "2026-10-07T14:09:14.059Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/2d/ee77aa685c54bd920a1f0e2936986b46269adb0d72bf5098c2c694dbeb36/orjson-3.13.0-cp315-cp315-manylinux_2_39_i686.whl", hash = "sha256:ac81530647c3423107cf61c3481e91f57134e9ddfb6ef83f5150ccbdcbc3a3ee", size = 130749, upload-time = "2026-10-07T14:09:15.835Z" },
-    { url = "https://files.pythonhosted.org/packages/48/eb/3411fbfdad61b3f3af22343b5af7ed5c8a1679e35f442e8f1b229b33040e/orjson-3.13.0-cp315-cp315-manylinux_2_39_x86_64.whl", hash = "sha256:0526a3456db67b264c6d661b5f090077f326b6cd074d0ef53a72763595dec5d7", size = 130471, upload-time = "2026-10-07T14:09:17.463Z" },
-    { url = "https://files.pythonhosted.org/packages/87/71/abdc2b8c70b8d85a6cb22f404da0f52d7d712f9d49cda039a0cb1adcb973/orjson-3.13.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:dd61e64802d51d1e4f16531c64536354fc3bc67932dc0cff254044f72bf0f187", size = 134793, upload-time = "2026-10-07T14:09:19.084Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/2e/1c13552d8b0241083116de02b2f284ee38501ef06ebfb79893f741538168/orjson-3.13.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:c5e3ccaac3106e8fa6e2f2f6962449d7c757d7b067e41b395a19d6f0d6cec892", size = 126711, upload-time = "2026-10-07T14:09:20.645Z" },
-    { url = "https://files.pythonhosted.org/packages/85/f8/d4ece953a519d064cf690adaa68cd389d5b64fd261726334841b32978d6a/orjson-3.13.0-cp315-cp315-win_amd64.whl", hash = "sha256:7804dd1d6161da0e53b284c2aebf20f23e78eaac617300803e1467d1828d987f", size = 121496, upload-time = "2026-10-07T14:09:22.359Z" },
-    { url = "https://files.pythonhosted.org/packages/70/cf/f691388c4a9bc4af7dcc1648c4b40845869908b517d7c0009d005c7d1fa1/orjson-3.13.0-cp315-cp315-win_arm64.whl", hash = "sha256:f5c05a8fee59309f537590a1ff12d3c1009c485e96a50a9ac60dd085c09d0fc0", size = 126260, upload-time = "2026-10-07T14:09:23.928Z" },
-]
-
-[[package]]
 name = "outcome"
 version = "1.3.0.post0"
 source = { registry = "https://pypi.org/simple" }
@@ -3500,7 +3469,7 @@ name = "protobuf-py"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "protobuf-py-ext", marker = "(platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')" },
+    { name = "protobuf-py-ext", marker = "platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin' or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and platform_python_implementation == 'CPython' and sys_platform == 'linux' or (platform_machine == 'AMD64' or platform_machine == 'ARM64') and platform_python_implementation == 'CPython' and sys_platform == 'win32'" },
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/71/2a/6a08d3a3ddbfd745f987c5ff22129a979ea74319fbfe5b9d59c7a6730d25/protobuf_py-0.6.0.tar.gz", hash = "sha256:be6b8d84ba54380ca5e5e50f20e4dd42df81c845cf9dc8c021f147d8c516b341", size = 161533, upload-time = "2026-09-30T06:45:41.388Z" }

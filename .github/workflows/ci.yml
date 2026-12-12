@@ -167,7 +167,11 @@ jobs:
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Exact-SHA Mirage and Chroma requirements are built from VCS on a cold cache.
+    # Run 48937729186 spent 9m34s in `uv sync`, then the old 10-minute job bound
+    # cancelled lint itself after 16s. Twenty minutes keeps the stall bound while
+    # leaving room for dependency installation and every whole-tree lint gate.
+    timeout-minutes: 20
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
     # plain text on stdout, so a run with 61 of them looked identical to one with
@@ -372,7 +376,10 @@ jobs:
     needs: [changes, backend-shards]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # This aggregate repeats the backend sync on a fresh runner before it downloads
+    # and merges all shard reports. Immutable VCS dependencies need the same cold
+    # install allowance as lint, even though the aggregation itself is short.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -674,7 +681,11 @@ jobs:
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Runs 48941766907 shards 2 and 4 reached the old 25-minute bound while
+    # executing their journeys after building a full backend/frontend/browser
+    # stack with immutable VCS dependencies. Match the backend shard budget so
+    # cold setup cannot consume the tests and artifact-upload cleanup window.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -940,7 +951,11 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Immutable Mirage and Chroma sources make a cold backend sync source-build
+    # work. Run 48939105980 spent the full old 10-minute bound installing them and
+    # never reached either dependency audit, the licence gate, or frontend audit.
+    # Thirty minutes remains bounded while covering every mandatory security gate.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1006,7 +1021,10 @@ jobs:
   docs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Run 48941766907 needed 13m47s, including 11m52s for the cold immutable
+    # dependency sync. Twenty minutes leaves bounded room for generation, the
+    # strict multilingual build, and normal post-job cleanup.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

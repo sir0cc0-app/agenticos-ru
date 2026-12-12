@@ -20,6 +20,7 @@
  */
 
 import { ROUTES } from "@/lib/constants";
+import { defaultLocale, type Locale } from "@/lib/locales";
 
 /** Matches `/invitations/<token>`, with or without a locale prefix. */
 const INVITATION_PATH = /^\/(?:[a-z]{2}\/)?invitations\/([A-Za-z0-9_-]+)\/?$/;
@@ -51,10 +52,11 @@ export function invitationTokenFrom(returnTo: string | null | undefined): string
  * accept the invitation: that is a separate call needing a session, so the person
  * still has to land back on the pending page afterwards.
  */
-export function registerHref(search: string): string {
+export function registerHref(search: string, locale: Locale = defaultLocale): string {
+  const page = locale === defaultLocale ? ROUTES.REGISTER : `/${locale}${ROUTES.REGISTER}`;
   const returnTo = new URLSearchParams(search).get("returnTo");
-  if (!returnTo) return ROUTES.REGISTER;
-  return `${ROUTES.REGISTER}?${new URLSearchParams({ returnTo }).toString()}`;
+  if (!returnTo) return page;
+  return `${page}?${new URLSearchParams({ returnTo }).toString()}`;
 }
 
 /** The query parameter the pending landing carries its flow id under. */

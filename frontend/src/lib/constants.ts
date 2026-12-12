@@ -3,7 +3,9 @@ export const APP_NAME = "AgenticOS";
 export const ROUTES = {
   HOME: "/",
   LOGIN: "/login",
-  REGISTER: "/register",
+  // `/register` is the MCP OAuth dynamic-client-registration endpoint on the
+  // public gateway. Keep the human account form on an unambiguous page route.
+  REGISTER: "/signup",
   // Where a staged invitation lands after sign-in: the token was exchanged for an
   // httpOnly-cookie handle before login, so this path carries no credential (#1414).
   INVITATION_PENDING: "/invitations/pending",

@@ -56,7 +56,7 @@ def _mount(**fields: Any) -> MirageMount:
 def test_the_extra_and_the_suite_pin_the_same_mirage() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     extra = project["project"]["optional-dependencies"]["mirage"]
-    dev = [dep for dep in project["dependency-groups"]["dev"] if str(dep).startswith("mirage-ai")]
+    dev = [dep for dep in project["dependency-groups"]["dev"] if dep in extra]
     assert dev == extra
 
 

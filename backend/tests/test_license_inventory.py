@@ -825,6 +825,43 @@ class TestGitRequirements:
         assert resolved["registry-package"].git is None
         assert "darwin-only" not in resolved
 
+    def test_runtime_export_preserves_an_immutable_locked_subdirectory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        export = f"{_GIT_EXPORT}#subdirectory=python"
+        lock_source = f"{_GIT_REPOSITORY}?subdirectory=python&rev={_GIT_COMMIT}#{_GIT_COMMIT}"
+        _git_lock(tmp_path, source=lock_source)
+        monkeypatch.setattr(
+            inventory.subprocess,
+            "run",
+            lambda *args, **kwargs: inventory.subprocess.CompletedProcess(
+                args, 0, stdout=f"pydantic_ai_backend @ {export}\n"
+            ),
+        )
+
+        resolved = inventory.runtime_requirements(tmp_path)
+
+        source = resolved["pydantic-ai-backend"].git
+        assert source is not None
+        assert source.subdirectory == "python"
+        assert source.requirement_url == export
+        assert source.lock_url == lock_source
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            f"{_GIT_EXPORT}#subdirectory=../python",
+            f"{_GIT_EXPORT}#subdirectory=/python",
+            f"{_GIT_EXPORT}#subdirectory=python//package",
+            f"{_GIT_EXPORT}#subdirectory=python%2F..",
+            f"{_GIT_EXPORT}#subdirectory=python\\package",
+        ],
+    )
+    def test_unsafe_git_subdirectories_are_refused(self, tmp_path: Path, url: str) -> None:
+        _git_lock(tmp_path)
+        with pytest.raises(ValueError, match=r"subdirectory|immutable commit"):
+            inventory.locked_git_requirement("pydantic-ai-backend", url, tmp_path)
+
     @pytest.mark.parametrize(
         "url",
         [
@@ -863,6 +900,30 @@ class TestGitRequirements:
 
 
 class TestGitPythonMetadata:
+    @pytest.mark.parametrize("subdirectory", [None, "other"])
+    def test_pep610_receipt_must_match_the_locked_subdirectory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subdirectory: str | None
+    ) -> None:
+        receipt: dict[str, object] = {
+            "url": _GIT_REPOSITORY,
+            "vcs_info": {"vcs": "git", "commit_id": _GIT_COMMIT},
+        }
+        if subdirectory is not None:
+            receipt["subdirectory"] = subdirectory
+        distribution = _installed_python(tmp_path, receipt)
+        monkeypatch.setattr(inventory.metadata, "distribution", lambda name: distribution)
+        monkeypatch.setattr(
+            inventory, "fetch_json", lambda url: pytest.fail("Git must not use PyPI")
+        )
+
+        with pytest.raises(inventory.MetadataUnavailableError, match="frozen Git commit"):
+            inventory.python_component(
+                "pydantic-ai-backend",
+                "0.2.42",
+                inventory.Policy({}, {}),
+                git_source=inventory.GitSource(_GIT_REPOSITORY, _GIT_COMMIT, "python"),
+            )
+
     def test_matching_pep610_receipt_supplies_licence_and_immutable_source(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

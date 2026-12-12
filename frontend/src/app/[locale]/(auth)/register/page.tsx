@@ -1,28 +1,24 @@
-import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { redirect } from "next/navigation";
 
-import { RegisterForm } from "@/components/auth";
-import type { Locale } from "@/i18n";
-import { readBranding } from "@/lib/branding-server";
-import { pageMetadata } from "@/lib/seo";
+import type { Locale } from "@/lib/locales";
+import { invitationFlowFrom, pendingLandingFor, registerHref } from "@/lib/invitation-links";
 
-export async function generateMetadata({
+/**
+ * Compatibility redirect for old console links. The public gateway owns the
+ * bare `/register` path for MCP OAuth dynamic client registration, while
+ * locale-prefixed legacy links still reach Next.js and should not render a
+ * second registration page.
+ */
+export default async function LegacyRegisterPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: Locale }>;
-}): Promise<Metadata> {
-  const { locale } = await params;
-  const t = await getTranslations("pages.meta");
-  const { appName } = await readBranding();
-  return pageMetadata({
-    brand: appName,
-    title: t("registerTitle"),
-    description: t("registerDescription"),
-    path: "/register",
-    locale,
-  });
-}
-
-export default function RegisterPage() {
-  return <RegisterForm />;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ locale }, query] = await Promise.all([params, searchParams]);
+  const returnTo = typeof query.returnTo === "string" ? query.returnTo : null;
+  const flow = invitationFlowFrom(returnTo);
+  const search = flow ? new URLSearchParams({ returnTo: pendingLandingFor(flow) }).toString() : "";
+  redirect(registerHref(search, locale));
 }

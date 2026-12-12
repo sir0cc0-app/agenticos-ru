@@ -228,14 +228,17 @@ class GitSource:
 
     repository: str
     commit: str
+    subdirectory: str | None = None
 
     @property
     def requirement_url(self) -> str:
-        return f"git+{self.repository}@{self.commit}"
+        fragment = f"#subdirectory={self.subdirectory}" if self.subdirectory else ""
+        return f"git+{self.repository}@{self.commit}{fragment}"
 
     @property
     def lock_url(self) -> str:
-        return f"{self.repository}?rev={self.commit}#{self.commit}"
+        subdirectory = f"subdirectory={self.subdirectory}&" if self.subdirectory else ""
+        return f"{self.repository}?{subdirectory}rev={self.commit}#{self.commit}"
 
 
 @dataclass(frozen=True)
@@ -505,10 +508,21 @@ def runtime_requirements(backend_dir: Path = BACKEND_DIR) -> dict[str, PythonReq
 
 def locked_git_requirement(name: str, url: str, backend_dir: Path) -> PythonRequirement:
     """Accept only an immutable Git export whose source exactly matches the frozen lock."""
-    matched = re.fullmatch(r"git\+(https://[^@?#\s]+)@([0-9a-f]{40})", url)
+    matched = re.fullmatch(
+        r"git\+(https://[^@?#\s]+)@([0-9a-f]{40})"
+        r"(?:#subdirectory=([A-Za-z0-9._/-]+))?",
+        url,
+    )
     if matched is None:
         raise ValueError(f"Git requirement must use HTTPS and a full immutable commit: {name}")
-    source = GitSource(matched[1], matched[2])
+    subdirectory = matched[3]
+    if subdirectory and (
+        subdirectory.startswith("/")
+        or "//" in subdirectory
+        or any(part in {"", ".", ".."} for part in subdirectory.split("/"))
+    ):
+        raise ValueError(f"Git requirement has an invalid subdirectory: {name}")
+    source = GitSource(matched[1], matched[2], subdirectory)
     lock: Mapping[str, object] = tomllib.loads((backend_dir / "uv.lock").read_text())
     packages = lock.get("package")
     matches: list[str] = []
@@ -538,7 +552,11 @@ def installed_git_source(distribution: metadata.Distribution, source: GitSource)
         document: object = json.loads(receipt)
     except json.JSONDecodeError:
         return False
-    if not isinstance(document, dict) or document.get("url") != source.repository:
+    if (
+        not isinstance(document, dict)
+        or document.get("url") != source.repository
+        or document.get("subdirectory") != source.subdirectory
+    ):
         return False
     vcs = document.get("vcs_info")
     return (
