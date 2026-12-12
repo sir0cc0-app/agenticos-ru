@@ -11,7 +11,7 @@ describe("legacy registration redirect", () => {
   beforeEach(() => redirect.mockReset());
 
   it("keeps only a valid staged invitation returnTo on the Russian signup route", async () => {
-    const returnTo = `/invitations/pending?flow=${FLOW}`;
+    const returnTo = `/ru/invitations/pending?flow=${FLOW}`;
 
     await LegacyRegisterPage({
       params: Promise.resolve({ locale: "ru" }),

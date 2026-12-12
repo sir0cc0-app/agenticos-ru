@@ -21,6 +21,8 @@
 
 import { ROUTES } from "@/lib/constants";
 import { defaultLocale, type Locale } from "@/lib/locales";
+import { localePrefixOf } from "@/lib/locale-routing";
+import type { InvitationLocale } from "@/types";
 
 /** Matches `/invitations/<token>`, with or without a locale prefix. */
 const INVITATION_PATH = /^\/(?:[a-z]{2}\/)?invitations\/([A-Za-z0-9_-]+)\/?$/;
@@ -42,6 +44,21 @@ export function invitationTokenFrom(returnTo: string | null | undefined): string
   // a signed-out load of the landing does not stage `pending`, and the sanitizer does
   // not rewrite it to itself.
   return token === "pending" ? null : token;
+}
+
+/** A route in the locale-prefix-as-needed convention used by the console. */
+function localized(path: string, locale: Locale): string {
+  return locale === defaultLocale ? path : `/${locale}${path}`;
+}
+
+/** The mail language selected by a UI locale; untranslated mail falls back to English. */
+export function invitationLocaleFor(locale: Locale): InvitationLocale {
+  return locale === "ru" ? "ru" : "en";
+}
+
+/** The deep link shown and emailed for an invitation token. */
+export function invitationPathFor(token: string, locale: InvitationLocale = "en"): string {
+  return localized(`/invitations/${token}`, locale);
 }
 
 /**
@@ -79,8 +96,13 @@ export function stageCookieName(flow: string): string {
 }
 
 /** The credential-free landing that redeems one flow after sign-in. */
-export function pendingLandingFor(flow: string): string {
-  return `${ROUTES.INVITATION_PENDING}?${INVITATION_FLOW_PARAM}=${flow}`;
+export function pendingLandingFor(flow: string, locale: Locale = defaultLocale): string {
+  return `${localized(ROUTES.INVITATION_PENDING, locale)}?${INVITATION_FLOW_PARAM}=${flow}`;
+}
+
+/** The locale explicitly carried by a path, or English for its unprefixed form. */
+export function invitationPathLocale(pathname: string): Locale {
+  return localePrefixOf(pathname) ?? defaultLocale;
 }
 
 /**

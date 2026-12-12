@@ -804,7 +804,7 @@ carries its token once, for an inviter whose mail may not arrive.
 curl -X POST "$BASE/api/v1/orgs/$ORG_ID/invitations" \
   -H "Authorization: Bearer $AGENTICOS_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email": "new.hire@example.com", "role": "member"}'
+  -d '{"email": "new.hire@example.com", "role": "member", "locale": "en"}'
 ```
 
 **Retry what was rate limited, and nothing else.** A `429` carries

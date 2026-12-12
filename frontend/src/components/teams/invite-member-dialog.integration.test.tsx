@@ -10,6 +10,29 @@ import { BUILT_IN_BRANDING } from "@/lib/branding";
 import { apiClient } from "@/lib/api-client";
 import { permissionsOf, ROLE_CATALOG } from "@/test-utils/role-catalog";
 
+const routeLocale = vi.hoisted(() => ({ current: "en" }));
+vi.mock("next-intl", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next-intl")>();
+  const messages = (await import("../../../messages/en.json")).default;
+  const translators = new Map<string, ReturnType<typeof actual.createTranslator>>();
+  return {
+    ...actual,
+    useLocale: () => routeLocale.current,
+    useTranslations: (namespace?: string) => {
+      const key = namespace ?? "";
+      const cached = translators.get(key);
+      if (cached) return cached;
+      const translator = actual.createTranslator({
+        locale: "en",
+        messages: messages as Parameters<typeof actual.createTranslator>[0]["messages"],
+        namespace: namespace as never,
+      });
+      translators.set(key, translator);
+      return translator;
+    },
+  };
+});
+
 vi.mock("@/lib/api-client", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
   return {
@@ -42,6 +65,7 @@ function serve(role: string) {
 describe("InviteMemberDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    routeLocale.current = "en";
     // Three things: the invitation list, the role catalog, and who is asking -
     // the picker is derived from the last two together.
     serve("owner");
@@ -150,9 +174,38 @@ describe("InviteMemberDialog", () => {
       expect(apiClient.post).toHaveBeenCalledWith("/orgs/org-1/invitations", {
         email: "colleague@acme.test",
         role: "operator",
+        locale: "en",
       }),
     );
   });
+
+  it.each([
+    ["en", "en", "/invitations/tok-abc"],
+    ["ru", "ru", "/ru/invitations/tok-abc"],
+    ["pl", "en", "/invitations/tok-abc"],
+    ["de", "en", "/invitations/tok-abc"],
+  ])(
+    "uses one invitation locale for the %s UI payload and displayed link",
+    async (uiLocale, invitationLocale, invitationPath) => {
+      routeLocale.current = uiLocale;
+      created(false);
+      mount();
+      await waitFor(() => expect(screen.getByLabelText("Role")).toBeInTheDocument());
+
+      await send();
+
+      await waitFor(() =>
+        expect(apiClient.post).toHaveBeenCalledWith("/orgs/org-1/invitations", {
+          email: "colleague@acme.test",
+          role: "member",
+          locale: invitationLocale,
+        }),
+      );
+      expect(await screen.findByLabelText("Invitation link")).toHaveValue(
+        `${window.location.origin}${invitationPath}`,
+      );
+    },
+  );
   it("hands over the link, because nothing else will", async () => {
     // The whole point. The token is returned once, is not cached and is in no
     // listing, so a dialog that closed on success threw away the only copy - and

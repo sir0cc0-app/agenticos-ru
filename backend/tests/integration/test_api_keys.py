@@ -585,7 +585,7 @@ class TestAdministration:
         members_only = await _issue(db, organization, owner, Perm.MEMBERS_MANAGE)
         reader = await _issue(db, organization, owner, Perm.AGENTS_VIEW)
         directory = await _issue(db, organization, owner, Perm.MEMBERS_VIEW)
-        body = {"email": "new.hire@example.com", "role": "member"}
+        body = {"email": "new.hire@example.com", "role": "member", "locale": "en"}
 
         async with client() as http:
             invited = await http.post(
@@ -599,7 +599,7 @@ class TestAdministration:
             no_role = await http.post(
                 _url(f"/orgs/{organization.id}/invitations"),
                 headers=_bearer(members_only),
-                json={"email": "admin.hire@example.com", "role": "admin"},
+                json={"email": "admin.hire@example.com", "role": "admin", "locale": "en"},
             )
             no_link = await http.post(
                 _url(f"/orgs/{organization.id}/invitations/link"),

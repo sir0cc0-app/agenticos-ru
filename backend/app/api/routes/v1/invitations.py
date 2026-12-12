@@ -75,7 +75,7 @@ async def create_invitation(
     nobody (#1484).
     """
     invite, delivered = await service.invite(
-        org_id, data.email, data.role, requester_id=ctx.subject_id
+        org_id, data.email, data.role, requester_id=ctx.subject_id, locale=data.locale
     )
     return InvitationCreated(
         id=invite.id,

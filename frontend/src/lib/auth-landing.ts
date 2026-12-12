@@ -1,6 +1,6 @@
 import { isSafeReturnPath } from "@/lib/safe-return-path";
 import { ROUTES } from "@/lib/constants";
-import { invitationFlowFrom, pendingLandingFor } from "@/lib/invitation-links";
+import { invitationFlowFrom } from "@/lib/invitation-links";
 
 /**
  * Where a fresh session lands: the deep link the visitor was headed to when
@@ -95,7 +95,7 @@ export function honouredReturnTo(returnTo: string | null | undefined): string | 
  */
 export function postRegistrationDestination(returnTo?: string | null): string {
   const flow = invitationFlowFrom(returnTo);
-  if (flow) return pendingLandingFor(flow);
+  if (flow && returnTo) return returnTo;
   return `${ROUTES.ONBOARDING}?${new URLSearchParams({ welcome: "1", entry: "account" })}`;
 }
 
