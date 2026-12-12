@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
+from app.core.invitation_locale import InvitationLocale
 from app.services.email import get_email_provider
 from app.services.email.providers.base import EmailMessage, EmailProvider, SendResult
 from app.services.email.templates import render_email
@@ -116,6 +117,7 @@ class EmailService:
         to: str,
         context: dict[str, Any],
         reply_to: str | None = None,
+        locale: InvitationLocale = "en",
     ) -> SendResult:
         """Render and send one email.
 
@@ -129,7 +131,7 @@ class EmailService:
         `reply_to` replaces the deployment's own reply address for this one
         message - a workflow's mail is answered to whoever runs that process.
         """
-        subject, html, text = render_email(key.value, context)
+        subject, html, text = render_email(key.value, context, locale=locale)
 
         message = EmailMessage(
             to=[to],
@@ -266,30 +268,57 @@ class EmailService:
         expires_at: datetime,
         accept_url: str,
         app_name: str,
+        locale: InvitationLocale = "en",
     ) -> SendResult:
         """Invite `to`, saying what they join as, until when, and what accepting starts."""
         return await self.send(
             key=EmailKey.INVITATION,
             to=to,
+            locale=locale,
             context={
                 "inviter_name": inviter_name,
                 "org_name": org_name,
-                "role": _role_label(role),
-                "expires_on": _expiry_label(expires_at),
+                "role": _role_label(role, locale),
+                "expires_on": _expiry_label(expires_at, locale),
                 "accept_url": accept_url,
                 "app_name": app_name,
             },
         )
 
 
-def _role_label(role: str) -> str:
-    """`member` -> `Member`: the email has no translator, and the role name is the product's own."""
+def _role_label(role: str, locale: InvitationLocale = "en") -> str:
+    """Present a built-in role in the invitation's language."""
+    if locale == "ru":
+        return {
+            "owner": "Владелец",
+            "admin": "Администратор",
+            "builder": "Разработчик",
+            "operator": "Оператор",
+            "member": "Участник",
+            "viewer": "Наблюдатель",
+        }.get(role, role.replace("_", " ").capitalize())
     return role.replace("_", " ").capitalize()
 
 
-def _expiry_label(expires_at: datetime) -> str:
-    """`December 10, 2026, 14:05 UTC`: one moment for a reader in any time zone, and saying which."""
+def _expiry_label(expires_at: datetime, locale: InvitationLocale = "en") -> str:
+    """Format one UTC moment in the invitation's language."""
     moment = expires_at.astimezone(UTC)
+    if locale == "ru":
+        month = (
+            "января",
+            "февраля",
+            "марта",
+            "апреля",
+            "мая",
+            "июня",
+            "июля",
+            "августа",
+            "сентября",
+            "октября",
+            "ноября",
+            "декабря",
+        )[moment.month - 1]
+        return f"{moment.day} {month} {moment.year} г., {moment:%H:%M} UTC"  # noqa: RUF001
     return f"{moment:%B} {moment.day}, {moment.year}, {moment:%H:%M} UTC"
 
 

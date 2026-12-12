@@ -742,6 +742,30 @@ class TestInvitationService:
         assert sent["expires_at"] is invite.expires_at
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("locale", "path"),
+        [("en", "/invitations/tok"), ("ru", "/ru/invitations/tok")],
+    )
+    async def test_the_invitation_locale_drives_the_link_and_mail_locale(
+        self, service, locale, path
+    ):
+        accepted = AsyncMock(return_value=SendResult(provider_message_id="1", accepted=True))
+        with contextlib.ExitStack() as stack:
+            for context in self._invited(send=accepted):
+                stack.enter_context(context)
+            await service.invite(
+                uuid.uuid4(),
+                "user@example.com",
+                "member",
+                requester_id=uuid.uuid4(),
+                locale=locale,
+            )
+
+        sent = accepted.await_args.kwargs
+        assert sent["locale"] == locale
+        assert sent["accept_url"] == f"http://localhost:3000{path}"
+
+    @pytest.mark.anyio
     async def test_a_provider_that_only_logs_has_not_delivered_anything(self, service):
         """`accepted=True` from `LogProvider` means the message was written to the
         application log, which is not a delivery. Reading only `accepted` told a

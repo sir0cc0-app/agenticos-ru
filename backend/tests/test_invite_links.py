@@ -143,19 +143,31 @@ class TestRoleOffered:
     @pytest.mark.parametrize("role", ["owner", "ceo"])
     def test_an_email_invitation_offering_an_ungrantable_role_is_refused(self, role):
         with pytest.raises(ValidationError):
-            InvitationCreate(email="new@acme.com", role=role)
+            InvitationCreate(email="new@acme.com", role=role, locale="en")
 
     @pytest.mark.parametrize("role", ["admin", "member", "viewer"])
     def test_a_grantable_role_passes_both_schemas(self, role):
         assert InviteLinkCreate(role=role).role == role
-        assert InvitationCreate(email="new@acme.com", role=role).role == role
+        assert InvitationCreate(email="new@acme.com", role=role, locale="en").role == role
 
     def test_an_over_length_email_is_refused_at_the_schema_not_the_database(self):
         """`InvitationCreate.email` carries the `max_length=255` its `UserCreate`
         sibling does, so an over-length address is a 422, not a 500 the column
         length raises after the row is on its way to the database (#545)."""
         with pytest.raises(ValidationError):
-            InvitationCreate(email="a" * 250 + "@example.com")
+            InvitationCreate(email="a" * 250 + "@example.com", locale="en")
+
+    @pytest.mark.parametrize("locale", ["en", "ru"])
+    def test_an_email_invitation_accepts_only_the_supported_mail_locales(self, locale):
+        assert InvitationCreate(email="new@acme.com", locale=locale).locale == locale
+
+    def test_an_email_invitation_requires_its_locale_explicitly(self):
+        with pytest.raises(ValidationError):
+            InvitationCreate(email="new@acme.com")
+
+    def test_an_email_invitation_refuses_an_unsupported_mail_locale(self):
+        with pytest.raises(ValidationError):
+            InvitationCreate(email="new@acme.com", locale="de")
 
 
 class TestAccepting:

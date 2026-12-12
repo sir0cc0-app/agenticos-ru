@@ -67,6 +67,7 @@ describe("the flow a staging is bound to", () => {
 
   it("is carried on the pending landing and names the cookie holding its handle", () => {
     expect(pendingLandingFor(flow)).toBe(`/invitations/pending?flow=${flow}`);
+    expect(pendingLandingFor(flow, "ru")).toBe(`/ru/invitations/pending?flow=${flow}`);
     expect(stageCookieName(flow)).toBe(`invitation_stage_${flow}`);
   });
 

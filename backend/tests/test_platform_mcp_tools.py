@@ -450,7 +450,7 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
         (
             "POST",
             f"/orgs/{ORG}/invitations",
-            {"json": {"email": "ada@example.com", "role": "member"}},
+            {"json": {"email": "ada@example.com", "role": "member", "locale": "en"}},
         ),
     ),
     (

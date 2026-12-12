@@ -77,7 +77,7 @@ describe("useInvitations", () => {
     const { result } = await loaded();
 
     await act(async () => {
-      await result.current.invite({ email: "second@example.com", role: "member" });
+      await result.current.invite({ email: "second@example.com", role: "member", locale: "en" });
     });
 
     await waitFor(() =>
@@ -126,7 +126,11 @@ describe("useInvitations", () => {
 
     let sent: Invitation | null | undefined;
     await act(async () => {
-      sent = await hook.result.current.invite({ email: "x@example.com", role: "member" });
+      sent = await hook.result.current.invite({
+        email: "x@example.com",
+        role: "member",
+        locale: "en",
+      });
     });
 
     expect(sent).toBeNull();

@@ -115,7 +115,11 @@ def _sensitive(org: _Org) -> list[tuple[str, str, dict[str, object] | None]]:
     return [
         ("post", f"/orgs/{o}/transfer-ownership", {"new_owner_user_id": str(org.admin.id)}),
         ("delete", f"/orgs/{o}", None),
-        ("post", f"/orgs/{o}/invitations", {"email": "new@example.com", "role": "member"}),
+        (
+            "post",
+            f"/orgs/{o}/invitations",
+            {"email": "new@example.com", "role": "member", "locale": "en"},
+        ),
         ("post", f"/orgs/{o}/invitations/link", {"role": "member"}),
         ("post", "/api-keys", {"name": "ci", "scopes": ["agents:view"]}),
         ("post", f"/mcp-oauth/requests/{uuid.uuid4()}/approve", {"scopes": ["agents:view"]}),
@@ -164,7 +168,7 @@ class TestARecentSignInIsNeeded:
         deleted = await api.delete(_url(f"/orgs/{o}"), headers=headers)
         invited = await api.post(
             _url(f"/orgs/{o}/invitations"),
-            json={"email": "scripted@example.com", "role": "member"},
+            json={"email": "scripted@example.com", "role": "member", "locale": "en"},
             headers=headers,
         )
 
@@ -190,7 +194,7 @@ class TestAKeyMintedForARun:
 
         emailed = await api.post(
             _url(f"/orgs/{o}/invitations"),
-            json={"email": "newcomer@example.com", "role": "admin"},
+            json={"email": "newcomer@example.com", "role": "admin", "locale": "en"},
             headers=headers,
         )
         link = await api.post(
@@ -254,7 +258,7 @@ class TestWhatTheTrailRecords:
 
         emailed = await api.post(
             _url(f"/orgs/{o}/invitations"),
-            json={"email": newcomer.email, "role": "member"},
+            json={"email": newcomer.email, "role": "member", "locale": "en"},
             headers=headers,
         )
         link = await api.post(_url(f"/orgs/{o}/invitations/link"), json={}, headers=headers)

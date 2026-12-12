@@ -164,7 +164,10 @@ describe("postRegistrationDestination", () => {
       `/invitations/pending?flow=${flow}`,
     );
     expect(postRegistrationDestination(`/de/invitations/pending?flow=${flow}`)).toBe(
-      `/invitations/pending?flow=${flow}`,
+      `/de/invitations/pending?flow=${flow}`,
+    );
+    expect(postRegistrationDestination(`/ru/invitations/pending?flow=${flow}`)).toBe(
+      `/ru/invitations/pending?flow=${flow}`,
     );
     expect(postRegistrationDestination("/invitations/pending?flow=invalid")).toBe(
       "/onboarding?welcome=1&entry=account",

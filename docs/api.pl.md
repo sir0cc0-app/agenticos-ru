@@ -1,5 +1,5 @@
 ---
-source_sha: "57b7ce7f4204"
+source_sha: "a5ae80a40c85"
 ---
 
 # API HTTP { #the-http-api }
@@ -821,7 +821,7 @@ jego token raz, na wypadek gdyby mail do zapraszającego nie doszedł.
 curl -X POST "$BASE/api/v1/orgs/$ORG_ID/invitations" \
   -H "Authorization: Bearer $AGENTICOS_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email": "new.hire@example.com", "role": "member"}'
+  -d '{"email": "new.hire@example.com", "role": "member", "locale": "en"}'
 ```
 
 **Ponawiaj tylko to, co trafiło na limit.** `429` niesie `Retry-After`; każda inna

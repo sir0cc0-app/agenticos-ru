@@ -311,7 +311,10 @@ export interface CreateOrganizationInput {
   slug?: string;
 }
 
+export type InvitationLocale = "en" | "ru";
+
 export interface InviteMemberInput {
   email: string;
   role: OrgRole;
+  locale: InvitationLocale;
 }
