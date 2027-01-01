@@ -1,6 +1,7 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
 
+import { invitationTokenFrom } from "./lib/invitation-links";
 import {
   LOCALE_COOKIE_MAX_AGE,
   LOCALE_COOKIE_NAME,
@@ -33,6 +34,10 @@ function restorePickedLocale(request: NextRequest): NextResponse | null {
 
   const picked = pickedLocale(request.cookies.get(LOCALE_COOKIE_NAME)?.value);
   if (!picked) return null;
+
+  // An unprefixed invitation token explicitly means English. Let next-intl
+  // sync the cookie on document loads (not prefetches) before login and return.
+  if (pathname.startsWith("/invitations/") && invitationTokenFrom(pathname)) return null;
 
   const url = request.nextUrl.clone();
   url.pathname = `/${picked}${pathname === "/" ? "" : pathname}`;
