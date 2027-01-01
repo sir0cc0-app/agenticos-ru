@@ -708,12 +708,14 @@ AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
 # The temporary exception, for Pillow, applies only to the reviewed locked release.
 # Set AUDIT_PY_IGNORE= to run without any exceptions.
-AUDIT_PY_IGNORE ?= $(shell python3 scripts/audit_dependencies.py --reviewed-exceptions backend/uv.lock)
-
+AUDIT_PY_IGNORE ?= reviewed
 audit:
+	$(eval override AUDIT_PY_IGNORE := $(if $(strip $(AUDIT_PY_IGNORE)),$(shell python3 scripts/audit_dependencies.py --reviewed-exceptions backend/uv.lock)))
+	$(if $(AUDIT_PY_IGNORE),sh scripts/verify-pillow.sh)
 	cd backend && uv export --frozen --no-dev --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
-		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT)
+		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
+		-- $(addprefix --ignore-vuln ,$(AUDIT_PY_IGNORE))
 	cd backend && uv export --frozen --no-dev --extra browser --extra kerberos --extra mirage --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
 		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
