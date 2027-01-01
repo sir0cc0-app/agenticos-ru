@@ -703,10 +703,8 @@ version goes live without a further click.
 
 Only a release that changed `mobile/` or
 `desktop/core/` since the version on the App Store is submitted. While a version is in
-review, or after a rejection, a release stays in TestFlight. To submit anyway, for
-example after answering App Review, run **App release** manually with `app_store`
-enabled; `whats_new` replaces the default notes, "Bug fixes and improvements." The
-App Store Connect key needs the App Manager or Admin role.
+review, or after a rejection, a release stays in TestFlight. The workflow does not support
+forced submissions or custom release notes. The App Store Connect key needs the App Manager or Admin role.
 
 Configure the `apps-release` GitHub environment before running a release:
 
