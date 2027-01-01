@@ -9,6 +9,7 @@ import { ApiError, apiClient } from "@/lib/api-client";
 import { readThrough } from "@/lib/offline/device-cache";
 import { DASHBOARD_FRESHNESS } from "@/lib/query-freshness";
 import { qk } from "@/lib/query-keys";
+import { runListParams, type RunListQuery } from "@/lib/runs/run-query";
 import type {
   AgentRun,
   AgentRunList,
@@ -16,8 +17,6 @@ import type {
   CostSummary,
   ResumedRun,
   RunManifest,
-  RunSource,
-  RunStatus,
   RunTranscript,
   ToolApproval,
 } from "@/types/runs";
@@ -49,7 +48,7 @@ import type {
  */
 export function useRuns(
   agentId?: string,
-  options?: {
+  options?: RunListQuery & {
     enabled?: boolean;
     /**
      * Poll while something is expected to appear - a trigger's fire dispatched
@@ -57,115 +56,38 @@ export function useRuns(
      */
     refetchIntervalMs?: number;
     refetchInBackground?: boolean;
-    startedFrom?: string;
-    startedTo?: string;
-    orderBy?: "started_at" | "duration" | "cost" | "tokens";
-    descending?: boolean;
-    rated?: "down" | "up";
-    /** Narrows to these statuses - `failed,budget_exceeded` is "the problems". */
-    statuses?: RunStatus[];
-    /** `true` adds the partial answers to the statuses, or lists them alone; `false` leaves them out. */
-    partial?: boolean;
-    surface?: string;
-    /** Conversations, an agent answering evals, or a platform agent's own work. */
-    source?: RunSource;
-    /** Voice calls or text runs (#54); a call is one row, however often it reconnected. */
-    modality?: "text" | "voice";
-    /** The model as the run recorded it - the dashboard's bars count these. */
-    modelLabel?: string;
-    /** Who the run ran as. */
-    userId?: string;
-    /** Narrow to one conversation, or to a routine across its execution chats. */
-    conversationId?: string;
-    triggerId?: string;
-    /** The frozen spec the run executed - "did v4 behave better than v3", as rows. */
-    agentVersionId?: string;
-    /** Only test runs from the Builder's panel (true), only the rest (false) (#2074). */
-    isTest?: boolean;
-    /** Rows to skip - the pager's, always a multiple of the page size. */
-    skip?: number;
   },
 ) {
-  const {
-    startedFrom,
-    startedTo,
-    orderBy,
-    descending,
-    rated,
-    statuses,
-    partial,
-    surface,
-    source,
-    modality,
-    modelLabel,
-    userId,
-    conversationId,
-    triggerId,
-    agentVersionId,
-    isTest,
-    skip,
-  } = options ?? {};
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: qk.runs.list({
-      agentId,
-      startedFrom,
-      startedTo,
-      orderBy,
-      descending,
-      rated,
-      statuses,
-      partial,
-      surface,
-      source,
-      modality,
-      modelLabel,
-      userId,
-      conversationId,
-      triggerId,
-      agentVersionId,
-      isTest,
-      skip,
-    }),
+  const { enabled, refetchIntervalMs, refetchInBackground, ...query } = options ?? {};
+  const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
+    queryKey: qk.runs.list({ agentId, ...query }),
     queryFn: () => {
-      const params: Record<string, string> = {};
-      if (agentId) {
-        params.agent_id = agentId;
-        params.include_delegations = "true";
-      }
-      if (startedFrom) params.started_from = startedFrom;
-      if (startedTo) params.started_to = startedTo;
-      if (orderBy && orderBy !== "started_at") params.order_by = orderBy;
-      if (descending === false) params.descending = "false";
-      // The highest-signal queue on this page: the runs somebody said were
-      // wrong. A run matches if anybody rated a message it produced that way.
-      if (rated) params.rated = rated;
-      if (isTest !== undefined) params.test = String(isTest);
-      if (statuses && statuses.length > 0) params.status = statuses.join(",");
-      if (partial !== undefined) params.partial = String(partial);
-      if (surface) params.surface = surface;
-      if (source) params.source = source;
-      if (modality) params.modality = modality;
-      if (modelLabel) params.model_label = modelLabel;
-      if (userId) params.user_id = userId;
-      if (conversationId) params.conversation_id = conversationId;
-      if (triggerId) params.trigger_id = triggerId;
-      if (agentVersionId) params.agent_version_id = agentVersionId;
-      if (skip) params.skip = String(skip);
+      const params = runListParams(agentId, query);
       return apiClient.get<AgentRunList>(
         "/runs",
         Object.keys(params).length > 0 ? { params } : undefined,
       );
     },
-    enabled: options?.enabled ?? true,
-    refetchInterval: options?.refetchIntervalMs ?? false,
-    refetchIntervalInBackground: options?.refetchInBackground ?? false,
+    enabled: enabled ?? true,
+    refetchInterval: refetchIntervalMs ?? false,
+    refetchIntervalInBackground: refetchInBackground ?? false,
     // The RUNS figure and the Run history tab are left open while an agent runs
     // and read back on return, so they carry the dashboard's freshness like the
     // spend figure beside them; on the app-wide five-minute cache the list only
     // moves on a full page reload.
     ...DASHBOARD_FRESHNESS,
   });
-  return { runs: data?.items ?? [], total: data?.total ?? 0, isLoading, error, refetch };
+  return {
+    runs: data?.items ?? [],
+    total: data?.total ?? 0,
+    /** Undefined until an answer says; null on a list that holds platform work. */
+    backgroundLeftOut: data?.background_left_out,
+    /** True while these are still the last question's runs. */
+    isStale: isPlaceholderData,
+    isLoading,
+    error,
+    refetch,
+  };
 }
 
 /**
@@ -411,6 +333,32 @@ export function useApprovals(options?: {
   };
 }
 
+/** Review a single link against the live pending queue, independent of the visible page. */
+export function useLinkedApproval(runId: string, id: string) {
+  return useQuery({
+    queryKey: qk.runs.linkedApproval(runId, id),
+    queryFn: async ({ signal }): Promise<ToolApproval | null> => {
+      let skip = 0;
+      for (;;) {
+        const page = await apiClient.get<ApprovalList>("/approvals", {
+          params: { run_id: runId, skip: String(skip) },
+          signal,
+        });
+        const match = page.items.find(
+          (item) => item.id === id && item.run_id === runId && item.status === "pending",
+        );
+        if (match) return match;
+        skip += page.items.length;
+        if (!page.items.length || skip >= page.total) return null;
+      }
+    },
+    refetchOnMount: "always",
+    refetchInterval: 15_000,
+    retry: false,
+    networkMode: "always",
+  });
+}
+
 /**
  * The calls the given runs are parked on: a workflow run's waiting agent steps (#3938).
  *
@@ -481,7 +429,6 @@ export function useDecideApproval({ resumesRun = true }: { resumesRun?: boolean 
         toast.success(t(approved ? "decisionApprovedInChat" : "decisionRejectedInChat"));
         return;
       }
-      toast.success(approved ? t("decisionApproved") : t("decisionRejected"));
       if (!resumesRun) return;
       // A cached page can still include a just-decided row, or omit a pending
       // row on another page. Let the server check the full run after every
@@ -647,24 +594,32 @@ export function useApprovalHistory(
  * `enabled` is how a caller without `runs:view` opts out, the same bargain
  * `useApprovals` strikes: the route refuses that caller, so asking is a 403
  * whose empty rendering would read as nothing spent.
+ *
+ * `isStale` is true while `spend` is still the last range's answer. A caller whose
+ * range moves marks its figures with `heldFigures`; one that always asks for the
+ * same days never sees it.
  */
 export function useSpend(
   range: number | { from: string; to: string } = 30,
-  options?: { enabled?: boolean },
+  options?: {
+    enabled?: boolean;
+    /** What one group's people spent, without the figures only the organization has. */
+    groupId?: string;
+  },
 ) {
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: qk.runs.spend(range),
+  const groupId = options?.groupId;
+  const params: Record<string, string> =
+    typeof range === "number" ? { days: String(range) } : { from: range.from, to: range.to };
+  if (groupId) params.group_id = groupId;
+  const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
+    queryKey: qk.runs.spend(range, groupId),
     queryFn: () =>
-      readThrough(`spend:${typeof range === "number" ? range : `${range.from}..${range.to}`}`, () =>
-        apiClient.get<CostSummary>("/spend", {
-          params:
-            typeof range === "number"
-              ? { days: String(range) }
-              : { from: range.from, to: range.to },
-        }),
+      readThrough(
+        `spend:${typeof range === "number" ? range : `${range.from}..${range.to}`}${groupId ? `:${groupId}` : ""}`,
+        () => apiClient.get<CostSummary>("/spend", { params }),
       ),
     enabled: options?.enabled ?? true,
     ...DASHBOARD_FRESHNESS,
   });
-  return { spend: data, isLoading, error, refetch };
+  return { spend: data, isLoading, isStale: isPlaceholderData, error, refetch };
 }

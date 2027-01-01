@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Suspense, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
-import type { KBDocument, KBIngestion, KnowledgeBase } from "@/types";
+import type { KBDocument, KBIngestion, KnowledgeBaseDetail } from "@/types";
 import { Perm } from "@/types/permissions";
 
 /**
@@ -32,7 +33,7 @@ vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can: (permission: string) => permission === Perm.collectionsView }),
 }));
 
-const COLLECTION: KnowledgeBase = {
+const COLLECTION: KnowledgeBaseDetail = {
   id: "kb-1",
   organization_id: "org-1",
   owner_user_id: null,
@@ -41,6 +42,8 @@ const COLLECTION: KnowledgeBase = {
   collection_name: "org handbook",
   scope: "org",
   is_default: false,
+  can_edit: true,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_provider: "openrouter",
@@ -90,7 +93,12 @@ function ingestion(overrides: Partial<KBIngestion>): KBIngestion {
 
 /** The page's reads, with the indexing state as given - or refused, for `null`. */
 function serve(...answers: (KBIngestion | null)[]) {
+  return serveDocuments([SETTLED], ...answers);
+}
+
+function serveDocuments(documents: KBDocument[], ...answers: (KBIngestion | null)[]) {
   let reads = 0;
+  let documentReads = 0;
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
     if (path === INGESTION_PATH) {
       // Each read takes the next answer, and the last one repeats.
@@ -98,8 +106,13 @@ function serve(...answers: (KBIngestion | null)[]) {
       if (answer === null) throw new Error("unavailable");
       return answer;
     }
-    if (path.includes("/documents")) return { items: [SETTLED], total: 1 };
+    if (path.includes("/editions")) return NO_EDITIONS;
+    if (path.includes("/documents")) {
+      const document = documents[Math.min(documentReads++, documents.length - 1)];
+      return { items: [document], total: 1 };
+    }
     if (path.endsWith("/connectors")) return { items: [] };
+    if (path === "/orgs") return { items: [] };
     if (path.includes("/sync-sources")) return { items: [], total: 0 };
     return COLLECTION;
   });
@@ -138,28 +151,104 @@ describe("a KB's indexing state on its page", () => {
     vi.useRealTimers();
   });
 
-  it("says it is indexing while documents are still in progress", async () => {
-    serve(ingestion({ indexing_status: "indexing", processing_count: 220, indexed_count: 11 }));
+  it.each([
+    ingestion({ indexing_status: "indexing", processing_count: 220, indexed_count: 11 }),
+    ingestion({ indexed_count: 231 }),
+    ingestion({ indexed_count: 229, failed_count: 2 }),
+  ])("keeps aggregate ingestion out of the header while polling ($index)", async (state) => {
+    serve(state);
     await mount();
-
-    expect(await screen.findByText("Indexing: 220 documents in progress")).toBeVisible();
-    expect(screen.queryByText("Indexing complete")).toBeNull();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
+    expect(screen.getByText("handbook.pdf")).toBeVisible();
+    expect(screen.queryByText(/Indexing:|Indexing complete|documents failed/)).toBeNull();
   });
 
-  it("says indexing is complete once nothing is in progress", async () => {
-    serve(ingestion({ indexed_count: 231 }));
-    await mount();
+  it("updates page progress on the same row and clears it when indexing settles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const reading = (completed: number, may_be_stuck: boolean, milestone_at: string) => ({
+      ...SETTLED,
+      status: "processing" as const,
+      ingestion_progress: {
+        stage: "reading_pages" as const,
+        completed,
+        total: 400,
+        milestone_at,
+        may_be_stuck,
+      },
+    });
+    const first = reading(120, true, "2026-01-02T00:00:00Z");
+    serveDocuments(
+      [
+        first,
+        reading(160, false, "2026-01-02T00:06:00Z"),
+        {
+          ...first,
+          ingestion_progress: {
+            stage: "describing_pictures",
+            completed: null,
+            total: null,
+            milestone_at: "2026-01-02T00:06:02Z",
+            may_be_stuck: false,
+          },
+        },
+        SETTLED,
+      ],
+      ingestion({ indexing_status: "indexing", processing_count: 1 }),
+    );
 
-    expect(await screen.findByText("Indexing complete")).toBeVisible();
-    expect(screen.queryByText(/in progress/)).toBeNull();
+    await mount();
+    expect(await screen.findByText("Reading pages, 120 of 400 (30%)")).toBeVisible();
+    const filename = screen.getByText("handbook.pdf");
+    expect(screen.getByText("May be stuck")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry handbook.pdf" })).toBeEnabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(await screen.findByText("Reading pages, 160 of 400 (40%)")).toBeVisible();
+    expect(screen.getByText("handbook.pdf")).toBe(filename);
+    expect(screen.queryByText("May be stuck")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry handbook.pdf" })).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3500);
+    });
+    expect(await screen.findByText("Describing pictures")).toBeVisible();
+    expect(screen.getByText(/Last progress at/)).toBeVisible();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await waitFor(() => expect(screen.queryByText("Describing pictures")).toBeNull());
+    expect(screen.queryByText(/Last progress at/)).toBeNull();
   });
 
-  it("shows failed documents beside the state, which they do not hold open", async () => {
-    serve(ingestion({ indexed_count: 229, failed_count: 2 }));
+  it("queues a retry for a stalled document", async () => {
+    serveDocuments(
+      [
+        {
+          ...SETTLED,
+          status: "processing",
+          ingestion_progress: {
+            stage: "indexing",
+            completed: null,
+            total: null,
+            milestone_at: "2026-01-02T00:00:00Z",
+            may_be_stuck: true,
+          },
+        },
+      ],
+      ingestion({ indexing_status: "indexing", processing_count: 1 }),
+    );
     await mount();
 
-    expect(await screen.findByText("2 documents failed")).toBeVisible();
-    expect(screen.getByText("Indexing complete")).toBeVisible();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Retry handbook.pdf" }));
+    });
+
+    expect(apiClient.post).toHaveBeenCalledWith("/rag/documents/doc-1/retry", {
+      ingestion_override: {},
+    });
   });
 
   it("does not announce an empty collection as indexed", async () => {
@@ -188,7 +277,7 @@ describe("a KB's indexing state on its page", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serve(ingestion({ indexing_status: "indexing", processing_count: 5 }), null);
     await mount();
-    expect(await screen.findByText("Indexing: 5 documents in progress")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2500);
@@ -225,12 +314,12 @@ describe("a KB's indexing state on its page", () => {
       ingestion({ indexed_count: 6 }),
     );
     await mount();
-    expect(await screen.findByText("Indexing: 5 documents in progress")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
 
-    expect(await screen.findByText("Indexing complete")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBeGreaterThanOrEqual(3));
   });
 });

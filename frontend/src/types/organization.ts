@@ -5,10 +5,12 @@ import type {
   ConsoleRoleDefaults,
   ConsoleNotices,
 } from "@/lib/console-experience-api";
-// Mirrors OrgRoleName in the backend permission catalog - the roles a member
-// can hold. What each role may actually do lives in ROLE_PERMS server-side and
-// reaches the UI via /me/permissions, never hardcoded here.
-export type OrgRole = "owner" | "admin" | "builder" | "operator" | "member" | "viewer";
+// Mirrors OrgRoleName in the backend permission catalog - the built-in roles -
+// plus `custom`, which a membership carries while it holds one of the
+// organization's custom roles (named by `custom_role_id`). What each role may
+// actually do lives server-side and reaches the UI via /me/permissions and the
+// role catalog, never hardcoded here.
+export type OrgRole = "owner" | "admin" | "builder" | "operator" | "member" | "viewer" | "custom";
 
 export interface MemberSetupPolicy {
   hide_models: boolean;
@@ -115,9 +117,9 @@ export interface Organization {
   monthly_budget_usd: string | null;
   /** What background work may spend per person per month, as a decimal string; "0" is off. */
   proactive_limit_usd?: string;
-  /** Whether the platform looks at each person's week on its own (#2301). Off by default. */
+  /** Whether people get a daily briefing and nightly suggestions. On by default. */
   proactive_enabled?: boolean;
-  /** The model profile that look runs on; required to turn it on. */
+  /** The model profile suggestions run on; without one none are made. */
   proactive_model_profile_id?: string | null;
   /** ISO weekdays it runs on, 1 = Monday, in each person's time zone. */
   proactive_days?: number[];
@@ -125,7 +127,7 @@ export interface Organization {
   proactive_hour?: number;
   /** `before_work`: an hour before a person's working hours, else at `proactive_hour`. */
   proactive_timing?: ProactiveTiming;
-  /** Whether people may have their own connections watched (#2301). Off by default. */
+  /** Whether people may have their own connections watched. On by default. */
   proactive_watches_enabled?: boolean;
   /** The catalog servers a watch may read, by key; `null` for every one. */
   /** The most often any watch here may run, in minutes. */
@@ -136,7 +138,7 @@ export interface Organization {
   welcome_dm_text?: string | null;
   /**
    * Whether a chat session here may grant standing consent to gated tool calls -
-   * `approve_all` in the composer's approval control. Off unless somebody who
+   * `approve_everything` in the composer's approval control. Off unless somebody who
    * holds `approvals:decide` turned it on: without a ceiling a Builder's
    * deliberate gate is one click from nothing in every conversation.
    *
@@ -150,10 +152,17 @@ export interface Organization {
    * `approvals:decide`, and only for a schedule. Absent on older servers: off.
    */
   routines_may_trust_agent?: boolean;
+  /**
+   * Whether a member may approve or reject a call that acts through their own MCP
+   * account, without `approvals:decide`. Absent on older servers: they may not.
+   */
+  members_approve_own_accounts?: boolean;
   /** Absent on older servers: public viewers show the footer by default. */
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
   public_live_data: boolean;
+  /** Enabled by default, including snapshots saved before the setting existed. */
+  rooms_enabled?: boolean;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.
@@ -168,6 +177,8 @@ export interface Organization {
    * dictation waits for another to be chosen.
    */
   speech_to_text_secret_id: string | null;
+  /** The self-hosted server the pair is sent to in place of a key. Absent on older servers. */
+  speech_to_text_service_id?: string | null;
   /** An ISO-639-1 code recordings are pinned to, or `null` to auto-detect. */
   speech_to_text_language: string | null;
   /** The longest dictation in seconds (10-600); the composer's timer stops there. */
@@ -177,6 +188,14 @@ export interface Organization {
    * and those brought in with `@`. Absent on older servers, which allow one.
    */
   max_agents_per_chat?: number;
+  /**
+   * What reads the documents attached to the organization's chats: the built-in
+   * reader, a document parser connection, or nothing (an agent gets the file
+   * alone). An agent's spec may choose otherwise. Absent on older servers: built-in.
+   */
+  attachment_reader?: AttachmentReaderKind;
+  /** The document parser connection, while `attachment_reader` is `connection`. */
+  attachment_reader_connection_id?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -210,6 +229,9 @@ export interface OrganizationMember {
   organization_id: string;
   user_id: string;
   role: OrgRole;
+  /** The custom role held when `role` is `custom`. */
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
   is_app_admin: boolean;
   email: string;
   full_name: string | null;
@@ -242,6 +264,8 @@ export interface Invitation {
   /** Null makes this a shareable link rather than an invitation to one address. */
   email: string | null;
   role: OrgRole;
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
   status: "pending" | "accepted" | "expired" | "revoked";
   /** Links only: how many people it admits, null being unlimited. */
   max_uses?: number | null;
@@ -264,6 +288,8 @@ export interface Invitation {
 /** What an administrator asks for when minting a link. */
 export interface NewInviteLink {
   role: OrgRole;
+  /** The custom role, when `role` is `custom`. */
+  custom_role_id?: string | null;
   max_uses?: number | null;
   email_domain?: string | null;
 }
@@ -274,6 +300,7 @@ export interface StagedInvitationPreview {
   organization_name: string;
   organization_avatar_color?: number | null;
   role: string;
+  custom_role_name?: string | null;
   /** The address it was sent to; null for a shareable link. */
   email: string | null;
   /** Whether that address has an account; null for a link, which names none. */
@@ -316,5 +343,10 @@ export type InvitationLocale = "en" | "ru";
 export interface InviteMemberInput {
   email: string;
   role: OrgRole;
+  /** The custom role, when `role` is `custom`. */
+  custom_role_id?: string | null;
   locale: InvitationLocale;
 }
+
+/** What reads a chat attachment's text: the built-in reader, a parser connection, or nothing. */
+export type AttachmentReaderKind = "builtin" | "connection" | "none";

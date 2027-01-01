@@ -76,6 +76,20 @@ GREETING = {
         "Chào mừng bạn đến với {organization}! Tôi là {bot}, trợ lý AI ở đây. Hãy hỏi tôi bất cứ điều gì "
         "ngay trong cuộc trò chuyện này - hoặc mở bảng điều khiển: {url}"
     ),
+    "zh-hans": (
+        "欢迎来到 {organization}！我是 {bot}，这里的 AI 助手。你可以直接在这个聊天里问我任何问题，"  # noqa: RUF001 - Chinese full-width punctuation
+        "也可以打开控制台：{url}"  # noqa: RUF001 - Chinese full-width punctuation
+    ),
+    "zh-hant": (
+        "歡迎來到 {organization}！我是 {bot}，這裡的 AI 助理。你可以直接在這個聊天裡問我任何問題，"  # noqa: RUF001 - Chinese full-width punctuation
+        "也可以開啟主控台：{url}"  # noqa: RUF001 - Chinese full-width punctuation
+    ),
+    "bg": (
+        "Добре дошли в {organization}! Аз съм {bot}, тукашният AI асистент. Питайте ме каквото "
+        "пожелаете направо в този чат или отворете конзолата: {url}"
+    ),
+    "it": "Ti diamo il benvenuto in {organization}! Sono {bot}, l'assistente AI qui. Chiedimi pure quello che vuoi in questa chat, oppure apri la console: {url}",
+    "ro": "Bun venit în {organization}! Sunt {bot}, asistentul AI de aici. Întreabă-mă orice direct în acest chat - sau deschide consola: {url}",
 }
 
 # No WhatsApp: a member is found by email, and WhatsApp has no lookup by one (#2076).

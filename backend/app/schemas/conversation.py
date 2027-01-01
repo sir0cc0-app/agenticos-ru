@@ -14,6 +14,7 @@ from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
+from app.schemas.message_reaction import ReactionGroup
 
 if TYPE_CHECKING:
     from app.db.models.user import User
@@ -110,6 +111,7 @@ class MessagePart(BaseSchema):
 
     A `steer` entry is what the person added while the agent was working, stored
     where it reached the model (#2087): the transcript says when the course changed.
+    `author_user_id` says who that was.
 
     A `mention` entry is on a *user* turn: something the person pointed the agent at
     with `@` (#2189), stored by kind, id and name so the transcript draws the chip
@@ -138,6 +140,7 @@ class MessagePart(BaseSchema):
         "mention",
         "phone_call",
         "model_setup",
+        "room_event",
     ] = Field(description="What this entry is.")
     text: str | None = Field(
         default=None,
@@ -191,7 +194,11 @@ class MessagePart(BaseSchema):
         description="What that workflow was called when it answered, for a `workflow_run` entry.",
     )
     status: str | None = Field(
-        default=None, description="How the run ended, for a `workflow_run` entry."
+        default=None,
+        description=(
+            "How the run ended, for a `workflow_run` entry; `joined` or `left`, for a "
+            "`room_event` about the message's sender."
+        ),
     )
     error: str | None = Field(
         default=None, description="Why the run failed, for a failed `workflow_run` entry."
@@ -202,6 +209,24 @@ class MessagePart(BaseSchema):
     mention_id: str | None = Field(
         default=None, description="Which one, for a `mention` entry; its name is in `text`."
     )
+    author_user_id: UUID | None = Field(
+        default=None,
+        description="Who added a `steer`; the server records it, and refuses one sent by a client.",
+    )
+    author_name: str | None = Field(
+        default=None,
+        description=(
+            "What the agent was told to call that person, where somebody else in the room "
+            "added the `steer`; the server records it too."
+        ),
+    )
+
+
+class MessagePartRead(MessagePart):
+    """An entry as a reader gets it: who added a `steer` is in the message's `steered_by`."""
+
+    author_user_id: UUID | None = Field(default=None, exclude=True)
+    author_name: str | None = Field(default=None, exclude=True)
 
 
 class ToolCallBase(BaseSchema):
@@ -229,6 +254,14 @@ class ToolCallComplete(BaseSchema):
 class ToolCallRead(ToolCallBase):
     tool_id: str | None = None
     presentation_kind: Literal["draft", "generic", "platform"] | None = None
+    ui_visibility: Literal["redacted", "private"] | None = Field(
+        default=None,
+        description=(
+            "How the agent's author hid this call from the people using it. Null for a "
+            "public call. A reader who may not view the agent's configuration never "
+            "receives a private call, and receives a redacted one without its result"
+        ),
+    )
     """Schema for reading a tool call (API response)."""
 
     id: UUID
@@ -246,6 +279,20 @@ class ToolCallRead(ToolCallBase):
     mcp_app: McpAppRead | None = Field(
         default=None,
         description="The page the call's MCP server shows with it, where its connection shows pages.",
+    )
+    approval_id: UUID | None = Field(
+        default=None, description="The approval that let this gated call run, if one did."
+    )
+    decided_via: Literal["click", "standing", "plan", "reviewer"] | None = Field(
+        default=None,
+        description=(
+            "How that approval was given: a person's click on the call, a conversation's "
+            "standing consent, a click on a plan listing it, or the agent's approval "
+            "reviewer. Null for an ungated call"
+        ),
+    )
+    plan_approval_id: UUID | None = Field(
+        default=None, description="The plan's own approval, when `decided_via` is `plan`."
     )
 
 
@@ -392,6 +439,25 @@ class ChatPerson(BaseSchema):
         )
 
 
+class SteerSender(BaseSchema):
+    """Who added a `steer`. With no field set, nobody knows whose words they are."""
+
+    sender: ChatPerson | None = None
+    sender_gone: bool = Field(default=False, description="Their account no longer exists")
+    author: MessageAuthor | None = Field(
+        default=None,
+        description="The chat account that wrote it, where it came from a channel and no member is known to have",
+    )
+
+    def without_members(self, reader: UUID | None) -> SteerSender:
+        """The same for a reader who may not see the members, `reader` themself aside."""
+        if self.sender is not None and self.sender.user_id != reader:
+            return SteerSender()
+        if self.author is not None and self.author.user_id != reader:
+            return SteerSender(author=self.author.model_copy(update={"user_id": None}))
+        return self
+
+
 class MessageReplyRef(BaseSchema):
     """The message a turn answers, as much of it as a quote above the turn needs."""
 
@@ -399,13 +465,39 @@ class MessageReplyRef(BaseSchema):
     role: str
     excerpt: str
     sender: ChatPerson | None = None
+    author: MessageAuthor | None = Field(
+        default=None, description="The chat account that wrote it, where it came from a channel"
+    )
     agent_id: UUID | None = Field(
         default=None, description="The agent that wrote it, where it is an answer"
+    )
+    quoted: MessageReplyRef | None = Field(
+        default=None,
+        description="In a room's thread, the reply this turn answers rather than the whole thread",
     )
 
 
 class MessageRead(MessageBase, TimestampSchema):
     """Schema for reading a message (API response)."""
+
+    room_removed: bool = Field(default=False, exclude_if=lambda value: not value)
+    room_hidden: bool = Field(default=False, exclude=True)
+
+    @field_validator("room_removed", mode="before")
+    @classmethod
+    def _new_message_removal(cls, value: object) -> object:
+        """A newly built voice turn has no SQLAlchemy column defaults until flush."""
+        return False if value is None else value
+
+    def model_post_init(self, context: object) -> None:
+        """Retain the thread address without disclosing a dismissed message."""
+        if self.room_hidden or self.room_removed:
+            self.room_removed = True
+            self.content = ""
+            self.thinking = self.parts = None
+            self.tool_calls = []
+            self.files = []
+            self.reactions = []
 
     id: UUID
     conversation_id: UUID
@@ -427,7 +519,7 @@ class MessageRead(MessageBase, TimestampSchema):
         ),
     )
     model_name: str | None = None
-    parts: list[MessagePart] | None = Field(
+    parts: list[MessagePartRead] | None = Field(
         default=None,
         description=(
             "The turn's timeline, in the order it happened - reasoning, the text the "
@@ -436,6 +528,10 @@ class MessageRead(MessageBase, TimestampSchema):
             "which is a client's signal to fall back to reconstructing an order from "
             "`content`, `thinking` and `tool_calls` rather than to render nothing."
         ),
+    )
+    steered_by: list[SteerSender] | None = Field(
+        default=None,
+        description="Who added each `steer` entry of `parts`, in their order; null without one",
     )
     tokens_used: int | None = None
     input_tokens: int | None = Field(
@@ -498,6 +594,10 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None,
         description="The version number behind agent_version_id - a UUID names nothing to a reader",
     )
+    run_step_names: list[str] = Field(
+        default_factory=list,
+        description="Up to 64 recent tool calls for a question missing its reply. Names do not imply success.",
+    )
     run_status: str | None = Field(
         default=None,
         description=(
@@ -510,6 +610,15 @@ class MessageRead(MessageBase, TimestampSchema):
     run_error: str | None = Field(
         default=None,
         description="The safe failure explanation for a failed run, never a raw provider exception",
+    )
+    run_waiting_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why a run waiting for approval did not continue once its calls were decided, "
+            "as a code: `ask_all_owner_lost_configuration` when the person who turned on "
+            "asking about every tool may no longer view the agent's configuration. A plain "
+            "string, so a value added later never breaks an older reader"
+        ),
     )
     run_started_at: datetime | None = Field(
         default=None, description="The parent run start shared by transcript and sidebar timers"
@@ -525,9 +634,10 @@ class MessageRead(MessageBase, TimestampSchema):
     sender: ChatPerson | None = Field(
         default=None,
         description=(
-            "Who typed a user turn, when they were signed in - in a project's chat "
-            "that is not always the conversation's owner. Null on assistant turns, "
-            "on channel turns (`author` says who) and on turns older than the field."
+            "Who wrote a user turn - in a project's chat that is not always the "
+            "conversation's owner. Set on a channel turn whose chat account is known "
+            "to be a member's; otherwise only `author` says who. Null on assistant "
+            "turns and on turns older than the field."
         ),
     )
     reply_to: MessageReplyRef | None = Field(
@@ -550,6 +660,10 @@ class MessageRead(MessageBase, TimestampSchema):
     rating_count: dict[str, int] | None = Field(
         default=None,
         description="Aggregate counts {likes: N, dislikes: N}",
+    )
+    reactions: list[ReactionGroup] = Field(
+        default_factory=list,
+        description="Emoji people put on this message, grouped, as the reader sees them",
     )
     author: MessageAuthor | None = Field(
         default=None,
@@ -645,6 +759,11 @@ class ConversationRead(ConversationBase, TimestampSchema):
         default=None,
         description="`api` for organization-key runs, `workflow` for private agent-step threads, `routine` for read-only shared routine histories; null otherwise",
     )
+    kind: Literal["chat", "room", "direct"] = Field(
+        default="chat",
+        description="`chat` for a person's conversation with agents, `room` for one people share by membership (`/rooms`), `direct` for a direct message",
+    )
+    requires_rooms: bool = False
     is_favourite: bool = Field(
         default=False,
         description=(
@@ -717,6 +836,17 @@ class ConversationReadWithMessages(ConversationRead):
     messages: list[MessageRead] = Field(default_factory=list)
 
 
+class ConversationSeen(BaseSchema):
+    """What a reader was shown when they marked a conversation read."""
+
+    through: list[UUID] = Field(
+        default_factory=list,
+        max_length=100,
+        description="The last messages shown. Any newer than all of them stays unread; "
+        "without any, the whole conversation is read.",
+    )
+
+
 class ConversationList(BaseSchema):
     """Schema for listing conversations."""
 
@@ -732,6 +862,12 @@ class WaitingChatQuestion(BaseSchema):
     conversation_title: str | None
     agent_name: str
     expires_at: datetime
+
+
+class UnreadChats(BaseSchema):
+    """The reader's own chats holding an answer they have not seen."""
+
+    count: int
 
 
 class WaitingChatQuestionList(BaseSchema):
@@ -804,6 +940,7 @@ class MessageList(BaseSchema):
 
     items: list[MessageRead]
     total: int
+    requires_rooms: bool = False
     cost: ConversationCost | None = Field(
         default=None,
         description=(
@@ -824,6 +961,7 @@ class ConversationSearchRead(BaseSchema):
     snippet: str
     speaker_role: str
     speaker_name: str | None
+    requires_rooms: bool = False
 
 
 class ConversationSearchList(BaseSchema):

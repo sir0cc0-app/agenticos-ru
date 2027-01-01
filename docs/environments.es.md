@@ -1,5 +1,5 @@
 ---
-source_sha: "58eec76b2613"
+source_sha: "6e09fbaf0ab7"
 ---
 
 # Entornos { #environments }
@@ -273,7 +273,9 @@ aprobación continúa sobre el borrador tal como era al empezar el run.
 
 Cada turno ahí es un **run de prueba**: presupuestado y registrado como cualquier
 otro, marcado `test` en Activity y filtrable allí (**With test runs**, **Without
-test runs**, **Only test runs**; `?test=true` o `false` en `GET /api/v1/runs`). El
+test runs**, **Only test runs**; `?test=true` o `false` en `GET /api/v1/runs`). Llevan la
+misma marca los runs que
+[prueban un paso de workflow con sus casos](workflows.md#evals-for-a-model-step). El
 panel empieza una conversación nueva, vuelve a enviar el último mensaje tras un
 cambio y guarda unos prompts fijados para relanzarlos con un clic. Su anchura, qué
 responde y los prompts fijados se recuerdan por agent en tu navegador. El marco del
@@ -303,6 +305,15 @@ herramienta; `none` registra solo tiempo, tokens, coste y nombres de herramienta
 En un proyecto sobre datos de salud, legales o de RR. HH., `none` es lo que
 impide que una copia del contenido protegido salga de la máquina. El token del
 entorno redirige el run, pero no anula esa elección.
+
+Los spans de un agente delegado llevan `pydantic_ai.root_conversation_id`, el
+identificador de la conversación cuyo run le delegó la tarea, así que una sola
+consulta encuentra cada llamada al modelo y a herramientas hecha para esa
+conversación. El atributo es un identificador y no lleva contenido. Solo lo fija el
+run que inició la delegación; un valor enviado con una petición nunca llega a un
+span. No cambia ni lo que cuesta un run ni cuánto tiempo se guardan sus trazas: el
+coste se registra por run en la plataforma y la retención es del proyecto de
+Logfire.
 
 ## Lo que el entorno por defecto no es { #what-the-default-environment-is-not }
 

@@ -18,7 +18,7 @@ from pydantic import AwareDatetime, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, ConflictError, NotFoundError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext
 from app.db.models.notification import Notification
 from app.db.models.outcome import Outcome, OutcomeStatus
 from app.db.models.suggestion import Suggestion, SuggestionKind, SuggestionStatus
@@ -63,7 +63,9 @@ def _uuid_of(render_context: dict[str, object] | None, key: str) -> UUID | None:
 
 
 def routine_failure_cause(
-    kind: Literal["trigger", "watch"], origin: UUID, reason: Literal["run", "check", "delivery"]
+    kind: Literal["trigger", "watch"],
+    origin: UUID,
+    reason: Literal["run", "check", "delivery", "finding"],
 ) -> str:
     # Retain the existing watch-failure case identity.
     return (
@@ -283,18 +285,25 @@ class OutcomeService:
                 raise NotFoundError(message="Inbox item not found")
             rows = [row]
         pending_approvals = None
-        if item_id is None and ctx.has(Perm.APPROVALS_DECIDE):
+        if item_id is None:
             from app.repositories.agent_run import ApprovalFilters
             from app.services.approvals import ApprovalService
             from app.services.workflow_execution.approvals import WorkflowApprovalService
 
+            # Same reach as GET /approvals and the workflow queue: holders of
+            # approvals:decide see the org queues; anyone else sees only what
+            # those services already narrow to them (F-851).
             _, tool_total = await ApprovalService(self.db).list_approvals(
                 ctx, filters=ApprovalFilters(outside_live_calls=True), limit=1
             )
-            steps = await WorkflowApprovalService(self.db).queue(
-                ctx, statuses=[], decidable=True, limit=1
-            )
-            pending_approvals = tool_total + steps.total
+            try:
+                steps = await WorkflowApprovalService(self.db).queue(
+                    ctx, statuses=[], decidable=True, limit=1
+                )
+                step_total = steps.total
+            except AuthorizationError:
+                step_total = 0
+            pending_approvals = tool_total + step_total
         return InboxItems(
             total=len(rows),
             pending_approvals=pending_approvals,
@@ -531,7 +540,7 @@ class OutcomeService:
         user_id: UUID | None,
         routine_id: UUID,
         routine_kind: Literal["trigger", "watch"],
-        reason: Literal["run", "check", "delivery"],
+        reason: Literal["run", "check", "delivery", "finding"],
         recovered_at: datetime | None = None,
     ) -> None:
         if user_id is None:
@@ -571,8 +580,8 @@ class OutcomeService:
             routine_id=routine_id,
             routine_kind=routine_kind,
         )
-        reasons: tuple[Literal["run", "check", "delivery"], ...] = (
-            ("run", "delivery") if routine_kind == "trigger" else ("check", "delivery")
+        reasons: tuple[Literal["run", "check", "delivery", "finding"], ...] = (
+            ("run", "delivery") if routine_kind == "trigger" else ("check", "delivery", "finding")
         )
         for reason in reasons:
             await self.resolve_routine_failure(

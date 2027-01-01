@@ -1,6 +1,6 @@
 """Agent trigger repository (PostgreSQL async)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, NamedTuple
@@ -13,7 +13,7 @@ from sqlalchemy import (
     case,
     cast,
     column,
-    false,
+    exists,
     func,
     literal,
     or_,
@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.permissions import Scope
 from app.db.models.agent import Agent, AgentVersion
 from app.db.models.agent_environment import AgentEnvironment
 from app.db.models.agent_run import AgentRun, RunStatus
@@ -36,7 +37,8 @@ from app.db.models.agent_trigger import (
     TriggerType,
 )
 from app.db.models.organization import Organization
-from app.db.models.resource_grant import Visibility
+from app.db.models.task_board import TaskLink
+from app.repositories._visibility import reached_by_scope
 from app.schemas.agent_trigger import (
     GithubFilteredEvent,
     TriggerAttemptReason,
@@ -234,14 +236,21 @@ async def prompts_created_by(
 
 
 class RoutinePrompt(NamedTuple):
+    id: UUID
     prompt: str
     spec: dict[str, object]
 
 
 async def routine_prompts_for_screening(
-    db: AsyncSession, *, organization_id: UUID, user_id: UUID
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    user_id: UUID | None = None,
+    trigger_ids: Collection[UUID] | None = None,
 ) -> list[RoutinePrompt]:
     """Prompts with the immutable spec they would fire; unresolved targets are omitted.
+
+    Asked for the routines one person set up (`user_id`) or for named ones (`trigger_ids`).
 
     A named environment must resolve, rather than falling back to a different
     agent version. A routine whose latest fire was refused stays out even if
@@ -249,13 +258,20 @@ async def routine_prompts_for_screening(
     the last run, a fire timestamp still distinguishes an unknown verdict from
     a routine that has never fired; an unknown verdict is left out too.
     """
+    if (user_id is None) == (trigger_ids is None):
+        raise ValueError("Routine prompts are read for one person or for named routines")
     target = func.coalesce(
         AgentTrigger.pinned_version_id,
         AgentEnvironment.version_id,
         Agent.current_version_id,
     )
+    asked_for = (
+        AgentTrigger.created_by_user_id == user_id
+        if trigger_ids is None
+        else AgentTrigger.id.in_(trigger_ids)
+    )
     rows = await db.execute(
-        select(AgentTrigger.prompt, AgentVersion.spec)
+        select(AgentTrigger.id, AgentTrigger.prompt, AgentVersion.spec)
         .join(
             Agent, and_(Agent.id == AgentTrigger.agent_id, Agent.organization_id == organization_id)
         )
@@ -271,26 +287,29 @@ async def routine_prompts_for_screening(
         .outerjoin(AgentRun, AgentRun.id == AgentTrigger.last_run_id)
         .where(
             AgentTrigger.organization_id == organization_id,
-            AgentTrigger.created_by_user_id == user_id,
+            asked_for,
             or_(AgentTrigger.environment_id.is_(None), AgentEnvironment.id.is_not(None)),
             or_(AgentRun.id.is_not(None), AgentTrigger.last_fired_at.is_(None)),
             or_(AgentRun.id.is_(None), AgentRun.status != RunStatus.GUARDRAIL_BLOCKED.value),
         )
     )
-    return [RoutinePrompt(row.prompt, row.spec) for row in rows.all()]
+    return [RoutinePrompt(row.id, row.prompt, row.spec) for row in rows.all()]
 
 
 def _visible_agent(
-    *, user_id: UUID | None, see_all: bool, shared_ids: list[UUID]
+    *, user_id: UUID | None, view_scope: Scope, shared_ids: list[UUID]
 ) -> list[ColumnElement[bool]]:
     """The agent listing's own visibility predicate, applied to a trigger's agent."""
-    if see_all:
+    if view_scope is Scope.ALL:
         return []
     return [
-        or_(
-            Agent.owner_user_id == user_id,
-            Agent.visibility == Visibility.ORG.value,
-            AgentTrigger.agent_id.in_(shared_ids) if shared_ids else false(),
+        reached_by_scope(
+            Agent.owner_user_id,
+            Agent.visibility,
+            AgentTrigger.agent_id,
+            user_id=user_id,
+            scope=view_scope,
+            granted_ids=shared_ids,
         )
     ]
 
@@ -300,27 +319,20 @@ async def list_for_organization(
     *,
     organization_id: UUID,
     user_id: UUID | None,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
     skip: int = 0,
     limit: int = 50,
 ) -> tuple[list[tuple[AgentTrigger, Agent]], int]:
     """Every trigger the caller may see in the organization, each with its agent.
 
-    The visibility predicate is the *same* one agent listings use
-    (`agent_repo.list_visible`), applied to each trigger's agent: a trigger is
-    shown when the caller sees its agent - because they own it, because it is
-    org-visible, or because it was shared with them (`shared_ids`, the grants
-    `visible_resource_ids` returns) - or when `see_all` says the role reaches the
-    whole organization. Filtering on the shared ids alone would under-include:
-    the agent's own page shows a trigger on an org-visible agent, and the org-wide
-    surfaces must not disagree with it. The join onto `agents` also supplies the
-    name each surface shows beside a row displayed away from its agent's page.
+    Restrict triggers to the same agents the caller may list. The join also
+    supplies the agent name for rows displayed outside its own page.
     """
     where = [
         AgentTrigger.organization_id == organization_id,
         AgentTrigger.one_shot.is_(False),
-        *_visible_agent(user_id=user_id, see_all=see_all, shared_ids=shared_ids),
+        *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
     ]
     total = (
         await db.execute(
@@ -341,12 +353,52 @@ async def list_for_organization(
     return [(trigger, agent) for trigger, agent in result.all()], total
 
 
+async def scheduled_before(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    user_id: UUID | None,
+    view_scope: Scope,
+    shared_ids: list[UUID],
+    before: datetime,
+    limit: int,
+) -> list[tuple[AgentTrigger, Agent]]:
+    """Active clock-fired triggers the caller may see that next fire before `before`, soonest first.
+
+    One-shot triggers are included, unlike `list_for_organization`: a task's scheduled
+    agent work is one, and a calendar shows it, leaving the task's own visibility to
+    the caller. Any other one-shot is its creator's alone, as on the agent's page.
+    Visibility is the agent listing's own (`_visible_agent`), so a calendar never
+    shows a routine the Routines page hides.
+    """
+    result = await db.execute(
+        select(AgentTrigger, Agent)
+        .join(Agent, Agent.id == AgentTrigger.agent_id)
+        .where(
+            AgentTrigger.organization_id == organization_id,
+            AgentTrigger.is_active.is_(True),
+            AgentTrigger.trigger_type == TriggerType.SCHEDULE.value,
+            AgentTrigger.next_fire_at.is_not(None),
+            AgentTrigger.next_fire_at < before,
+            or_(
+                AgentTrigger.one_shot.is_(False),
+                AgentTrigger.created_by_user_id == user_id,
+                exists().where(TaskLink.trigger_id == AgentTrigger.id),
+            ),
+            *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
+        )
+        .order_by(AgentTrigger.next_fire_at, AgentTrigger.id)
+        .limit(limit)
+    )
+    return [(trigger, agent) for trigger, agent in result.all()]
+
+
 async def list_visible_by_ids(
     db: AsyncSession,
     *,
     organization_id: UUID,
     user_id: UUID | None,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
     trigger_ids: list[UUID],
 ) -> list[AgentTrigger]:
@@ -364,7 +416,7 @@ async def list_visible_by_ids(
             AgentTrigger.organization_id == organization_id,
             AgentTrigger.id.in_(trigger_ids),
             or_(AgentTrigger.one_shot.is_(False), AgentTrigger.created_by_user_id == user_id),
-            *_visible_agent(user_id=user_id, see_all=see_all, shared_ids=shared_ids),
+            *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
         )
     )
     return list(result.scalars().all())

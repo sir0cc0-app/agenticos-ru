@@ -27,6 +27,8 @@ const PLATFORMS: readonly ExposureSurface[] = [
   "discord",
   "matrix",
   "whatsapp",
+  "zalo",
+  "feishu",
 ];
 
 export const SURFACE_LABEL: Record<ExposureSurface, string> = {
@@ -47,6 +49,9 @@ export const SURFACE_LABEL: Record<ExposureSurface, string> = {
   whatsapp: "WhatsApp",
   // i18n-exempt: a product's own name, written the same in every language
   google_chat: "Google Chat",
+  zalo: "Zalo",
+  // i18n-exempt: a product's own name, written the same in every language
+  feishu: "Feishu / Lark",
 };
 
 const TILE =

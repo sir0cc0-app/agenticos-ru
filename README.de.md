@@ -1,13 +1,19 @@
-<!-- source_sha: 0bd6539a9f8a -->
+<!-- source_sha: 4f8a3d4b9157 -->
 
 <div align="center">
 
-<img src="docs/assets/readme-banner.webp" alt="AgenticOS: Open-Source-KI-Teammates für dein Unternehmen. Agents, als Blobs gezeichnet, arbeiten mit den Capabilities der Toolbox: Wissenssuche, ein Webbrowser, Subagents, eine Sandbox, Diagramme, Apps, Skills und Guardrails." width="100%">
+<img src="docs/assets/readme-banner.webp" alt="AgenticOS | AI agents for your whole company. Das A-förmige Maskottchen dreht sich zwischen vier Agenten auf sich kreuzenden Umlaufbahnen." width="100%">
 
 <p>
-  <b>Open-Source-Plattform für die KI-Teammates deines Unternehmens, auf eigener Infrastruktur.</b><br>
-  Agents mit eigenen Servern und Modellen bauen, betreiben und steuern: gemeinsamer Chat, RAG, Skills, ein echter Browser, MCP, Budgets, Freigaben und Audit-Protokoll.<br>
+  <b>AgenticOS ist eine Open-Source-Plattform für KI-Agenten im ganzen Unternehmen.</b><br>
+  Betreibe Agenten auf deinen eigenen Servern. Du bestimmst, welche Werkzeuge und Dateien jeder Agent nutzen darf und welche Aktionen eine Freigabe erfordern.<br>
   <sub>Apache-2.0 &middot; gebaut auf Pydantic AI</sub>
+</p>
+
+<p>
+  <b>AgenticOS Cloud</b><br>
+  Kein eigener Server? Wir betreiben einen privaten für deine Firma, 29 USD pro Person und Monat.<br>
+  <a href="https://buy.stripe.com/4gMcN4awwgkZcwPelm73G00?locale=en"><img src="https://img.shields.io/badge/Get%20my%20workspace-5B3FD6?style=for-the-badge" alt="Workspace bestellen"></a>
 </p>
 
 <p>
@@ -57,7 +63,9 @@
   <a href="README.pl.md">Polski</a> &middot;
   <b>Deutsch</b> &middot;
   <a href="README.es.md">Español</a> &middot;
-  <a href="README.tr.md">Türkçe</a>
+  <a href="README.tr.md">Türkçe</a> &middot;
+  <a href="README.it.md">Italiano</a> &middot;
+  <a href="README.ro.md">Română</a>
 </p>
 
 </div>
@@ -65,16 +73,14 @@
 > [!IMPORTANT]
 > Dies ist eine inoffizielle, von `sir0cc0-app` gepflegte modifizierte Distribution
 > auf Basis des AgenticOS-Upstream-Projekts. Der aktuelle Default-Branch enthält
-> Härtungen für eine sichere Veröffentlichung sowie die mit AgenticOS v1.118.1
+> Härtungen für eine sichere Veröffentlichung sowie die mit AgenticOS v1.138.0
 > synchronisierte russische Lokalisierung. Dieses Repository ist weder mit Vstorm
 > verbunden noch von Vstorm unterstützt. Siehe
 > [MODIFICATIONS.md](MODIFICATIONS.md) und [NOTICE](NOTICE).
 
-<a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Vorbereitete Revenue-Pulse-Vertriebsübersicht im vollständigen AgenticOS-Chat: Umsatz gegen Ziel und Teambeiträge." width="100%"></a>
+<a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Ein Projektchat im dunklen Design: das Angebot des Sales Desk für Aster Retail, Jon Lees Antwort mit der Frage nach dem Preis mit 10 % Rabatt, die Margenprüfung des Finance Analyst und die Client-quote-App von App Builder." width="100%"></a>
 
-*Vorbereitetes Gespräch mit fiktiven Vertriebsdaten im echten Visuals-Renderer. Kein angebundenes CRM und kein neuer Modelllauf zur Erzeugung.*
-
-AgenticOS gibt jedem Team KI-Teammates: Agents, die mit Dateien arbeiten, Code ausführen, im Web surfen und die Werkzeuge und das Wissen deines Unternehmens nutzen. Deine Kollegen und deine Agents arbeiten im selben Live-Chat, und jeder Agent kann Code an Claude Code oder Codex übergeben, mit dem ChatGPT- oder Claude-Abo, das du schon bezahlst. Es ist Open Source (Apache-2.0) und selbst gehostet, eine Schicht, die du auf deiner eigenen Infrastruktur betreibst. Baue und veröffentliche Agents im Browser, teile sie mit Kollegen und steuere ihren Zugriff, ihre Kosten und Ergebnisse an einem Ort.
+Mit AgenticOS auf deinen eigenen Servern kann dein Team Agenten im Browser erstellen und teilen, Firmendokumente mit RAG durchsuchen und Anwendungen über MCP verbinden. Wähle pro Agent ein Modell, lege Budgets fest und prüfe das Audit-Protokoll. Agenten können Programmieraufgaben über dein bestehendes Abo an Claude Code oder Codex übergeben.
 
 **Neu hier?** Klicke dich durch die [Einführung in 17 Folien](https://vstorm-co.github.io/agenticos/presentation/) (auf Englisch): das Problem, die Idee, das Produkt auf echten Bildschirmen, seine Kontrollen und Grenzen und der Einstieg. Jeden Bildschirm im Detail zeigt die [Produkttour in 47 Folien](https://vstorm-co.github.io/agenticos/presentation/tour/). Die Pfeiltasten blättern in beiden, `O` zeigt alle Folien.
 
@@ -93,82 +99,78 @@ AgenticOS gibt jedem Team KI-Teammates: Agents, die mit Dateien arbeiten, Code a
 
 Ein Projekt gibt allen dieselben Dateien, Anweisungen und einen Computer für die Agents. Lade Kollegen ein und arbeitet wie ein Team: Du siehst, wer da ist, verfolgst die Antwort eines Agents live, während sie entsteht, und holst jeden Agent, jedes Werkzeug oder Dokument mit einem `@` dazu.
 
-<a href="docs/assets/readme/highlight-projects.webp"><img src="docs/assets/readme/highlight-projects.webp" alt="Ein gemeinsamer Projektchat mit Launch-Briefing und Kanalbudget, mit vollständiger Konsolennavigation." width="100%"></a>
+<a href="docs/assets/readme/highlight-projects.webp"><img src="docs/assets/readme/highlight-projects.webp" alt="Der Projektchat Aster renewal: Der Sales Desk hat die E-Mail mit Jons freigegebenem Preis geschrieben und wartet, bis eine Person den Versand über Gmail freigibt." width="100%"></a>
 
 ### Antworte jedem, und der Agent weiß, wer was gesagt hat
 
 Antworte auf die Nachricht einer Person oder eines Agents, und der Agent übernimmt die Änderung und sagt, von wem sie kam. Jede Nachricht trägt einen Namen, also hat jede Entscheidung eine verantwortliche Person.
 
-<a href="docs/assets/readme/highlight-reply.webp"><img src="docs/assets/readme/highlight-reply.webp" alt="Tom Brooks antwortet auf den Launch-Plan des Chief of Staff mit einer Budgetänderung; der Agent antwortet Tom, übernimmt seine Änderung und Peters Bestätigung, und der Finance Analyst prüft die Zahlen erneut" width="100%"></a>
+<a href="docs/assets/readme/highlight-reply.webp"><img src="docs/assets/readme/highlight-reply.webp" alt="Jon Lee antwortet auf das Angebot des Sales Desk und fragt nach dem Preis mit 10 % Rabatt; der Finance Analyst nennt die Marge, Jon gibt eine Laufzeit von 12 Monaten frei und App Builder veröffentlicht die Client-quote-App." width="100%"></a>
 
 ### Claude Code und Codex in deinem Team
 
 Jeder Agent kann Softwarearbeit an Claude Code oder Codex übergeben. Sie bauen auf dem eigenen Computer des Agents, mit deinem ChatGPT- oder Claude-Abo, und berichten, was sie geändert und geprüft haben und was sie von dir brauchen.
 
-<a href="docs/assets/readme/highlight-coding.webp"><img src="docs/assets/readme/highlight-coding.webp" alt="Vorbereitetes Oberflächenbeispiel: Claude Code erstellt ein Lieferantenportal, Codex prüft es schreibgeschützt. Fiktive Übergaben; keine Ausführung eines Coding-CLI." width="100%"></a>
-
-*Vorbereitetes Oberflächenbeispiel: Claude Code erstellt ein Lieferantenportal, Codex prüft es schreibgeschützt. Fiktive Übergaben; keine Ausführung eines Coding-CLI.*
+<a href="docs/assets/readme/highlight-coding.webp"><img src="docs/assets/readme/highlight-coding.webp" alt="Der Engineering-Agent übergibt Peter Collins' Fehler im CSV-Export an Codex: die Aufgabe, die zwei geänderten Dateien, der Diff und der Branch, der auf ein Review wartet. Darüber die Abonnements, mit denen sich ein Team anmelden kann: Claude, ChatGPT, Google Antigravity, Grok, Kimi Code, Devin und Meta AI." width="100%"></a>
 
 ### Frag, wie es funktioniert, und bekomm eine Zeichnung, die du nutzen kannst
 
 Ein Agent zeichnet, während er schreibt: ein Diagramm aus deinen Dokumenten, einen Rechner mit Schiebereglern, ein Diagramm oder eine 3D-Szene, live unter seiner Nachricht. Ein Klick speichert es als App, die dein Team per Link öffnet.
 
-<a href="docs/assets/readme/highlight-visuals.webp"><img src="docs/assets/readme/highlight-visuals.webp" alt="Vorbereitete Fertigungsvisualisierung im Chat: Liefernetzwerk, Lieferausnahmen und Montagefenster. Interaktive fiktive Daten; ohne ERP, Maschinenverbindung oder Modellaufruf." width="100%"></a>
-
-*Vorbereitete Fertigungsvisualisierung im Chat: Liefernetzwerk, Lieferausnahmen und Montagefenster. Interaktive fiktive Daten; ohne ERP, Maschinenverbindung oder Modellaufruf.*
+<a href="docs/assets/readme/highlight-visuals.webp"><img src="docs/assets/readme/highlight-visuals.webp" alt="Ein Flussdiagramm, das der Operations-Agent im Chat gezeichnet hat: wohin die 840 Tonnen dieser Woche von Northwinds drei Höfen zu jedem Kunden gingen, mit der meistgenutzten Strecke und dem verspäteten Hof." width="100%"></a>
 
 ### Schreib einem Agent und geh
 
-Gib eine Recherche in Auftrag, die dauert, und schließ den Tab. Der Agent arbeitet weiter, die Antwort landet in der Unterhaltung, und die Glocke sagt dir, wann er fertig ist.
+Schließe den Tab, während ein Agent arbeitet. Er arbeitet im Hintergrund weiter und benachrichtigt dich, sobald das Ergebnis im Chat steht.
 
-<a href="docs/assets/readme/highlight-research.webp"><img src="docs/assets/readme/highlight-research.webp" alt="Eine Tabelle des Sales Researcher: was fünf AP-Automatisierungstools ein Unternehmen mit 200 Personen kosten, mit Plan, Preis, Leistungsumfang und Quelllink in jeder Zeile" width="100%"></a>
+<a href="docs/assets/readme/highlight-research.webp"><img src="docs/assets/readme/highlight-research.webp" alt="Der Vergleich des Logistics-Agenten von vier Speditionen für Riversides Schüttgut: Preis pro Tonne, Mindestladung, frühester Start und ein Quellenlink in jeder Zeile." width="100%"></a>
 
 ### Dein Tag auf einem Bildschirm
 
-Die Konsole öffnet mit dem, was deine Agents getan haben, den Entscheidungen, die auf dich warten, und den Unterhaltungen zum Weitermachen - samt einer Tour durch das, was leicht zu übersehen ist.
+Im Dashboard siehst du, was deine KI-Agenten über Nacht erledigt haben, wie hoch die Kosten waren und welche Entscheidungen ausstehen. Dort kannst du auch Gespräche fortsetzen.
 
-<a href="docs/assets/readme/highlight-dashboard.webp"><img src="docs/assets/readme/highlight-dashboard.webp" alt="Das persönliche Me-Dashboard mit einem Briefing, offenen Wissensfragen und einem Karussell der AgenticOS-Funktionen." width="100%"></a>
+<a href="docs/assets/readme/highlight-dashboard.webp"><img src="docs/assets/readme/highlight-dashboard.webp" alt="Annas Me-Dashboard: ihre Läufe und Ausgaben in diesem Zeitraum, ein Briefing mit Asters Rabattanfrage und dem Kran in Riverside sowie ein Karussell mit Funktionen von AgenticOS." width="100%"></a>
 
 ### Agents, die als Team arbeiten
 
-Ein führender Agent gibt Teile einer Aufgabe an Kollegen weiter und fasst zusammen, was sie gefunden haben - du siehst, wen er gefragt hat und was jeder gesagt hat.
+Ein Agent teilt eine Aufgabe unter spezialisierten Unteragenten auf und fasst die Ergebnisse im selben Chat zusammen. Du siehst, wer was beigetragen hat.
 
-<a href="docs/assets/readme/highlight-subagents.webp"><img src="docs/assets/readme/highlight-subagents.webp" alt="Das Briefing eines Chief-of-Staff-Agenten für eine Preisrunde, geschrieben aus den Antworten von Sales Researcher und Finance Analyst: die Preise von Ramp und Bill.com in Dollar, die Marge, die Finance ohne GuV nicht nennen konnte, und drei Punkte für das Meeting" width="100%"></a>
+<a href="docs/assets/readme/highlight-subagents.webp"><img src="docs/assets/readme/highlight-subagents.webp" alt="Das Montagsbriefing des Chief of Staff zur Aster-Verlängerung, geschrieben aus den Antworten von Sales Desk, Finance Analyst und Logistics: Stand des Deals, eine doppelte Rechnung, die nächste Abholung und was im Meeting anzusprechen ist." width="100%"></a>
 
 ### Ein echter Browser, direkt im Chat
 
-Sieh zu, wie er sich durch Seiten klickt, übernimm, wenn eine Anmeldung dich braucht, zeig auf eine Stelle, um sie zu kommentieren.
+Sieh im Chat, welche Seiten der Agent öffnet. Übernimm den Browser zum Anmelden oder markiere eine Stelle auf der Seite und hinterlasse einen Kommentar.
 
-<a href="docs/assets/readme/highlight-browser.webp"><img src="docs/assets/readme/highlight-browser.webp" alt="Die aufgezeichneten Browserschritte des Sales Researcher und seine belegte Antwort zu Ramp-Preisen." width="100%"></a>
+<a href="docs/assets/readme/highlight-browser.webp"><img src="docs/assets/readme/highlight-browser.webp" alt="Die aufgezeichneten Browser-Schritte des Logistics-Agenten: eine Websuche, die Seiten von drei Speditionen geöffnet und gelesen und eine Tabellenabfrage, vor seiner Antwort mit Quellen." width="100%"></a>
 
 ### Bauen, ausstatten und testen in einem Fenster
 
-Aktiviere Werkzeuge und prüfe eine echte Aufgabe im Testpanel des Entwurfs, bevor du den Agenten für Kollegen veröffentlichst.
+Teste einen Agenten, bevor du ihn für dein Team freigibst. Prüfe seine Antwort und die Werkzeuge, die er verwendet hat.
 
-<a href="docs/assets/readme/highlight-builder-test.webp"><img src="docs/assets/readme/highlight-builder-test.webp" alt="Finance Analyst berechnet eine Beispielrechnung im Entwurfs-Testpanel: Zwischensumme 6.180 €, MwSt. 1.421,40 € und Gesamtbetrag 7.601,40 €." width="100%"></a>
+<a href="docs/assets/readme/highlight-builder-test.webp"><img src="docs/assets/readme/highlight-builder-test.webp" alt="Der Finance Analyst prüft Rechnung INV-0091 im Testbereich des Entwurfs: 48 Lager zu $125, $180 Lieferung, 8 % Umsatzsteuer und eine Summe von $6,674.40." width="100%"></a>
 
 ### Apps, nicht nur Antworten
 
 Ein Agent veröffentlicht ein Dashboard oder einen Bericht als Seite mit festem Link und Versionen.
 
-<a href="docs/assets/readme/highlight-app.webp"><img src="docs/assets/readme/highlight-app.webp" alt="Northline-Fertigungs-App mit Lieferantenrouten, Lieferausnahmen und Montageplan." width="100%"></a>
+<a href="docs/assets/readme/highlight-app.webp"><img src="docs/assets/readme/highlight-app.webp" alt="Yard-operations-App: Tonnage nach Monat, überfällige Aufträge, die drei Höfe, die heutigen Abholungen und was über Nacht geschah." width="100%"></a>
 
-*Northline: eine vorbereitete App zur Liefer- und Produktionsplanung mit fiktiven Sendungen, lokaler Verzögerungssimulation und Montagefenstern.*
+*Ein Agent veröffentlicht den Morgenbericht als interaktive App. Die Versanddaten im Beispiel sind fiktiv.*
 
 <details>
-<summary>Weitere vorbereitete Apps: Motorbaugruppe und Vertriebsanalyse</summary>
+<summary>Eine weitere vorbereitete App: Umsatz</summary>
 
-Funktionierende lokale Demos mit fiktiven Daten. Motor Atlas zeigt eine konzeptionelle Baugruppe und Komponentenakten; Revenue Pulse berechnet Vertriebskennzahlen nach Region und Zeitraum. Keine Geräte-, ERP- oder CRM-Anbindung.
+Eine funktionierende lokale Demo mit fiktiven Daten: Revenue Pulse zeigt wiederkehrenden Umsatz, die Pipeline nach Phase und die Deals im Blick. Keine CRM-Anbindung.
 
-<a href="docs/assets/readme/highlight-revenue.webp"><img src="docs/assets/readme/highlight-revenue.webp" alt="Revenue Pulse mit Vertriebszielen, Pipeline und Teambeiträgen." width="100%"></a>
+<a href="docs/assets/readme/highlight-revenue.webp"><img src="docs/assets/readme/highlight-revenue.webp" alt="Revenue-Pulse-App: monatlich wiederkehrender Umsatz, offene Pipeline, Abschlussquote, ein Umsatzdiagramm über 12 Monate, Pipeline nach Phase und die Deals im Blick." width="100%"></a>
 
 </details>
 
 ### Ein Website-Widget auf Ihrer eigenen Seite
 
-Das echte AgenticOS-Widget betreibt einen veröffentlichten Agent mit reinem Lesezugriff auf der fiktiven Trail-Supply-Website. Im aufgezeichneten lokalen Test antwortete er anhand des Katalogs in seinen Instruktionen. Live-Bestand, Käufe und Zahlungen sind nicht angebunden.
+Das echte AgenticOS-Widget führt einen veröffentlichten, schreibgeschützten Agenten auf der fiktiven Website des Hotels Haven aus. Er antwortet aus der Wissensbasis des Hotels. Buchungen und Zahlungen sind nicht angebunden.
 
-<a href="docs/assets/readme/highlight-widget.webp"><img src="docs/assets/readme/highlight-widget.webp" alt="Fiktiver Trail-Supply-Shop mit dem echten AgenticOS-Widget bei einer Rucksackfrage." width="100%"></a>
+<a href="docs/assets/readme/highlight-widget.webp"><img src="docs/assets/readme/highlight-widget.webp" alt="Die fiktive Website des Hotels Haven mit dem echten AgenticOS-Widget, das eine Frage zum späten Check-out aus der Wissensbasis des Hotels beantwortet." width="100%"></a>
 
 [Ein Website-Widget bauen und veröffentlichen](https://vstorm-co.github.io/agenticos/de/howto/support-widget/)
 
@@ -176,7 +178,7 @@ Das echte AgenticOS-Widget betreibt einen veröffentlichten Agent mit reinem Les
 
 Verbinde Notion, GitHub, Jira oder deinen eigenen Server und wähle, welche Werkzeuge jeder Agent nutzen darf.
 
-<a href="docs/assets/readme/highlight-mcp-servers.webp"><img src="docs/assets/readme/highlight-mcp-servers.webp" alt="Die MCP-Server-Galerie mit verbundenen Servern und ihrer Anmeldeart" width="100%"></a>
+<a href="docs/assets/readme/highlight-mcp-servers.webp"><img src="docs/assets/readme/highlight-mcp-servers.webp" alt="Die Integrationsgalerie: integrierte Google-, Microsoft-, Slack- und IMAP-Konten neben MCP-Servern wie GitHub, Linear, Notion und Sentry, jeweils mit einer Connect-Schaltfläche." width="100%"></a>
 
 ### In AgenticOS arbeiten, aus Claude Code, Codex oder Cursor
 
@@ -186,25 +188,23 @@ AgenticOS ist ein MCP-Server. Mit einem Befehl hinzufügen und im Browser anmeld
 
 ## 📸 AgenticOS in Aktion
 
-Die [aktuelle Produktgalerie](https://vstorm-co.github.io/agenticos/de/screens/) zeigt die Konsole. Motor Atlas ist ein vorbereiteter interaktiver Baugruppen-Explorer mit fiktiven Komponentenakten und Telemetrie, keine CAD-Zeichnung.
+Die [aktuelle Produktgalerie](https://vstorm-co.github.io/agenticos/de/screens/) zeigt die Konsole. Die Beispiel-App unten verwendet fiktive Daten.
 
-<a href="docs/assets/readme/highlight-motor.webp"><img src="docs/assets/readme/highlight-motor.webp" alt="Motor Atlas mit interaktiver Motor-Explosionsansicht und Komponentenregister." width="100%"></a>
+<a href="docs/assets/readme/highlight-quote.webp"><img src="docs/assets/readme/highlight-quote.webp" alt="Client-quote-App: 160 Plätze auf einem Schieberegler, $7,200 pro Monat und eine Schaltfläche Request 10% off." width="100%"></a>
 
 ## 🧩 Nützliche Abläufe mit Agents bauen
 
 Mit [Workflows](https://vstorm-co.github.io/agenticos/de/workflows/) verbindest du typisierte Schritte, Agent-Aufrufe und MCP-Tools auf einer visuellen Arbeitsfläche. Strukturierte Ergebnisse stehen in [Virtual Tables](https://vstorm-co.github.io/agenticos/de/virtual-tables/); [Routines](https://vstorm-co.github.io/agenticos/de/triggers/) starten die Arbeit. Runs und Freigaben bleiben überprüfbar. [Sprachanrufe](https://vstorm-co.github.io/agenticos/de/voice/) und die [Desktop-App](https://vstorm-co.github.io/agenticos/de/desktop/) nutzen dieselben veröffentlichten Agents.
 
-**Visuelle Workflows: vom neuen Lead bis zur Übergabe nach menschlicher Prüfung.**
+**Visuelle Workflows: von einem neuen Datensatz bis zur Entscheidung nach menschlicher Prüfung.**
 
-<a href="docs/assets/readme/highlight-workflows.webp"><img src="docs/assets/readme/highlight-workflows.webp" alt="Beispielentwurf mit 30 Schritten: Google Workspace, Microsoft 365, HubSpot, Salesforce, Notion, Slack, Agents und Freigaben. Die Verbindungen sind Demo-Platzhalter; die Integration wurde nicht ausgeführt." width="100%"></a>
-
-Beispielentwurf mit 30 Schritten: Google Workspace, Microsoft 365, HubSpot, Salesforce, Notion, Slack, Agents und Freigaben. Die Verbindungen sind Demo-Platzhalter; die Integration wurde nicht ausgeführt.
+<a href="docs/assets/readme/highlight-workflows.webp"><img src="docs/assets/readme/highlight-workflows.webp" alt="Der Workflow Invoice checks: eine neue Rechnung in der Tabelle Invoices, ihre Zahlungen aufgelistet, der Finance Analyst gleicht sie ab und eine Person gibt frei, bevor der Datensatz als Duplikat oder abgeglichen markiert wird." width="100%"></a>
 
 **Strukturierte Arbeit, die Agents und Team gemeinsam lesen können.**
 
-<a href="docs/assets/readme/highlight-tables.webp"><img src="docs/assets/readme/highlight-tables.webp" alt="Das vollständige AgenticOS-Fenster mit einer fiktiven Vertriebspipeline als Kanban-Board." width="100%"></a>
+<a href="docs/assets/readme/highlight-tables.webp"><img src="docs/assets/readme/highlight-tables.webp" alt="Northwinds Tabelle Sales pipeline als Kanban-Board: Deals nach Phase mit Plätzen, Monatswert, Verantwortlichem und dem Agenten, der daran arbeitet." width="100%"></a>
 
-Virtual Tables mit fiktiven Unternehmen, typisierten Feldern, Phasen und nächsten Schritten. Dieselben Datensätze als Tabelle oder Kanban-Board.
+Wechsle zwischen Tabelle und Kanban-Board, um Zuständigkeiten und nächste Schritte zu sehen. Die gezeigten Firmen sind fiktiv.
 
 Beginne mit einer konkreten Aufgabe: einem [LLM-Wiki in einem Project](https://vstorm-co.github.io/agenticos/de/projects/), einem [Agent-Widget auf einer Website](https://vstorm-co.github.io/agenticos/de/channels/) oder Teamarbeit mit gemeinsamen Projektdateien und Anweisungen. Das Widget stellt die Unterhaltung bereit; Empfehlungen und Warenkorb-Aktionen erfordern deinen Katalog, Tool-Integrationen und Berechtigungsprüfungen.
 
@@ -223,9 +223,9 @@ Es läuft mit Docker Compose auf deiner eigenen Infrastruktur und arbeitet mit 2
 - IT- und Sicherheitsteams, die für KI-Agenten **Datensouveränität, Unternehmensanmeldung, Budgets, Freigaben und einen Audit-Trail** brauchen.
 - Entwickler, die **typisierte Erweiterungspunkte in Python** wollen und eine Konsole, die ihre nicht technischen Kollegen bedienen können.
 
-<a href="docs/assets/readme/company-architecture-diagram.webp"><img src="docs/assets/readme/company-architecture-diagram.webp" alt="AgenticOS in deinem Unternehmen: links Abteilungen und Systeme; in der Mitte AgenticOS mit Beispielagenten und den Kontrollen, die jede Anfrage durchläuft; innen deine Daten, Sandboxes, der Vault und optionale lokale Modelle; außen gehostete Modelle, SaaS-Werkzeuge und Dokumentquellen, nur wenn du sie wählst." width="100%"></a>
+<a href="docs/assets/readme/company-architecture-diagram.webp"><img src="docs/assets/readme/company-architecture-diagram.webp" alt="AgenticOS verbindet Chat, Projekte und Anwendungen mit Agenten auf deinen Servern. Zugriffsregeln, Budgets, Freigaben und Audit-Protokolle gelten teamübergreifend." width="100%"></a>
 
-<p align="center"><sub><b>Wie es sich in dein Unternehmen einfügt.</b> Illustrierte Personen; die Agenten sind Beispiele.</sub></p>
+<p align="center"><sub><b>Wie es sich in dein Unternehmen einfügt.</b> Du bestimmst, welche Werkzeuge, Dokumente und Modelle die einzelnen Agenten nutzen dürfen.</sub></p>
 
 **Wie sich AgenticOS in ein Unternehmen einfügt:** Abteilungen wie Finanzen, Betrieb oder Vorstand nutzen gemeinsame Agenten im Webchat, in Slack oder in einem privaten Workspace. Deine Systeme rufen Agenten über die API auf, und Ereignisse oder Zeitpläne starten sie automatisch. Jede Anfrage durchläuft dieselben Kontrollen: Rollen, Budgets, Freigaben, Guardrails und einen aufgezeichneten Run. Deine Daten, Vektoren, Code-Sandboxes, der Vault für Zugangsdaten und optionale lokale Modelle bleiben auf deiner Infrastruktur. Gehostete Modelle, SaaS-Werkzeuge und externe Dokumentquellen werden nur genutzt, wenn du sie konfigurierst.
 
@@ -252,6 +252,7 @@ Es läuft mit Docker Compose auf deiner eigenen Infrastruktur und arbeitet mit 2
 |---|---|
 | Deine Firma nutzt bereits AgenticOS | Frage nach der Workspace-URL und melde dich im Browser an oder [installiere die Desktop-App](#die-desktop-app-installieren). |
 | Deine Firma braucht einen Workspace | Lass die IT [einen Server einrichten](#einen-firmenserver-bereitstellen) oder [frage Vstorm](https://vstorm.co/contact-us/). |
+| Du möchtest einen Workspace ohne eigenen Serverbetrieb | [Hol dir AgenticOS Cloud](https://vstorm-co.github.io/vstormos-landing/cloud/): ein privater Server, den Vstorm einrichtet und betreibt, für 29 USD pro Person und Monat. Du verbindest deine eigenen KI-Modelle. |
 | Du möchtest es ohne Terminalbefehle auf deinem Computer ausprobieren | [Installiere die Desktop-App](#die-desktop-app-installieren), wähle **Auf diesem Computer** und folge der Einrichtung. Prüfe zuerst die [Voraussetzungen](https://vstorm-co.github.io/agenticos/de/desktop/#running-it); KI benötigt ein konfiguriertes Modell, gespeicherte Beispiele nicht. |
 | Du möchtest lokal entwickeln und testen | [Starte den Docker-Quickstart](#lokal-ausprobieren). |
 
@@ -387,7 +388,7 @@ Die Installation auf Geräten benötigt gegebenenfalls eigene Signierung und Pro
 
 AgenticOS verbindet Agenten mit den Modellen, Chatwerkzeugen, Geschäftsanwendungen und Dokumentablagen, die ein Unternehmen schon nutzt. So kann ein Agent ein Notion-Briefing lesen, SharePoint-Dokumente durchsuchen oder in Slack antworten, unter denselben Zugriffsregeln und demselben Budget.
 
-<a href="docs/assets/readme/integrations-hub.webp"><img src="docs/assets/readme/integrations-hub.webp" alt="AgenticOS als Drehscheibe: oben die Modelle, mit denen es denkt; links, wo Menschen es erreichen und was es startet; rechts die Werkzeuge, die es über MCP nutzen kann; unten die Dokumente, die es liest." width="100%"></a>
+<a href="docs/assets/readme/integrations-hub.webp"><img src="docs/assets/readme/integrations-hub.webp" alt="Agenten greifen auf Modelle, Werkzeuge, Kanäle und Dokumente zu. Du legst für jede Verbindung die Zugriffsrechte fest." width="100%"></a>
 
 | Verbinden | Wie | Mehr dazu |
 |---|---|---|
@@ -502,7 +503,7 @@ Sicherheit ist geschichtet. Zugangsdaten liegen in einem Vault mit Envelope-Vers
 
 <br>
 
-<img src="docs/assets/readme/first-tasks.webp" alt="30 Tutorials, gruppiert nach Dokumenten, Support, Recherche und Analyse, Automatisierung, Inhalte und Produktivität, Engineering und Sicherheit." width="100%">
+<img src="docs/assets/readme/first-tasks.webp" alt="30 AgenticOS-Anleitungen zu Dokumenten, Fragen und Antworten, Recherche, Automatisierung, Texten und dem Schwärzen sensibler Daten." width="100%">
 
 [Alle Tutorials](https://vstorm-co.github.io/agenticos/de/use-cases/). Für 24 davon gibt es einen Referenz-Run der Maintainer; sie sind Ausgangspunkte, keine Kundenergebnisse.
 
@@ -529,8 +530,8 @@ Dazu jedes Werkzeug eines verbundenen MCP-Servers und Capabilities, die deine En
 <details>
 <summary>Wo Agenten antworten und welche Modelle sie nutzen</summary>
 
-<img src="docs/assets/readme/eight-surfaces.webp" alt="Beispiele für Orte, an denen ein Agent antworten kann." width="100%">
-<img src="docs/assets/readme/model-providers.webp" alt="28 Modellanbieter: gehostet, über deinen Cloud-Vertrag oder auf deiner Hardware." width="100%">
+<img src="docs/assets/readme/eight-surfaces.webp" alt="Nutze denselben Agenten im Webchat, in einem Messenger oder in einem über die API angebundenen internen Werkzeug." width="100%">
+<img src="docs/assets/readme/model-providers.webp" alt="Modelle über externe Anbieter, Abos und Cloudverträge oder auf eigener Hardware." width="100%">
 
 **Wo Agenten antworten:** Webchat, ein Website-Widget, eine gehostete Seite, die HTTP-API, ein streamender WebSocket, Slack, Teams, Discord, Mattermost, Telegram und WhatsApp.
 
@@ -620,7 +621,7 @@ Monatliche Budgets pro Agent und pro Organisation werden vor jeder Modellanfrage
 <details>
 <summary><b>Worin unterscheidet es sich von ChatGPT Enterprise, Copilot Studio oder n8n?</b></summary>
 
-AgenticOS läuft auf deiner Infrastruktur mit jedem von 28 Modellanbietern und hat keine eigenen Gebühren pro Arbeitsplatz oder Credits. Es baut Agenten für die Organisation, veröffentlicht in Chats, auf Websites und über APIs, statt Assistenten-Lizenzen für einzelne Mitarbeitende. Anders als n8n beginnt es beim Agenten statt bei einer Workflow-Oberfläche, und viele Teams nutzen beides. Die Leitfäden behandeln auch den selbst gehosteten Builder [Dify](https://vstorm-co.github.io/agenticos/de/about/dify/) und Coding-Agenten wie Claude Code. [Vergleiche](https://vstorm-co.github.io/agenticos/de/about/comparison/)
+AgenticOS läuft auf deiner Infrastruktur mit jedem von 28 Modellanbietern und kostet im Eigenbetrieb keine Gebühren pro Arbeitsplatz oder Credits. Es baut Agenten für die Organisation, veröffentlicht in Chats, auf Websites und über APIs, statt Assistenten-Lizenzen für einzelne Mitarbeitende. Anders als n8n beginnt es beim Agenten statt bei einer Workflow-Oberfläche, und viele Teams nutzen beides. Die Leitfäden behandeln auch den selbst gehosteten Builder [Dify](https://vstorm-co.github.io/agenticos/de/about/dify/) und Coding-Agenten wie Claude Code. [Vergleiche](https://vstorm-co.github.io/agenticos/de/about/comparison/)
 
 </details>
 

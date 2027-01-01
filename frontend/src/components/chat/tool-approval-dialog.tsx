@@ -13,6 +13,7 @@ import {
   AgentDraftProposal,
   draftArgs,
 } from "@/components/chat/agent-draft-proposal";
+import { OperatorPlanProposal } from "@/components/chat/operator-plan";
 import { AccountBadge, ApprovalDetails, ToolMark } from "@/components/runs/approval-request";
 import { ApprovalDelegate } from "@/components/runs/approval-delegate";
 import { RejectionFeedback } from "@/components/runs/rejection-feedback";
@@ -22,6 +23,7 @@ import { useActionPhrase } from "@/hooks/use-approval-action";
 import { approvalSummary } from "@/lib/agent-step-captions";
 import { callSummary } from "@/lib/approval-view";
 import { writtenOut } from "@/lib/hidden-characters";
+import { OPERATOR_PLAN_TOOL, readOperatorPlan } from "@/lib/operator-plan";
 import { cn } from "@/lib/utils";
 import type { ActionRequest, ReviewConfig, Decision, PendingApproval } from "@/types";
 import { Perm } from "@/types/permissions";
@@ -47,10 +49,10 @@ interface ToolApprovalDialogProps {
  * and `builder` hold `agents:run` and not the decision - so the everyday chat user
  * was offered a Submit and refused by the API on the first call. What stays for them
  * is the call itself and the sentence saying who can decide: a panel that goes quiet
- * leaves a stopped conversation unexplained. The one exception is the server's:
- * a platform call that always asks runs as its person, who answers it without the
- * permission and is the only one who may approve it - each request says so in
- * `may_decide` and `may_approve`. In a batch mixing the two, that person answers
+ * leaves a stopped conversation unexplained. The exceptions are the server's:
+ * a platform call that always asks, which only its person may approve, and a call
+ * through its person's own MCP account, which they may answer without the permission.
+ * Each request says so in `may_decide` and `may_approve`. In a batch mixing the two, that person answers
  * their own calls and the rest waits for somebody who may decide it.
  *
  * **The arguments are read, not edited.** They used to sit in a `<textarea>` whose
@@ -85,6 +87,8 @@ export function ToolApprovalDialog({
     : actionRequests.filter((action) => action.may_decide === true);
   const partial = yours.length < actionRequests.length;
   const mayDecide = decidesAll || yours.length > 0;
+  // A call only one person may answer names them to everybody else who reads it.
+  const waitsFor = actionRequests.find((action) => action.waits_for)?.waits_for;
   const phrase = useActionPhrase();
   const batch = actionRequests.length > 1;
 
@@ -139,6 +143,11 @@ export function ToolApprovalDialog({
           {actionRequests.map((action) => {
             // The Architect's agent draft is decided as a draft, not as a JSON call (#1799).
             const draft = action.tool_name === AGENT_DRAFT_TOOL ? draftArgs(action.args) : null;
+            // An operator's plan is decided as the list of changes it is (#3904).
+            const plan =
+              action.tool_name === OPERATOR_PLAN_TOOL
+                ? readOperatorPlan(action.args, action.context?.covered ?? null)
+                : null;
             const { reason, ...args } = action.args ?? {};
             // What the call will do in names rather than the ids below, resolved when
             // it was parked as the person the run acts for; else the one telling argument.
@@ -194,6 +203,8 @@ export function ToolApprovalDialog({
                   )}
                   {draft !== null ? (
                     <AgentDraftProposal draft={draft} />
+                  ) : plan !== null ? (
+                    <OperatorPlanProposal plan={plan} />
                   ) : (
                     <ApprovalDetails
                       toolName={action.tool_name}
@@ -283,7 +294,7 @@ export function ToolApprovalDialog({
           </div>
         ) : (
           <p className="text-muted-foreground max-w-56 shrink-0 text-xs @md:pt-1">
-            {t("decidingNeedsPermission")}
+            {waitsFor ? t("room.waitsFor", { name: waitsFor.name }) : t("decidingNeedsPermission")}
           </p>
         )}
       </div>

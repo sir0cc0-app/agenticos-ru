@@ -1,5 +1,5 @@
 ---
-source_sha: "cdff10e15950"
+source_sha: "cf2546441abf"
 ---
 
 # La app de escritorio { #the-desktop-app }
@@ -87,8 +87,8 @@ no son un requisito para elegir la conexión.
 
 Al conectar la aplicación de escritorio, puedes pegar el enlace original de invitación en lugar de solo la dirección del servidor. La aplicación se conecta al servidor del enlace y abre la invitación, conservando el destino durante el inicio de sesión. No acepta la invitación automáticamente ni guarda su token en los ajustes nativos. La revisión opcional de conexión espera a que termine la invitación.
 
-El inicio nativo admite inglés, polaco, alemán, turco, neerlandés, portugués de Brasil ucraniano y vietnamita. La consola admite además
-francés. La elección
+El inicio nativo admite inglés, polaco, alemán, turco, francés, neerlandés, portugués de Brasil, ucraniano, vietnamita, chino simplificado, chino tradicional, búlgaro, italiano y rumano, los mismos
+idiomas que la consola. La elección
 se pasa a la consola; el idioma guardado en una cuenta existente sigue teniendo
 prioridad. La instalación local pide un nombre de espacio; un nombre de organización
 separado es una opción avanzada. Tras revisar la conexión, **Get started** abre
@@ -321,7 +321,10 @@ El chat ocupa el área de contenido desde arriba, sin fila de arrastre ni margen
 página. La cabecera de la lista de chats permite arrastrar la ventana; sus botones
 siguen funcionando.
 
-**Apariencia** en el menú de cuenta ofrece el modo claro/oscuro y Standard, Glass,
+En el menú de tu cuenta, abre **Apariencia → Shades**. La opción predeterminada
+en modo claro y oscuro es **Soft**. Elige **Classic** para recuperar los colores
+originales. La aplicación recuerda tu elección en este dispositivo.
+Los estilos disponibles son Standard, Glass,
 Graphite, Midnight y Paper con vistas previas. La fila indica el estilo actual.
 Son las mismas opciones de **Ajustes → Perfil → Apariencia**; cambiar el estilo
 conserva el modo de color y la selección se mantiene al reiniciar la app.
@@ -337,7 +340,8 @@ Una criatura al estilo de los avatares de los agents que vive en el escritorio
 mientras la consola está abierta, minimizada o cerrada: uno de un reparto de seis,
 la cara de uno de tus agents o una cara propia. Avisa cuando hay una aprobación
 pendiente, algo nuevo en tu bandeja de entrada o tus runs en curso, y lo abre con
-un clic. Arrástralo a cualquier sitio; pellízcalo, desplázate sobre él con `⌘`
+un clic. No cuenta el [trabajo de la plataforma](governance.md#what-the-dashboards-aggregates-show).
+Arrástralo a cualquier sitio; pellízcalo, desplázate sobre él con `⌘`
 pulsado o usa el control deslizante de Ajustes para cambiar su tamaño. Su propia
 pestaña en Ajustes elige el personaje, cuánto habla y si muestra actividad.
 
@@ -543,7 +547,9 @@ Lo que ocurre, en orden:
    donde puede leer la cookie httpOnly con una invitación preparada y adjuntarla.
 2. La ventana ve entonces una navegación al `/api/v1/oauth/<provider>/login` del
    _despliegue_, la pasa al navegador del sistema con `client=desktop` y un
-   `desktop_nonce` recién generado y no la sigue.
+   `desktop_nonce` recién generado y no la sigue. Cuando la API y la consola usan
+   orígenes distintos, la aplicación de escritorio obtiene de la consola el
+   origen de la API pública del despliegue.
 3. Inicias sesión allí, en un navegador de verdad con tus contraseñas, tus
    extensiones y el segundo factor que uses.
 4. El callback del despliegue ve que este intento era de escritorio - anotado en
@@ -735,6 +741,17 @@ configuración de firma que se indica abajo. Ambas se evalúan en el workflow
 **App release** de la rama predeterminada revisada tras el dispatch `release-published`;
 los dispatches con selección de rama, tag o solo iOS están deshabilitados. Las
 compilaciones habituales de CI se ejecutan con independencia de ambas opciones.
+
+Con `AGENTICOS_APP_STORE_SUBMISSION_ENABLED=true`, la versión también envía la
+compilación de iOS a la revisión de la App Store. El job `app-store` espera a que Apple
+procese la compilación, crea la versión de la App Store o reutiliza la que aún está en
+preparación, adjunta la compilación, escribe las notas de la versión en cada idioma de
+la ficha y la envía a revisión. Una versión aprobada se publica sin otro clic.
+
+Solo se envía una versión que haya cambiado `mobile/` o `desktop/core/` desde la versión
+disponible en la App Store. Mientras una versión está en revisión, o tras un rechazo,
+la versión se queda en TestFlight. El flujo no permite forzar el envío ni
+personalizar las notas de la versión. La clave de App Store Connect necesita el rol App Manager o Admin.
 
 Configura el entorno GitHub `apps-release` antes de publicar:
 

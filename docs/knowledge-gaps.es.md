@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "d17afa178b73"
 title: "Lagunas de conocimiento"
 description: "Las lagunas de conocimiento muestran las preguntas para las que un agent no encontró nada relevante en su base de conocimiento, o respondió sin saber, agrupadas por tema, para saber qué documento falta."
 ---
@@ -50,6 +50,8 @@ una búsqueda de un run de eval y una de la prueba de un borrador en el builder 
 se registran. Se guardan los primeros 1.000
 caracteres de una consulta.
 
+Los lectores de la base de conocimiento pueden no pertenecer a la sala. Por eso, los informes de lagunas excluyen las búsquedas y conversaciones de las salas y las respuestas de evaluaciones basadas en casos copiados de ellas.
+
 ## Respuestas y comentarios { #answers-and-comments }
 
 Revisar respuestas recientes y redactar contenido ausente requiere una acción explícita, acceso a recursos, un modelo disponible y budget. Activity registra las llamadas. Agrupar preguntas sin llamar a un modelo sigue disponible.
@@ -93,8 +95,8 @@ conocimiento se vuelve a leer cuando se revisa la otra.
 
 Una revisión lee hasta 100 respuestas, 20 por run del clasificador. Cada run se
 comprueba contra el presupuesto del clasificador y el de la organización antes
-de llamar al modelo, y aparece en Actividad bajo la persona que lo pidió: elige
-**Todas las superficies, evals incluidas** para verlo.
+de llamar al modelo, y aparece en Actividad bajo la persona que lo pidió. Se ve ahí
+sin ningún filtro, y la fuente **System agents** reduce la lista a runs como ese.
 
 Cada respuesta leída se recuerda, sea cual sea el veredicto, así que ninguna se paga dos veces. Una leída
 como sin laguna se vuelve a leer solo tras una nueva valoración negativa con
@@ -102,7 +104,7 @@ comentario. Una revisión se detiene en un run que termina sin respuesta, como
 uno que deniega un presupuesto agotado, y conserva lo que leyó.
 
 Cada base de conocimiento tiene una sola revisión a la vez, como un job en
-segundo plano en Admin → Background jobs: un worker que se detiene durante ella
+segundo plano en Admin → System → Background jobs: un worker que se detiene durante ella
 deja el job terminado ahí, nunca perdido sin rastro, y lo que la revisión leyó
 queda leído.
 

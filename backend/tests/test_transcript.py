@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Literal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic_ai.messages import (
@@ -88,6 +88,7 @@ def _session() -> AsyncMock:
     proved against a database in `tests/integration/test_transcript_savepoint.py`.
     """
     db = AsyncMock()
+    db.scalar.return_value = None
     db.begin_nested = MagicMock(side_effect=_noop_savepoint)
     return db
 
@@ -469,11 +470,16 @@ class TestReadingWhatAnInheritedCallReturned:
 
 class TestWritingTheTranscript:
     @pytest.mark.parametrize("answer", ["done", ""])
-    async def test_api_corrections_stay_between_the_calls_that_surrounded_them(
-        self, conversations, answer
+    @pytest.mark.parametrize("visitor", [False, True])
+    @pytest.mark.parametrize("account", [None, uuid.uuid4()], ids=["console", "channel"])
+    async def test_corrections_stay_between_the_calls_that_surrounded_them(
+        self, conversations, answer, visitor, account
     ):
+        person = uuid.uuid4()
+        # The publisher a visitor's run stands in under wrote none of it.
+        steer = {"type": "steer"} | ({} if visitor else {"author_user_id": str(person)})
         await TranscriptService(_session()).record(
-            _run(),
+            _run(user_id=person, publisher_fallback=visitor, channel_identity_id=account),
             prompt="go",
             answer=answer,
             steers={"earlier-segment": ["urgent"], "one": ["use EUR", "not USD"]},
@@ -484,10 +490,10 @@ class TestWritingTheTranscript:
         )
         saved = conversations.create_message.await_args_list[-1].kwargs
         assert saved["parts"] == [
-            {"type": "steer", "text": "urgent"},
+            {**steer, "text": "urgent"},
             {"type": "tool", "tool_call_id": "one"},
-            {"type": "steer", "text": "use EUR"},
-            {"type": "steer", "text": "not USD"},
+            {**steer, "text": "use EUR"},
+            {**steer, "text": "not USD"},
             {"type": "tool", "tool_call_id": "two"},
         ] + ([{"type": "text", "text": answer}] if answer else [])
 
@@ -508,9 +514,13 @@ class TestWritingTheTranscript:
             MagicMock(id=prompt_id),
             MagicMock(id=answer_id),
         ]
-        saved_id = await TranscriptService(db).record(run, prompt="Question", answer="Answer")
+        saved_id = await TranscriptService(db).record(
+            run, prompt="Question", answer="Answer", impersonated=True, public_origin=True
+        )
         assert saved_id == answer_id
-        steps.assert_called_once_with(db, answer_id, run.organization_id)
+        steps.assert_called_once_with(
+            db, answer_id, run.organization_id, impersonated=True, public_origin=True
+        )
 
     @pytest.fixture
     def conversations(self):
@@ -523,6 +533,7 @@ class TestWritingTheTranscript:
             # ordinary turn; the subtraction is what stops a resumed run counting
             # its parked half twice.
             repo.attributed_to_run = AsyncMock(return_value=Attributed())
+            repo.thread_of_run = AsyncMock(return_value=None)
             yield repo
 
     @pytest.fixture
@@ -576,6 +587,38 @@ class TestWritingTheTranscript:
             "co tu widzisz",
             "\n---\nAttached file: raport.csv",
         )
+
+    async def test_a_turn_that_waited_on_a_read_moves_the_history_revision(
+        self, conversations, files
+    ):
+        """The read may settle while the model answers, when no message held the
+        file yet: this run's checkpoint would keep "still being read" for good
+        (Codex on #3991). Another turn's files leave the revision alone."""
+        from app.services.attachments import STILL_BEING_READ
+
+        conversations.forget_history_from_message = AsyncMock()
+        attachment = MagicMock(id=uuid.uuid4(), user_id=uuid.uuid4())
+
+        await TranscriptService(_session()).record(
+            _run(),
+            prompt="Read it",
+            answer="Not ready yet.",
+            attachments=[attachment],
+            attachment_context=f"\n---\nAttached file: scan.pdf\n{STILL_BEING_READ}",
+        )
+        conversations.forget_history_from_message.assert_awaited_once_with(
+            ANY, conversations.create_message.return_value.id
+        )
+
+        conversations.forget_history_from_message.reset_mock()
+        await TranscriptService(_session()).record(
+            _run(),
+            prompt="Read it",
+            answer="Done.",
+            attachments=[attachment],
+            attachment_context="\n---\nAttached file: scan.pdf\nIts text follows.",
+        )
+        conversations.forget_history_from_message.assert_not_awaited()
 
     async def test_a_file_with_no_caption_still_gets_a_turn_to_hang_off(self, conversations, files):
         """Somebody drops an image and says nothing. That is a turn, and its body
@@ -1063,6 +1106,17 @@ class TestWhatAScriptCalled:
         # A failure keeps the notice a direct call's row would, never the vendor's text.
         assert "sk-1" not in kept["calls"][1]["result"]
 
+    def test_a_hidden_call_keeps_its_stamp_for_the_reader_to_apply(self):
+        hidden = _made(1)
+        hidden.call.ui_visibility = "private"
+        public = _made(2)
+        public.call.ui_visibility = "public"
+
+        kept = script_calls_record([hidden, public])
+
+        assert kept is not None
+        assert [c.get("ui_visibility") for c in kept["calls"]] == ["private", None]
+
     def test_a_script_that_settled_nothing_keeps_nothing(self):
         assert script_calls_record([]) is None
 
@@ -1133,6 +1187,7 @@ class TestWritingWhatAScriptCalled:
             repo.complete_tool_call = AsyncMock()
             repo.record_script_calls = AsyncMock()
             repo.attributed_to_run = AsyncMock(return_value=Attributed())
+            repo.thread_of_run = AsyncMock(return_value=None)
             yield repo
 
     @pytest.fixture(autouse=True)

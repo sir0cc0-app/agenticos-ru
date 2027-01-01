@@ -49,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.system_agents import refuse_system_agent
 from app.core import event_prompt
-from app.core.audit import current_impersonator, record_audit, set_acting_trigger
+from app.core.audit import record_audit, set_acting_trigger
 from app.core.background import spawn_after_commit, spawn_after_rollback
 from app.core.cron import cron_has_next
 from app.core.cron import schedule_next as _next_fire
@@ -76,6 +76,7 @@ from app.db.models.agent_trigger import (
     TriggerOverlap,
     TriggerType,
 )
+from app.db.models.conversation import Conversation
 from app.db.models.mcp_connection import McpConnection
 from app.db.session import get_db_context
 from app.db.updates import writable
@@ -85,16 +86,19 @@ from app.repositories import (
     agent_run_repo,
     agent_trigger_repo,
     channel_session_repo,
+    conversation_member_repo,
     conversation_repo,
     mcp_connection_repo,
     member_repo,
     organization_secret_repo,
+    room_repo,
     session_repo,
     teams_conversation_repo,
     user_repo,
 )
 from app.repositories import background_job as background_job_repo
 from app.repositories import channel_bot as channel_bot_repo
+from app.repositories import organization as organization_repo
 from app.repositories import routine_delivery as routine_delivery_repo
 from app.repositories import routine_device_wait as device_wait_repo
 from app.repositories.monetary import set_terms as set_monetary_terms
@@ -119,12 +123,14 @@ from app.schemas.agent_trigger import (
 )
 from app.schemas.change_event import ChangeEvent
 from app.schemas.connected_account import ConnectedAccountRead
+from app.schemas.conversation import MessageRead
 from app.schemas.local_target import LocalTarget
 from app.schemas.portal import PortalPresetRead, PortalRead
 from app.schemas.routine_access import RoutineAccessReview, RoutineAccessUpdate
 from app.schemas.routine_readiness import TriggerReadiness
 from app.services import (
     change_feed,
+    chat_room,
     device_hub,
     portal_catalog,
     portals,
@@ -135,6 +141,7 @@ from app.services import (
 )
 from app.services.access import AGENT, resolve_access, visible_resource_ids
 from app.services.agent_registry import AgentRegistryService
+from app.services.authz import PrincipalService
 from app.services.background_jobs import enqueue
 from app.services.channels.teams_post import in_group_chat, post_to_teams
 from app.services.conversation import ConversationService
@@ -161,6 +168,7 @@ from app.services.routine_sources import (
     RoutineSourceService,
     RoutineSourcesRequired,
     activation_intent,
+    guard_portal_target,
     read_policy,
 )
 from app.services.spend import month_start
@@ -193,14 +201,6 @@ def _connection_state(
     if connection.last_status == "error":
         return "error"
     return "connected"
-
-
-def _covers_read_scopes(required: Sequence[str], granted: Sequence[str]) -> bool:
-    """Graph may spell delegated scopes either bare or with its resource prefix."""
-    prefix = "https://graph.microsoft.com/"
-    return {
-        scope.removeprefix(prefix).casefold() for scope in required if scope != "offline_access"
-    }.issubset({scope.removeprefix(prefix).casefold() for scope in granted})
 
 
 def _connect_blocked_by(
@@ -270,7 +270,9 @@ class EventFireDecision:
             event_context=(
                 event_prompt.render(trigger.prompt, payload)
                 if template
-                else trigger_events.render_context(trigger.event_source, payload=payload)
+                else trigger_events.render_context(
+                    trigger.event_source, payload=payload, config=trigger.event_config
+                )
             ),
             organization_id=trigger.organization_id,
             event_prompt_key=event_prompt.fingerprint(trigger.prompt, enabled=template),
@@ -288,6 +290,10 @@ class TriggerDispatch:
     trigger: AgentTrigger
     activation_id: UUID
     job_id: UUID | None
+
+
+OCCURRENCE_ID = "{{occurrence_id}}"
+"""Replaced in a routine's prompt, as it fires, by the id of that one occurrence."""
 
 
 def _next_fire_from(trigger: AgentTrigger, *, now: datetime) -> datetime | None:
@@ -368,17 +374,13 @@ def _refuse_past_end(ends_at: datetime | None) -> None:
 def _acts_as_themselves(ctx: AuthContext, person: UUID | None) -> bool:
     """Whether this caller is `person`, in person, and so may let a trigger act as them (#2027).
 
-    A key or MCP token the person issued is them acting, as their session is.
-    Not an administrator acting as them through impersonation - the #1438 rule for
-    every identity binding - and not an agent's run credential outside their
-    private chat, which could be following a prompt nobody vetted.
+    Owned by :mod:`app.services.personal_policy` (M5). A key or MCP token the person
+    issued is them acting, as their session is. Not an administrator impersonating
+    them, and not an agent's run credential outside their private chat.
     """
-    return (
-        person is not None
-        and ctx.user_id == person
-        and ctx.acts_in_person
-        and current_impersonator() is None
-    )
+    from app.services.personal_policy import is_person_for
+
+    return is_person_for(ctx, person)
 
 
 _WHAT_IT_DOES = (
@@ -423,47 +425,6 @@ def _extended_reach(trigger: AgentTrigger, changes: dict[str, Any]) -> list[str]
         for field in ("max_failures", "monthly_budget_usd")
         if field in changes and _later(changes[field], getattr(trigger, field))
     ]
-
-
-def _guard_shared_mailbox(
-    ctx: AuthContext,
-    event_source: str | None,
-    config: dict[str, Any],
-    *,
-    before: dict[str, Any] | None,
-) -> None:
-    """Refuse pointing an Outlook trigger at a shared mailbox without `mcp:manage`.
-
-    The organization's Outlook grant reads with `Mail.Read.Shared`: every shared
-    mailbox the account that consented can open, not only its own. Naming one is
-    therefore spending that account's reach, and the trigger's runs put the mail in
-    a log its creator reads - so it takes the permission that connected the account
-    in the first place (Codex on #2195). A trigger left on the account's own
-    mailbox, or one whose mailbox an edit leaves as it was, needs nothing more.
-
-    Raises:
-        AuthorizationError: A new or changed `mailbox` from a caller without
-            `mcp:manage`.
-    """
-    if event_source == EventSource.MICROSOFT_FILES.value:
-        site = str(config.get("site_url") or "").strip().rstrip("/").casefold()
-        previous = str((before or {}).get("site_url") or "").strip().rstrip("/").casefold()
-        if site and site != previous and not ctx.has(Perm.MCP_MANAGE):
-            message = "Choosing a SharePoint site needs the permission to manage connections"
-            raise AuthorizationError(
-                message=message, details=field_details("event_config.site_url", message)
-            )
-        return
-    if event_source != EventSource.OUTLOOK.value:
-        return
-    mailbox = str(config.get("mailbox") or "").casefold()
-    if not mailbox or mailbox == str((before or {}).get("mailbox") or "").casefold():
-        return
-    if not ctx.has(Perm.MCP_MANAGE):
-        message = "Reading a shared mailbox needs the permission to manage connections"
-        raise AuthorizationError(
-            message=message, details=field_details("event_config.mailbox", message)
-        )
 
 
 _EVENT_OPEN = "<event_content>"
@@ -583,6 +544,7 @@ class AgentTriggerService:
             read.can_manage = can_run and (can_edit or trigger.created_by_user_id == ctx.subject_id)
             reads.append(read)
         await self._mark_spend(list(zip(reads, rows, strict=True)))
+        await self._name_creators(ctx, reads)
         return reads
 
     async def filtered_event(
@@ -693,7 +655,7 @@ class AgentTriggerService:
             self.db,
             organization_id=ctx.organization_id,
             user_id=ctx.user_id,
-            see_all=visible is None,
+            view_scope=PrincipalService.scope_for(ctx, Perm.AGENTS_VIEW),
             shared_ids=visible or [],
             trigger_ids=trigger_ids,
         )
@@ -703,7 +665,9 @@ class AgentTriggerService:
         answers: list[TriggerReadiness] = []
         for read, trigger in zip(reads, rows, strict=True):
             if trigger.created_by_user_id not in creators:
-                creators[trigger.created_by_user_id] = await self._creator_context(trigger)
+                creators[trigger.created_by_user_id] = await PrincipalService(
+                    self.db
+                ).for_trigger_fire(trigger)
             answers.append(
                 TriggerReadiness(
                     trigger_id=trigger.id,
@@ -780,7 +744,7 @@ class AgentTriggerService:
             self.db,
             organization_id=ctx.organization_id,
             user_id=ctx.user_id,
-            see_all=visible is None,
+            view_scope=PrincipalService.scope_for(ctx, Perm.AGENTS_VIEW),
             shared_ids=visible or [],
             skip=skip,
             limit=limit,
@@ -810,6 +774,7 @@ class AgentTriggerService:
             )
             triggers.append(read)
         await self._mark_spend(list(zip(triggers, [row for row, _ in rows], strict=True)))
+        await self._name_creators(ctx, triggers)
         return triggers, total
 
     async def list_portals(self, ctx: AuthContext) -> list[PortalRead]:
@@ -912,7 +877,7 @@ class AgentTriggerService:
                             "needs_authorization"
                             if portal.delivery is DeliveryMode.POLLING
                             and connection.purpose != "account"
-                            and not _covers_read_scopes(
+                            and not portal_catalog.covers_scopes(
                                 portal.read_scopes, connection.granted_scopes or ()
                             )
                             else _connection_state(connection)
@@ -926,8 +891,12 @@ class AgentTriggerService:
                         and portal.key in portal_catalog.MAILBOX_PORTAL_KEYS
                         else None
                     ),
+                    # A native mailbox can back a trigger, but a workflow may
+                    # still need to connect the organization's polling grant.
                     connect_blocked_by=None
-                    if connection is not None and connection.purpose == "account"
+                    if connection is not None
+                    and connection.purpose == "account"
+                    and portal.key not in portal_catalog.MAILBOX_PORTAL_KEYS
                     else _connect_blocked_by(
                         portal, oauth_apps=stored.get(portal.oauth_app_kind or "", 0)
                     ),
@@ -936,6 +905,12 @@ class AgentTriggerService:
                         connection is not None
                         and set(portal.webhook_admin_scopes).issubset(
                             connection.granted_scopes or ()
+                        )
+                    ),
+                    connection_covers_write_scopes=(
+                        connection is not None
+                        and portal_catalog.covers_scopes(
+                            portal.write_scopes, connection.granted_scopes or ()
                         )
                     ),
                     presets=[
@@ -1182,7 +1157,9 @@ class AgentTriggerService:
                                     "connection_id", "This connection is for another service"
                                 )
                     else:
-                        await self.connections.get_org_connection(ctx, data.connection_id)
+                        await self.connections.get_org_connection(
+                            ctx, data.connection_id, for_binding=True
+                        )
                 connection_id = data.connection_id
             else:
                 event_source = data.event_source
@@ -1222,7 +1199,7 @@ class AgentTriggerService:
                 now=now,
                 time_zone=time_zone,
             )
-        _guard_shared_mailbox(ctx, event_source, event_config, before=None)
+        guard_portal_target(ctx, event_source, event_config, before=None)
 
         trigger = await agent_trigger_repo.create(
             self.db,
@@ -1638,7 +1615,7 @@ class AgentTriggerService:
         # nothing - the same shape the cadence-on-event refusal below has.
         if "event_config" in changes and "source_id" not in changes:
             changes["event_config"] = self._validated_event_config(trigger, changes["event_config"])
-            _guard_shared_mailbox(
+            guard_portal_target(
                 ctx, trigger.event_source, changes["event_config"], before=trigger.event_config
             )
 
@@ -1708,6 +1685,15 @@ class AgentTriggerService:
             # posted there or how often - the name heads every post - so another
             # member's edit to anything but its pause stops the post.
             changes["teams_conversation_id"] = None
+        if (
+            "answer_to" not in changes
+            and "delivery_conversation_id" not in changes
+            and not _acts_as_themselves(ctx, trigger.created_by_user_id)
+            and any(field not in _KEEPS_A_GROUP_CHAT for field in data.model_fields_set)
+            and await self._room_of(trigger) is not None
+        ):
+            # A room is the creator's to post in, as a group chat is.
+            changes["answer_to"] = "run_log"
         if "answer_to" in changes or "delivery_conversation_id" in changes:
             answer_to = changes.get("answer_to", trigger.answer_to)
             target = changes.get("delivery_conversation_id", trigger.delivery_conversation_id)
@@ -1782,7 +1768,7 @@ class AgentTriggerService:
         if changes.get("is_active") is True:
             # Admitted as the routine fires, as its creator: whoever resumes it
             # neither lends it their own trust nor narrows it to what they can see.
-            creator = await self._creator_context(updated)
+            creator = await PrincipalService(self.db).for_trigger_fire(updated)
             if creator is None:
                 raise RoutineSourcesRequired()
             await self.sources.require_current(
@@ -1949,8 +1935,11 @@ class AgentTriggerService:
             routine_id=trigger.id,
             routine_kind="trigger",
         )
+        # A one-time routine is named after its task, and the task's agent may have refused
+        # that title. Proactive work does not list these routines, so it need not hear of one.
         if (
-            trigger.created_by_user_id is not None
+            trigger.one_shot is not True
+            and trigger.created_by_user_id is not None
             and await member_repo.get_active(
                 self.db, organization_id=ctx.organization_id, user_id=trigger.created_by_user_id
             )
@@ -2583,7 +2572,7 @@ class AgentTriggerService:
         persist_refresh: bool = False,
     ) -> UUID | None:
         """Snapshot the review usable by the current creator for this event origin."""
-        ctx = await self._creator_context(trigger)
+        ctx = await PrincipalService(self.db).for_trigger_fire(trigger)
         if ctx is None:
             return None
         try:
@@ -2825,7 +2814,7 @@ class AgentTriggerService:
                     self.db, activation_id=wait.id, status="cancelled", reason="routine_changed"
                 )
                 continue
-            ctx = await self._creator_context(trigger)
+            ctx = await PrincipalService(self.db).for_trigger_fire(trigger)
             if ctx is None:
                 await self._disable(trigger, reason="creator_not_active")
                 continue
@@ -3463,7 +3452,7 @@ class AgentTriggerService:
         if await self._stop_for_monthly_budget(trigger):
             logger.info("trigger_fire_skipped_budget", extra={"trigger_id": str(trigger.id)})
             return
-        ctx = await self._creator_context(trigger)
+        ctx = await PrincipalService(self.db).for_trigger_fire(trigger)
         if ctx is None:
             # No *active* membership to take a role from - the creator left the
             # organization, was deactivated, or the user row itself is gone and
@@ -3473,6 +3462,19 @@ class AgentTriggerService:
             return
 
         ctx = replace(ctx, routine_source_policy_id=source_policy_id)
+        try:
+            agent = await self.agents.get(ctx, trigger.agent_id, perm=Perm.AGENTS_RUN)
+        except NotFoundError, AuthorizationError:
+            # The grants-aware pre-check, mirroring the run path's own
+            # `resolve_access`. A creator who kept a role with `agents:run` but
+            # lost the grant on *this* agent is refused here, before a run is
+            # opened - not inside execute(), where the refusal would raise and
+            # the queue would retry it. Before the source review, which re-reads
+            # the agent as the creator too and would otherwise refuse first,
+            # blocking every cadence and asking the owner to review sources.
+            await self._disable(trigger, reason="creator_cannot_run_agent")
+            return
+
         try:
             await self.sources.require_current(ctx, trigger, expected_id=source_policy_id)
         except (AuthorizationError, NotFoundError, BadRequestError) as refusal:
@@ -3504,17 +3506,6 @@ class AgentTriggerService:
                 observed_at=datetime.now(UTC),
             )
             return
-        try:
-            agent = await self.agents.get(ctx, trigger.agent_id, perm=Perm.AGENTS_RUN)
-        except NotFoundError, AuthorizationError:
-            # The grants-aware pre-check, mirroring the run path's own
-            # `resolve_access`. A creator who kept a role with `agents:run` but
-            # lost the grant on *this* agent is refused here, before a run is
-            # opened - not inside execute(), where the refusal would raise and
-            # the queue would retry it.
-            await self._disable(trigger, reason="creator_cannot_run_agent")
-            return
-
         unconfirmed_local_access = False
         try:
             await follow_signed_in_session(self.db, trigger, ctx)
@@ -3636,12 +3627,15 @@ class AgentTriggerService:
 
         from app.services.agent_runner import AgentRunnerService
 
-        message = trigger.prompt
+        # The occurrence a fire is, stable across the job's retries of it: what a
+        # repeating task's copy is keyed by, so each occurrence makes one copy.
+        prompt = trigger.prompt.replace(OCCURRENCE_ID, str(activation_id))
+        message = prompt
         if event_context is not None:
             message = (
                 event_context
                 if trigger.event_prompt_template
-                else _with_event(trigger.prompt, event_context)
+                else _with_event(prompt, event_context)
             )
         # This trigger's tail before the fire opens a run of its own. Every fire ends
         # by stamping `last_run_id` against the run it created, so the run named here
@@ -4058,47 +4052,6 @@ class AgentTriggerService:
                 source_conversation_id=delivered.conversation_id,
             )
 
-    async def _creator_context(self, trigger: AgentTrigger) -> AuthContext | None:
-        """The creator's current authorization context, or None if they are gone.
-
-        Re-resolved every fire, never cached on the row: authority is whatever the
-        creator's membership says *now*, so a role changed yesterday takes effect
-        today. None means there is no membership to take a role from, and the
-        caller disables the trigger.
-
-        `get_active`, not `get`: deactivating a user leaves the membership row in
-        place, so a plain `get` would rebuild the disabled account's old role and
-        keep firing on the schedule (or on a signed delivery the deactivated
-        creator still holds the secret for) even though that account is refused
-        everywhere a person signs in. Only an account that can still sign in may
-        run an agent with nobody at the keyboard.
-        """
-        if trigger.created_by_user_id is None:
-            return None
-        membership = await member_repo.get_active(
-            self.db,
-            organization_id=trigger.organization_id,
-            user_id=trigger.created_by_user_id,
-        )
-        if membership is None:
-            return None
-        return AuthContext(
-            user_id=trigger.created_by_user_id,
-            routine_id=trigger.id,
-            organization_id=trigger.organization_id,
-            role=membership.role,
-            # The creator is the authority a fire runs under, not a memory end-user:
-            # an unattended run reaches no person's store or connections - unless the
-            # creator let this trigger act as them (#2027), and then on the terms
-            # `fired_as_creator` carries to the run.
-            subject_is_publisher_fallback=not trigger.runs_as_creator,
-            fired_as_creator=(
-                cast(Literal["schedule", "event"], trigger.trigger_type)
-                if trigger.runs_as_creator
-                else None
-            ),
-        )
-
     async def _run_chat(self, trigger: AgentTrigger, *, agent_name: str) -> UUID:
         """Give one activation its own private transcript, usable for follow-up work."""
         if trigger.created_by_user_id is None:
@@ -4254,12 +4207,113 @@ class AgentTriggerService:
         if (
             chat is None
             or chat.organization_id != ctx.organization_id
-            or chat.user_id != ctx.user_id
+            or not (
+                await self._may_answer_in_room(ctx, chat)
+                if chat.kind == "room"
+                else chat.user_id == ctx.user_id
+            )
         ):
             raise NotFoundError(
                 message="Conversation not found",
                 details={"delivery_conversation_id": str(conversation_id)},
             )
+
+    async def _may_answer_in_room(self, ctx: AuthContext, room: Conversation) -> bool:
+        """Whether this caller may have a routine's answers read by a room (#3902).
+
+        One of its members may, while it is open for writing. An agent setting a
+        routine up for them may choose only the room it was asked in: picking another
+        would let words it read somewhere decide who reads its answers.
+        """
+        if ctx.user_id is None or room.is_archived:
+            return False
+        if ctx.source_conversation_id not in (None, room.id):
+            return False
+        if not await organization_repo.rooms_enabled(self.db, room.organization_id):
+            return False
+        return (
+            await conversation_member_repo.current(
+                self.db, conversation_id=room.id, user_id=ctx.user_id
+            )
+            is not None
+        )
+
+    async def _room_of(self, trigger: AgentTrigger) -> Conversation | None:
+        """The room a routine answers in, if that is where it answers."""
+        if trigger.answer_to != "conversation" or trigger.delivery_conversation_id is None:
+            return None
+        target = await conversation_repo.get_conversation_by_id(
+            self.db, trigger.delivery_conversation_id, fresh=True
+        )
+        if (
+            target is None
+            or target.kind != "room"
+            or target.organization_id != trigger.organization_id
+        ):
+            return None
+        return target
+
+    async def _deliver_to_room(
+        self, trigger: AgentTrigger, room: Conversation, *, agent: Agent, run: AgentRun, answer: str
+    ) -> AnswerDelivery:
+        """Post a routine's answer in the room its creator chose, for as long as they are in it."""
+        unavailable = AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
+        # The answer was written for the room the routine named when it began. One
+        # chosen since, by whoever edited the routine, gets the next answer.
+        if (run.routine_policy or {}).get("delivers_to") != str(room.id):
+            return unavailable
+        # Held until the message is in, so nobody is removed, and the room not
+        # archived, between being asked about and written to.
+        await room_repo.lock(self.db, room.id, organization_id=trigger.organization_id)
+        current = await agent_trigger_repo.get_by_id(self.db, trigger.id, fresh=True)
+        if (
+            current is None
+            or not current.is_active
+            or (current.ends_at is not None and current.ends_at <= datetime.now(UTC))
+            or agent.status == AgentStatus.ARCHIVED.value
+        ):
+            return unavailable
+        creator = current.created_by_user_id
+        ctx = (
+            None
+            if creator is None
+            else await PrincipalService(self.db).for_deferred_member(
+                organization_id=trigger.organization_id, user_id=creator
+            )
+        )
+        if ctx is None or creator is None or not await self._may_answer_in_room(ctx, room):
+            return unavailable
+        try:
+            await self.agents.get(ctx, agent.id, perm=Perm.AGENTS_RUN)
+        except NotFoundError, AuthorizationError:
+            return unavailable
+        message = await conversation_repo.create_message(
+            self.db,
+            conversation_id=room.id,
+            role="assistant",
+            content=f"**{trigger.name or agent.name}**\n\n{answer}",
+            agent_id=agent.id,
+            run_id=run.id,
+            partial_reason=(
+                None if run.partial_reason is None else PartialReason(run.partial_reason)
+            ),
+        )
+        spawn_after_commit(
+            self.db,
+            chat_room.message(
+                str(room.id),
+                MessageRead.model_validate(message).model_dump(mode="json"),
+                socket="",
+            ),
+            name="routine-room-message",
+        )
+        self._announce_answer(
+            organization_id=trigger.organization_id,
+            owner_user_id=creator,
+            agent_id=agent.id,
+            conversation_id=room.id,
+        )
+        return AnswerDelivery(TriggerDeliveryStatus.DELIVERED, room.id)
 
     async def _stop_for_monthly_budget(self, trigger: AgentTrigger) -> bool:
         """Whether this routine's own monthly budget is used up (#2575).
@@ -4308,6 +4362,23 @@ class AgentTriggerService:
             read.spent_this_month = used
             read.paused_for_budget = used >= (row.monthly_budget_usd or Decimal(0))
 
+    async def _name_creators(self, ctx: AuthContext, reads: list[TriggerRead]) -> None:
+        """Say, on each read, whose routine it is: a member's, or somebody's who left.
+
+        A reader without `members:view` is told only which ones are their own.
+        """
+        sees_members = PrincipalService.holds(ctx, Perm.MEMBERS_VIEW)
+        creators = {read.created_by_user_id for read in reads if read.created_by_user_id}
+        names = await member_repo.get_names_for_users(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_ids=[user_id for user_id in creators if sees_members or user_id == ctx.user_id],
+        )
+        for read in reads:
+            name = names.get(read.created_by_user_id) if read.created_by_user_id else None
+            read.created_by_name = name
+            read.created_by_left = sees_members and name is None
+
     def _announce_answer(
         self, *, organization_id: UUID, owner_user_id: UUID, agent_id: UUID, conversation_id: UUID
     ) -> None:
@@ -4338,6 +4409,9 @@ class AgentTriggerService:
         access loss and database delivery failures are isolated in a savepoint so
         recording the completed fire remains possible.
         """
+        room = None if trigger.result_mode == "inbox" else await self._room_of(trigger)
+        if room is not None:
+            return await self._deliver_to_room(trigger, room, agent=agent, run=run, answer=answer)
         mode = (run.routine_policy or {}).get("chat_mode")
         if mode == "shared":
             return AnswerDelivery(TriggerDeliveryStatus.RUN_LOG, run.conversation_id)
@@ -4350,7 +4424,8 @@ class AgentTriggerService:
         # Runs admitted before chat modes retain their recorded delivery contract.
         if trigger.answer_to == "run_log" or trigger.result_mode == "inbox":
             return AnswerDelivery(TriggerDeliveryStatus.RUN_LOG)
-        if trigger.created_by_user_id is None:
+        recipient_id = trigger.created_by_user_id
+        if recipient_id is None:
             return AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
         opened = False
         try:
@@ -4359,6 +4434,7 @@ class AgentTriggerService:
                 current = await agent_trigger_repo.get_by_id(self.db, trigger.id, fresh=True)
                 if (
                     current is None
+                    or current.created_by_user_id != recipient_id
                     or not current.is_active
                     or (current.ends_at is not None and current.ends_at <= datetime.now(UTC))
                 ):
@@ -4366,18 +4442,12 @@ class AgentTriggerService:
                 admitted_mode = (run.routine_policy or {}).get("result_mode", "report")
                 if (trigger.result_mode == "inbox") != (admitted_mode == "inbox"):
                     return AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
-                membership = await member_repo.get_active(
-                    self.db,
-                    organization_id=trigger.organization_id,
-                    user_id=trigger.created_by_user_id,
+                # Delivery checks the recipient's access, independently of who ran the trigger.
+                ctx = await PrincipalService(self.db).for_deferred_member(
+                    organization_id=current.organization_id, user_id=recipient_id
                 )
-                if membership is None:
+                if ctx is None:
                     return AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
-                ctx = AuthContext(
-                    user_id=trigger.created_by_user_id,
-                    organization_id=trigger.organization_id,
-                    role=membership.role,
-                )
                 accessible_agent = await self.agents.get(ctx, agent.id, perm=Perm.AGENTS_RUN)
                 if accessible_agent.status == AgentStatus.ARCHIVED.value:
                     return AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
@@ -4385,7 +4455,7 @@ class AgentTriggerService:
                 if trigger.answer_to == "primary":
                     target = await PrimaryConversationService(self.db).ensure(
                         organization_id=trigger.organization_id,
-                        user_id=trigger.created_by_user_id,
+                        user_id=recipient_id,
                         agent_id=agent.id,
                         title=agent.name,
                     )
@@ -4400,13 +4470,13 @@ class AgentTriggerService:
                     conversation is None
                     or conversation.is_archived
                     or conversation.organization_id != trigger.organization_id
-                    or conversation.user_id != trigger.created_by_user_id
+                    or conversation.user_id != recipient_id
                 ):
                     return AnswerDelivery(TriggerDeliveryStatus.UNAVAILABLE)
                 await ConversationService(self.db).get_conversation(
                     target,
                     organization_id=trigger.organization_id,
-                    user_id=trigger.created_by_user_id,
+                    user_id=recipient_id,
                     for_write=True,
                     turn=True,
                     include_favourite=False,
@@ -4427,7 +4497,7 @@ class AgentTriggerService:
                 )
                 self._announce_answer(
                     organization_id=trigger.organization_id,
-                    owner_user_id=trigger.created_by_user_id,
+                    owner_user_id=recipient_id,
                     agent_id=agent.id,
                     conversation_id=target,
                 )

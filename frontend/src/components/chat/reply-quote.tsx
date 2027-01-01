@@ -1,8 +1,10 @@
 "use client";
 
+import { markdownAsText } from "@/lib/markdown-text";
 import { CornerUpLeft, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { accountName, namedAccount } from "@/lib/channel-account";
 import { jumpToMessage } from "@/lib/jump-to-message";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores";
@@ -16,18 +18,21 @@ const EXCERPT_CHARS = 280;
 
 /** A message as one short line, the way the server quotes it. */
 export function replyExcerpt(text: string): string {
-  const flat = text.split(/\s+/).filter(Boolean).join(" ");
+  const flat = markdownAsText(text).split(/\s+/).filter(Boolean).join(" ");
   return flat.length <= EXCERPT_CHARS ? flat : `${flat.slice(0, EXCERPT_CHARS)}…`;
 }
 
-/** Who wrote the quoted message: the reader, a teammate, or an agent by its name. */
+/** Who wrote the quoted message: the reader, a teammate, a chat account, or an agent by its name. */
 function useQuotedAuthor(reply: MessageReply, agents: readonly NamedAgent[]) {
   const me = useAuthStore((state) => state.user?.id);
   const t = useTranslations("chat.reply");
+  const tActivity = useTranslations("pages.runs");
   if (reply.role === "assistant") {
     const agent = agents.find((one) => one.id === reply.agentId);
     return { mine: false, name: agent?.name ?? reply.agentName ?? t("theAgent") };
   }
+  const account = accountName(namedAccount(reply, me), tActivity);
+  if (account !== null) return { mine: false, name: account };
   const sender = reply.sender;
   if (sender === undefined || sender.user_id === me) return { mine: true, name: "" };
   return { mine: false, name: sender.name };
@@ -77,7 +82,7 @@ export function ReplyQuote({
           </span>
         </span>
         <span className="text-muted-foreground line-clamp-2 text-xs leading-relaxed break-words">
-          {reply.excerpt}
+          {markdownAsText(reply.excerpt)}
         </span>
       </button>
     </div>
@@ -91,7 +96,10 @@ export function ReplyingTo({ reply, onCancel }: { reply: MessageReply; onCancel:
   const t = useTranslations("chat.reply");
   const author = useQuotedAuthor(reply, []);
   return (
-    <div className="border-foreground/20 bg-foreground/[0.025] mx-3 mt-3 mb-1 flex min-w-0 items-start gap-2.5 rounded-r-lg border-l-2 py-2 pr-1.5 pl-2.5">
+    <div
+      data-reply-preview
+      className="border-foreground/20 bg-foreground/[0.025] mx-3 mt-3 mb-1 flex min-w-0 items-start gap-2.5 rounded-r-lg border-l-2 py-2 pr-1.5 pl-2.5"
+    >
       <CornerUpLeft className="text-muted-foreground mt-0.5 size-3.5 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="text-foreground/85 text-xs leading-5">
@@ -103,7 +111,7 @@ export function ReplyingTo({ reply, onCancel }: { reply: MessageReply; onCancel:
               })}
         </p>
         <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed break-words">
-          {reply.excerpt}
+          {markdownAsText(reply.excerpt)}
         </p>
       </div>
       <button

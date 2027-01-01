@@ -4,13 +4,15 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import en from "../../../../../messages/en.json";
-import uk from "../../../../../messages/uk.json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AgentsPage from "./page";
 import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
 import type { Agent } from "@/types/agents";
+import { loadCatalog } from "@/test-utils/catalogs";
+
+const uk = await loadCatalog("uk");
 
 /**
  * The agents gallery's status filter.
@@ -32,6 +34,8 @@ vi.mock("@/lib/api-client", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The locale-aware router wraps next/navigation's, which this file mocks in part.
+vi.mock("@/lib/locale-navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   // The header's "?" reads the path to decide whether this page has tips.
@@ -271,6 +275,7 @@ describe("the agents gallery filter", () => {
       expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(2),
     );
     const create = screen.getAllByRole("button", { name: "New agent" });
+    expect(create.filter((button) => button.hasAttribute("data-phone-create"))).toHaveLength(1);
     await userEvent.click(create[create.length - 1]!);
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();

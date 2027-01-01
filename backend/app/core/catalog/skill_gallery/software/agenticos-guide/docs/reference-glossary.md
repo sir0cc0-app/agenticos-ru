@@ -14,7 +14,7 @@ rename.
 | Draft | An agent's unpublished changes; nothing outside the Builder sees them | `draft_spec` |
 | Publish | Freeze the draft as a numbered version that every surface runs | `POST /agents/{id}/publish` |
 | Version | One published state of an agent, kept and comparable | `agent_version` |
-| Test panel | The chat beside the Builder that answers as the draft or any version | `is_test` on its runs |
+| Test panel | The chat beside the Builder that answers as the draft or any version | `is_test` on its runs, and on those that try a workflow step on its cases |
 | Instructions | What the agent is told before every conversation | `instructions` |
 | Variables | `{{name}}` in the instructions, filled in when a run starts | `variables` |
 | First messages | What an empty chat offers whoever opens the agent, one click each | `starters` |
@@ -28,9 +28,10 @@ rename.
 | Catch up | Bring a pinned agent or a fork onto main's newest version; only on request, and checked first | `/skills/behind-main` |
 | Context file | Standing knowledge an agent always has, such as a glossary or a policy | `context` |
 | Knowledge base | Documents an agent searches and cites | `collection` |
+| Version (of a document) | One of several files that are the same document at different times. A search reads the current one | `edition`, `document_group` |
 | Knowledge gap | A topic of questions a knowledge base could not answer, grouped by meaning; Improve counts them as **Missing from the knowledge base** | `knowledge_gap_topic` |
 | App | A page an agent publishes, such as a report or a small dashboard | `artifact` |
-| Architect | The assistant in the corner of every page, which can build agents with you | `platform-assistant` |
+| Architect | The optional assistant in the corner of every page, off by default, which can build agents with you | `platform-assistant` |
 | System agent | An agent the platform runs itself, such as a judge, the gap drafter or the gap classifier; listed apart under **System agents** | `kind` other than `agent` |
 | Authoring assistant | Suggests changes to an agent, a skill or a context file from rated-down answers; a person decides each | `authoring` |
 | Suggestion | One proposed change to a draft, accepted, edited or dismissed on its own | `spec_proposal_hunk` |
@@ -44,9 +45,14 @@ rename.
 |---|---|---|
 | Chat | The web conversation with an agent | `conversation` |
 | Channel | Slack, Telegram, Mattermost, Teams, Discord, Matrix or WhatsApp, where people reach an agent | `channel_bot` |
+| Room | A conversation people share by membership, open or private; an agent answers in it when somebody names it with `@`. Not a channel: a channel is another product where people reach an agent | `conversation` with `kind: room`, `/rooms` |
+| Thread | The replies to one message in a room, read in a column beside it | `reply_to_message_id` |
 | Routine | An agent running on its own, on a schedule or an event | `trigger` |
 | Eval suite | A dataset an agent is held to, run on a schedule, on publish or promotion, or after a change | `eval_suite` |
 | Run | One time an agent answered, with its cost and steps | `agent_run` |
+| Platform work | What the platform does for people on its own, such as preparing nightly suggestions, tidying their memory and proposing follow-up questions, and a watch's checks that found nothing; it costs money but does not count as use | `background_usd` |
+| Watch check | One look of an agent through somebody's watch | `watch_check` |
+| Channel reply | A message an agent sent in a channel without being mentioned | `channel_reply` |
 | Environment | A named stage, such as production, pointing at one version | `environment` |
 | Guard | An eval suite an environment requires to pass on a version before it takes it | `guard_suite_ids` |
 | Override | A promotion made past guards that had not passed, with a reason | `override_reason` |
@@ -146,6 +152,7 @@ in [Capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/)
 | Google Sheets | `google_sheets` |
 | Google Docs | `google_docs` |
 | Google Drive | `google_drive` |
+| HTTP files | `http_files` |
 | Google Calendar | `google_calendar` |
 | Gmail | `gmail` |
 | Chat channel lookup | `channel_tools` |
@@ -157,6 +164,7 @@ in [Capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/)
 | Coding agent | `coding_agent` |
 | External ACP agent | `external_acp` |
 | Long conversations | `compaction` |
+| History shelf | `history_shelf` |
 | Computer use | `computer_use` |
 | Context | `context` |
 | Past conversations | `conversation_search` |
@@ -168,7 +176,6 @@ in [Capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/)
 | Memory | `memory_files` |
 | Mirage (virtual terminal) | `mirage` |
 | Planning | `planning` |
-| Projects | `projects` |
 | Work while tools run | `background_tools` |
 | Background topics | `background_tasks` |
 | Watch a command | `monitor` |

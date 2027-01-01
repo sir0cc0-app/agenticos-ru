@@ -56,6 +56,42 @@ describe("RootLayout", () => {
     expect(element.props.lang).toBe("vi");
   });
 
+  it("declares a Simplified Chinese page as Simplified Chinese before hydration", async () => {
+    vi.mocked(getLocale).mockResolvedValue("zh-hans");
+
+    const element = await RootLayout({ children: null });
+
+    expect(element.type).toBe("html");
+    expect(element.props.lang).toBe("zh-hans");
+  });
+
+  it("declares a Traditional Chinese page as Traditional Chinese before hydration", async () => {
+    vi.mocked(getLocale).mockResolvedValue("zh-hant");
+
+    const element = await RootLayout({ children: null });
+
+    expect(element.type).toBe("html");
+    expect(element.props.lang).toBe("zh-hant");
+  });
+
+  it("declares an Italian page as Italian before hydration", async () => {
+    vi.mocked(getLocale).mockResolvedValue("it");
+
+    const element = await RootLayout({ children: null });
+
+    expect(element.type).toBe("html");
+    expect(element.props.lang).toBe("it");
+  });
+
+  it("declares a Romanian page as Romanian before hydration", async () => {
+    vi.mocked(getLocale).mockResolvedValue("ro");
+
+    const element = await RootLayout({ children: null });
+
+    expect(element.type).toBe("html");
+    expect(element.props.lang).toBe("ro");
+  });
+
   it("declares an English page as English", async () => {
     vi.mocked(getLocale).mockResolvedValue("en");
 

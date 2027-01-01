@@ -6,6 +6,7 @@ on API shutdown; they are an enhancement, never a reason to delay an answer.
 
 import asyncio
 import logging
+from dataclasses import replace
 from uuid import UUID
 
 from pydantic_ai import Agent
@@ -26,16 +27,17 @@ from app.agents.capabilities.guardrails import (
 )
 from app.agents.deps import AgentDeps
 from app.agents.failures import run_failure_summary
-from app.agents.observability import inherited_instrumentation
+from app.agents.observability import inherited_instrumentation, run_span
 from app.agents.spec import AgentSpec
 from app.core.background import spawn_after_commit
 from app.core.exceptions import AppException
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import Perm
 from app.db.models.agent_run import RunStatus, RunSurface
 from app.db.session import get_db_context
-from app.repositories import agent_repo, agent_run_repo, conversation_repo, member_repo, user_repo
+from app.repositories import agent_repo, agent_run_repo, conversation_repo
 from app.services import chat_room
 from app.services.agent_runner import AgentRunnerService, PreparedRun
+from app.services.authz import PrincipalService
 from app.services.channels.base import IncomingMessage
 from app.services.conversation import ConversationService
 from app.services.run_heartbeat import run_heartbeat
@@ -55,20 +57,44 @@ def model_profile(spec: AgentSpec) -> UUID | None:
     return None
 
 
-def queue_next_steps(db: AsyncSession, message_id: UUID, organization_id: UUID) -> None:
-    """Both transcript writers defer the same ID-only handoff until commit."""
+def queue_next_steps(
+    db: AsyncSession,
+    message_id: UUID,
+    organization_id: UUID,
+    *,
+    impersonated: bool = False,
+    public_origin: bool = False,
+) -> None:
+    """Both transcript writers defer the same handoff until commit.
+
+    `impersonated` and `public_origin` are the answered run's own terms. The run
+    row does not store them, and without them the suggestions would be made for
+    its recorded member, who may not have asked anything.
+    """
     spawn_after_commit(
-        db, write_next_steps(message_id, organization_id), name=f"next-steps:{message_id}"
+        db,
+        write_next_steps(
+            message_id, organization_id, impersonated=impersonated, public_origin=public_origin
+        ),
+        name=f"next-steps:{message_id}",
     )
 
 
-async def write_next_steps(message_id: UUID, organization_id: UUID) -> None:
-    """Best-effort, bounded post-commit work carrying identifiers only."""
+async def write_next_steps(
+    message_id: UUID,
+    organization_id: UUID,
+    *,
+    impersonated: bool = False,
+    public_origin: bool = False,
+) -> None:
+    """Best-effort, bounded post-commit work carrying identifiers and the run's terms."""
     if suggestion_slots.locked():
         logger.info("next_steps_skipped_at_capacity")
         return
     async with suggestion_slots, get_db_context() as db:
-        await FollowUpService(db).write(message_id, organization_id)
+        await FollowUpService(db).write(
+            message_id, organization_id, impersonated=impersonated, public_origin=public_origin
+        )
 
 
 def _helper(prepared: PreparedRun) -> Agent[AgentDeps, _Steps]:
@@ -106,7 +132,13 @@ class FollowUpService:
         self.db = db
 
     async def write(
-        self, message_id: UUID, organization_id: UUID, *, channel: IncomingMessage | None = None
+        self,
+        message_id: UUID,
+        organization_id: UUID,
+        *,
+        channel: IncomingMessage | None = None,
+        impersonated: bool = False,
+        public_origin: bool = False,
     ) -> list[str]:
         message = await conversation_repo.get_message_by_id(self.db, message_id)
         if message is None or message.role != "assistant" or message.run_id is None:
@@ -133,6 +165,7 @@ class FollowUpService:
                 RunSurface.DISCORD,
                 RunSurface.MATRIX,
                 RunSurface.WHATSAPP,
+                RunSurface.ZALO,
                 RunSurface.GOOGLE_CHAT,
             }
             and channel is None
@@ -160,17 +193,13 @@ class FollowUpService:
             stored = None if version is None else version.spec
         if stored is None or (profile := model_profile(AgentSpec.model_validate(stored))) is None:
             return []
-        membership = await member_repo.get_active(
-            self.db, organization_id=organization_id, user_id=parent.user_id
+        deferred = await PrincipalService(self.db).for_deferred_member(
+            organization_id=organization_id, user_id=parent.user_id
         )
-        user = await user_repo.get_by_id(self.db, parent.user_id)
-        if membership is None or user is None or not user.is_active:
+        if deferred is None:
             return []
-        ctx = AuthContext(
-            user_id=user.id,
-            organization_id=organization_id,
-            role=membership.role,
-            is_app_admin=user.is_app_admin,
+        ctx = replace(
+            deferred,
             subject_is_publisher_fallback=parent.initiated_by_publisher_fallback,
             key_scopes=None
             if parent.key_scopes is None
@@ -208,6 +237,8 @@ class FollowUpService:
                 environment_id=parent.environment_id,
                 test=parent.is_test,
                 source_run=parent,
+                impersonated=impersonated,
+                public_origin=public_origin,
             )
         except AppException:
             logger.info("next_steps_model_unavailable", exc_info=True)
@@ -230,6 +261,12 @@ class FollowUpService:
         return []
 
     async def _generate(
+        self, runner: AgentRunnerService, prepared: PreparedRun, prompt: str, answer: str
+    ) -> list[str]:
+        with run_span(prepared.run.id, prepared.built.agent.instrument):
+            return await self._generate_in_span(runner, prepared, prompt, answer)
+
+    async def _generate_in_span(
         self, runner: AgentRunnerService, prepared: PreparedRun, prompt: str, answer: str
     ) -> list[str]:
         status = RunStatus.FAILED

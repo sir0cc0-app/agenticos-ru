@@ -238,6 +238,38 @@ def test_every_refusal_the_route_names_has_a_sentence():
         assert f"    {reason}: " in RENDERED
 
 
+def test_a_setting_the_server_refuses_on_reads_as_unavailable_not_as_try_again():
+    """`not_configured` and `not_json` are the deployment's settings: telling the
+    visitor to try again would fail the same way. A provider's own error still says
+    to retry, and so does a reason the widget does not know."""
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover - CI includes node
+        pytest.skip("node is not installed")
+    reasons = RENDERED.split("  var SERVER_REASONS = ", 1)[1].split(";", 1)[0]
+    function = (
+        "function refusalReason"
+        + RENDERED.split("function refusalReason", 1)[1].split("\n  }\n", 1)[0]
+        + "\n  }"
+    )
+    script = """
+const assert = require("node:assert/strict");
+var SERVER_REASONS = __REASONS__;
+__FUNCTION__
+function refused(status, reason) {
+  return refusalReason(status, { error: { details: reason ? { reason: reason } : {} } });
+}
+assert.equal(refused(503, "not_json"), "unavailable");
+assert.equal(refused(503, "not_configured"), "unavailable");
+assert.equal(refused(404, null), "unavailable");
+assert.equal(refused(503, "provider_error"), "provider_error");
+assert.equal(refused(503, "timeout"), "timeout");
+assert.equal(refused(503, "novel"), "provider_error");
+assert.equal(refusalReason(502, null), "provider_error");
+""".replace("__REASONS__", reasons).replace("__FUNCTION__", function)
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
 def test_reduced_motion_holds_the_level_still():
     assert "prefers-reduced-motion: reduce" in RENDERED
 
@@ -369,5 +401,37 @@ assert.equal(ask("My next question"), true);
 assert.equal(log.scrollTop, 2200);
 assert.equal(sent.length, 1);
 """.replace("__FOLLOW__", follow).replace("__ASK__", ask)
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_replaced_response_takes_back_only_what_it_wrote():
+    """What the turn said before the request began stays; the replaced draft goes."""
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover - CI includes node
+        pytest.skip("node is not installed")
+    handler = RENDERED.split("socket.onmessage = function (event) {", 1)[1].split("\n      };", 1)[
+        0
+    ]
+    script = """
+const assert = require("node:assert/strict");
+var turn = null;
+var drawn = [];
+function current() { if (!turn) turn = { answer: "", chips: {} }; return turn; }
+function draw(t) { drawn.push(t.answer); }
+function settleSteps() {}
+function onmessage(type, data) {
+  var event = { data: JSON.stringify({ type: type, data: data }) };
+  __HANDLER__
+}
+onmessage("model_request_start", {});
+onmessage("text_delta", { content: "Before the tool. " });
+onmessage("model_request_start", {});
+onmessage("text_delta", { content: "A draft" });
+onmessage("response_replaced", { attempt: 2 });
+assert.equal(turn.answer, "Before the tool. ");
+onmessage("text_delta", { content: "The answer." });
+assert.equal(turn.answer, "Before the tool. The answer.");
+""".replace("__HANDLER__", handler)
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr

@@ -14,8 +14,9 @@ from app.db.models.group import Group, GroupMember
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.task_board import TaskBoard, TaskLink
 from app.db.models.user import User
-from app.schemas.task import BoardEnsure, TaskCreate, TaskUpdate
+from app.schemas.task import BoardEnsure, TaskCopy, TaskCreate, TaskUpdate
 from app.schemas.virtual_table import ColumnInput, RecordUpdate, SchemaUpdate, TableUpdate
+from app.services.authz import PrincipalService
 from app.services.task_execution import TaskExecution
 from app.services.tasks import TaskLifecycle, TaskService
 from app.services.virtual_tables import VirtualTableService
@@ -554,6 +555,7 @@ async def test_handoff_moves_attention_without_leaking_the_previous_owners_priva
     assert (await db.get(Outcome, old_case)).status == "resolved"
     new_case = await db.get(Outcome, link.outcome_id)
     assert new_case.user_id == data.users[0].id and new_case.source_conversation_id == chat.id
+    assert new_case.context_url == f"/chat?id={chat.id}"
 
 
 async def test_restoring_a_muted_task_case_reopens_the_task_without_replaying_notifications(
@@ -754,7 +756,9 @@ async def test_project_use_does_not_grant_operator_table_edits(db: AsyncSession)
     operator = AuthContext(
         user_id=data.users[1].id, organization_id=data.org.id, role=OrgRoleName.OPERATOR
     )
-    assert operator.has(Perm.PROJECTS_USE) and not operator.has(Perm.TABLES_EDIT)
+    assert PrincipalService.holds(operator, Perm.PROJECTS_USE) and not PrincipalService.holds(
+        operator, Perm.TABLES_EDIT
+    )
     assert (await service.get(operator, task.id)).id == task.id
     table = await db.get(TaskBoard, task.board_id)
     tables = VirtualTableService(db)
@@ -1439,7 +1443,7 @@ async def test_assignee_picker_reads_every_page_and_refuses_a_noneditable_manage
 ):
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.services import access, tasks
+    from app.services import tasks
 
     data = await world(db)
     ctx = data.contexts[0]
@@ -1451,7 +1455,7 @@ async def test_assignee_picker_reads_every_page_and_refuses_a_noneditable_manage
     ]
     listing = AsyncMock(side_effect=[members[:100], members[100:]])
     monkeypatch.setattr(tasks.member_repo, "list_for_org", listing)
-    monkeypatch.setattr(access, "member_context", AsyncMock(return_value=ctx))
+    monkeypatch.setattr(PrincipalService, "for_member", AsyncMock(return_value=ctx))
     assert len(await service.assignee_options(ctx, board.table_id)) == 101
     assert listing.await_args.kwargs["skip"] == 100
     monkeypatch.setattr(tasks, "board_allows", AsyncMock(return_value=False))
@@ -2019,3 +2023,82 @@ async def test_approval_preflight_cannot_release_a_write_after_the_record_change
             RecordUpdate(expected_revision=task.revision, values=values),
         )
     assert (await service.get(data.contexts[0], task.id)).description != "Edited notes"
+
+
+async def test_due_tasks_are_filtered_in_the_query_past_older_closed_ones(
+    db: AsyncSession,
+) -> None:
+    data = await world(db)
+    me = data.contexts[0]
+    service = TaskService(db)
+    now = datetime.now(UTC)
+    # Older closed tasks first: a page read before filtering would hold only these.
+    for n in range(3):
+        await service.create(
+            me, TaskCreate(title=f"Closed {n}", status="done", due_at=now - timedelta(days=9))
+        )
+    await service.create(
+        me, TaskCreate(title="Dropped", status="cancelled", due_at=now - timedelta(days=8))
+    )
+    await service.create(me, TaskCreate(title="Next week", due_at=now + timedelta(days=7)))
+    await service.create(me, TaskCreate(title="Undated"))
+    await service.create(me, TaskCreate(title="Today", due_at=now - timedelta(hours=1)))
+    await service.create(me, TaskCreate(title="Overdue", due_at=now - timedelta(days=2)))
+    board = await service.ensure_board(me, BoardEnsure())
+    tomorrow = now + timedelta(days=1)
+
+    soon = await service.due_before(me, board.table_id, tomorrow, limit=1)
+    assert [task.title for task in soon.items] == ["Overdue"]
+    assert soon.has_more
+
+    everything = await service.due_before(me, board.table_id, tomorrow, limit=10)
+    assert [task.title for task in everything.items] == ["Overdue", "Today"]
+    assert not everything.has_more
+
+    # On a shared board, only the tasks given to the person.
+    for title, person in (("Theirs", data.users[1]), ("Mine", data.users[0])):
+        await service.create(
+            me,
+            TaskCreate(
+                title=title,
+                scope="organization",
+                due_at=now - timedelta(hours=2),
+                assignee_user_id=person.id,
+            ),
+        )
+    shared = await service.ensure_board(me, BoardEnsure(scope="organization"))
+    assigned = await service.due_before(
+        me, shared.table_id, tomorrow, assignee_user_id=me.user_id, limit=10
+    )
+    assert [task.title for task in assigned.items] == ["Mine"]
+
+
+@pytest.mark.security
+async def test_a_copy_is_made_from_the_task_itself_once_per_external_id(db: AsyncSession) -> None:
+    data = await world(db)
+    me = data.contexts[0]
+    service = TaskService(db)
+    source = await service.create(
+        me,
+        TaskCreate(
+            title="Send the weekly report",
+            description="Numbers from the Monday sheet.",
+            status="done",
+        ),
+    )
+    before = datetime.now(UTC)
+
+    copy = await service.copy(me, source.id, TaskCopy(external_id="repeat:1", due_in_days=2))
+    again = await service.copy(me, source.id, TaskCopy(external_id="repeat:1", due_in_days=2))
+
+    assert copy.id != source.id and again.id == copy.id
+    assert (copy.title, copy.description, copy.status) == (
+        "Send the weekly report",
+        "Numbers from the Monday sheet.",
+        "planned",
+    )
+    assert (copy.board_id, copy.assignee_user_id) == (source.board_id, source.assignee_user_id)
+    assert copy.due_at is not None and copy.due_at - before >= timedelta(days=2)
+    # Another member cannot reach a private task to copy it.
+    with pytest.raises(NotFoundError):
+        await service.copy(data.contexts[1], source.id, TaskCopy(external_id="repeat:2"))

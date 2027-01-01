@@ -67,6 +67,7 @@ const RUN = {
   agent_version_id: null,
   user_id: null,
   surface: "web",
+  surface_name: "web",
   status: "completed",
   model_label: "claude-sonnet-4-5",
   provider: "anthropic",
@@ -188,6 +189,20 @@ describe("the open tab in the URL", () => {
     );
   });
 
+  it("opens existing RAG links inside Runs and returns to agent runs", async () => {
+    serve(["runs:view"]);
+    arriveAt("tab=rag");
+    render(<RunsPage />, { wrapper });
+    expect(await screen.findByRole("button", { name: "RAG & summaries" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(tab(/^Runs/)).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("combobox", { name: "Operation" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Agent runs" }));
+    expect(url().searchParams.get("tab")).toBeNull();
+  });
+
   it("opens the run history for a link naming a tab the reader may not open", async () => {
     // A blank page under a live strip is what the alternative looks like: a
     // selected value with no trigger and no content.
@@ -202,6 +217,27 @@ describe("the open tab in the URL", () => {
     );
     expect(screen.queryByRole("tab", { name: /Approvals/ })).toBeNull();
     expect(url().searchParams.get("tab")).toBeNull();
+  });
+
+  it("keeps a revoked approval link visible until the reader dismisses the notice", async () => {
+    serve(["runs:view"]);
+    arriveAt("tab=approvals&approval=ap-1&approvalRun=run-1&agent=a-1");
+
+    render(<RunsPage />, { wrapper });
+
+    const dialog = await screen.findByRole("dialog", { name: "Review approval" });
+    expect(dialog).toHaveTextContent("This request has expired or is no longer available.");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(vi.mocked(apiClient.get).mock.calls.some(([route]) => route === "/approvals")).toBe(
+      false,
+    );
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(url().search).toBe("?agent=a-1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(tab(/^Runs/)).toHaveAttribute("aria-selected", "true");
+    expect(apiClient.post).not.toHaveBeenCalled();
   });
 
   it("opens a workflow approval directly assigned to a reader without the tool queue permission", async () => {
@@ -296,6 +332,42 @@ describe("the open tab in the URL", () => {
 
     expect(url().searchParams.get("tab")).toBe("spend");
     expect(tab(/^Spend/)).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("the slice of the bill in the URL", () => {
+  const slice = (name: string) => screen.findByRole("radio", { name });
+
+  it("opens the people for a link that names them", async () => {
+    serve(["runs:view"]);
+    arriveAt("tab=spend&by=person");
+
+    render(<RunsPage />, { wrapper });
+
+    expect(await slice("By person")).toBeChecked();
+  });
+
+  it("writes the slice a reader picks, and nothing for the first one", async () => {
+    serve(["runs:view"]);
+    arriveAt("tab=spend");
+
+    render(<RunsPage />, { wrapper });
+    await userEvent.click(await slice("By provider"));
+    expect(url().searchParams.get("by")).toBe("provider");
+    expect(await slice("By provider")).toBeChecked();
+
+    await userEvent.click(await slice("By agent"));
+    expect(url().searchParams.get("by")).toBeNull();
+  });
+
+  it("leaves with the tab it belongs to", async () => {
+    serve(["runs:view"]);
+    arriveAt("tab=spend&by=person");
+
+    render(<RunsPage />, { wrapper });
+    await userEvent.click(await screen.findByRole("tab", { name: /^Runs/ }));
+
+    expect(url().searchParams.get("by")).toBeNull();
   });
 });
 

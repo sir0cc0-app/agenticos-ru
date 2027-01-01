@@ -82,15 +82,23 @@ async def update_organization(
     service: OrganizationSvc,
     ctx: PathOrgAuth,
 ) -> Any:
-    """Update organization name, avatar or speech-to-text default. Requires Admin or Owner role.
+    """Update organization settings.
+
+    `rooms_enabled` requires `org:settings`. Turning it off suspends access to
+    Rooms, Global and direct messages and keeps their history for re-enabling.
 
     The speech-to-text default - `speech_to_text_provider`,
-    `speech_to_text_model`, `speech_to_text_secret_id`, `speech_to_text_language`
-    and `dictation_max_seconds` - is checked together, and only when one of its
+    `speech_to_text_model`, `speech_to_text_secret_id`,
+    `speech_to_text_service_id`, `speech_to_text_language` and
+    `dictation_max_seconds` - is checked together, and only when one of its
     fields is in the request: the pair is both or neither and one the
     speech-to-text catalog offers, and the language must be one transcription
-    accepts. No pair is needed here, because an agent may carry its own. A
-    refusal names the field it is about.
+    accepts. A vendor's pair names a key; `openai_compatible` names a `speech`
+    service connection in `speech_to_text_service_id` instead, and one that
+    carries a key needs `connections:view`. No pair is needed here, because an
+    agent may carry its own. A refusal names the field it is about. One that a
+    concurrent request beats to naming another server is refused with 409
+    `CONCURRENT_CHANGE`, nothing saved, and may be retried.
     """
     if data.require_mfa is not None:
         org = await service.update(
@@ -99,10 +107,15 @@ async def update_organization(
             requester_id=ctx.subject_id,
             key_scopes=ctx.key_scopes,
             mfa_verified=getattr(request.state, "mfa_verified", False),
+            authority=ctx,
         )
     else:
         org = await service.update(
-            org_id, data, requester_id=ctx.subject_id, key_scopes=ctx.key_scopes
+            org_id,
+            data,
+            requester_id=ctx.subject_id,
+            key_scopes=ctx.key_scopes,
+            authority=ctx,
         )
     return await service.read_for_user(org.id, ctx.subject_id)
 
@@ -119,7 +132,7 @@ async def get_organization_retention(
     what the deployment allows - a page showing only the last cannot explain why
     the number it displays is not the number somebody typed.
     """
-    return await service.read(org_id, requester_id=ctx.subject_id)
+    return await service.read(org_id, requester_id=ctx.subject_id, authority=ctx)
 
 
 @router.put("/{org_id}/retention", response_model=RetentionRead, dependencies=[PUBLIC, _SETTINGS])
@@ -130,7 +143,7 @@ async def set_organization_retention(
     ctx: PathOrgAuth,
 ) -> Any:
     """Set what this organization keeps. Requires Admin or Owner role."""
-    return await service.update(org_id, data, actor_user_id=ctx.subject_id)
+    return await service.update(org_id, data, actor_user_id=ctx.subject_id, authority=ctx)
 
 
 @router.delete(

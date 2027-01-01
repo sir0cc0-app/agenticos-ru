@@ -14,6 +14,7 @@ rest back with their attempt, and exits.
 
 import argparse
 import asyncio
+import gc
 import logging
 import os
 import secrets
@@ -58,6 +59,7 @@ def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
                 handlers="app.worker.handlers:ingest",
                 memory_limit_bytes=settings.WORKER_INGEST_MEMORY_MB * 2**20,
                 max_jobs=settings.WORKER_INGEST_MAX_JOBS,
+                idle_timeout=settings.WORKER_INGEST_IDLE_SECONDS or None,
             )
         elif pool is Pool.AGENT:
             executors[pool] = InProcessExecutor(
@@ -126,8 +128,12 @@ async def serve(pools: list[Pool]) -> None:
                 # does not enter the API lifespan, so it owns this server until
                 # every in-process run has drained.
                 await services.enter_async_context(serve_platform_mcp(app, app.state))
+            # A full garbage collection stops every job on this loop while it walks
+            # everything alive, and what is imported by now lives as long as the process.
+            gc.freeze()
             await worker.run(stop)
     finally:
+        gc.unfreeze()
         await close_db()
     logger.info("background_worker_stopped")
 

@@ -43,12 +43,21 @@ export async function listRunHistory(query: RunHistoryQuery): Promise<WorkflowRu
     limit: String(RUN_HISTORY_PAGE),
   };
   if (query.workflowId !== undefined) params["workflow_id"] = query.workflowId;
-  if (query.status !== undefined) params["status"] = query.status;
+  const { status } = query;
+  if (typeof status === "string") params["status"] = status;
   if (query.mode !== undefined) params["mode"] = query.mode;
   if (query.stepTest !== undefined) params["step_test"] = String(query.stepTest);
   if (query.triggeredBy !== undefined) params["triggered_by"] = query.triggeredBy;
   if (query.createdAfter !== undefined) params["created_after"] = query.createdAfter;
-  return apiClient.get<WorkflowRunList>(ROOT, { params });
+  return apiClient.get<WorkflowRunList>(ROOT, {
+    params:
+      status === undefined || typeof status === "string"
+        ? params
+        : [
+            ...Object.entries(params),
+            ...status.map((value): [string, string] => ["status", value]),
+          ],
+  });
 }
 
 /** Run again what a run ran, from where it stopped. */
@@ -63,6 +72,11 @@ export async function resolveWorkflowRunStep(
   choice: StepChoice,
 ): Promise<WorkflowRunRead> {
   return apiClient.post<WorkflowRunRead>(`${ROOT}/${runId}/steps/${nodeRunId}/rerun`, { choice });
+}
+
+/** Ask the agent a step is running to stop. The step settles once its worker lets go. */
+export async function stopStepAgent(runId: string, nodeRunId: string): Promise<WorkflowRunRead> {
+  return apiClient.post<WorkflowRunRead>(`${ROOT}/${runId}/steps/${nodeRunId}/stop`);
 }
 
 export async function getWorkflowRun(runId: string): Promise<WorkflowRunRead> {

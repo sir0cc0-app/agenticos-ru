@@ -16,10 +16,12 @@ import { createTranslator } from "next-intl";
 
 import type { Translate } from "./agent-step-captions";
 import messages from "../../messages/en.json";
-import plMessages from "../../messages/pl.json";
 // Shared with the backend `tool_prefix` test, so the two normalisers cannot drift
 // apart behind two hand-copied expectation lists (#545, the #144 shape).
 import prefixCases from "./mcp-tool-prefix.cases.json";
+import { loadCatalog } from "@/test-utils/catalogs";
+
+const plMessages = await loadCatalog("pl");
 
 /**
  * The real `chat.tools` messages: a step's wording is what these tests are about, and
@@ -74,6 +76,7 @@ describe("the line for one tool call", () => {
     );
     // Project results carry scoped metadata, not the sandbox's command-output contract.
     expect(isWorkspaceTool("read_project_file")).toBe(false);
+    expect(isWorkspaceTool("inspect_current_project_csv")).toBe(false);
     expect(isWorkspaceTool("write_project_file")).toBe(false);
   });
 

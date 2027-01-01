@@ -48,6 +48,8 @@ from app.agents.capabilities.skills import SAFE_SKILL_TOOLS, Skills
 from app.agents.capabilities.web_research import WebResearch, WebResearchConfig
 from app.agents.hand_off import HAND_OFF_TOOL
 from app.agents.pass_turn import PASS_TURN
+from app.agents.room_poll import START_POLL
+from app.agents.room_reader import OPEN_ROOM_FILE, READ_ROOM
 from app.agents.subagent_runtime import (
     SUBAGENT_RUNTIME_RESOURCE,
     DynamicSpecialists,
@@ -55,7 +57,7 @@ from app.agents.subagent_runtime import (
     SubagentRuntime,
 )
 from app.core.exceptions import BadRequestError
-from app.core.secret_kinds import ApiKeySecret, SecretKind, StorableSecret
+from app.core.secret_kinds import ApiKeySecret, HttpCredentialSecret, SecretKind, StorableSecret
 from app.services.agent_registry import DEFAULT_GRANTED_SCOPES
 from app.services.capability_contracts import probe_context, real_tool_definition
 
@@ -168,7 +170,7 @@ class TestToolDeclarations:
         # Any object at all: `channel_tools` builds when a run is in a channel
         # and contributes nothing when it is not, and this test is about the
         # names it offers rather than what a platform answers.
-        CHANNEL_DIRECTORY_RESOURCE: SimpleNamespace(),
+        CHANNEL_DIRECTORY_RESOURCE: SimpleNamespace(adapter=SimpleNamespace(platform="slack")),
         "channel_actions": SimpleNamespace(),
         # The folders the runner resolved; one scratch folder needs no credential.
         MIRAGE_MOUNTS_RESOURCE: ResolvedTerminal(
@@ -281,6 +283,10 @@ class TestToolDeclarations:
 
     CONFIGS: dict[str, dict[str, Any]] = {
         "external_acp": {"agent_id": "test-agent"},
+        "http_files": {
+            "download_folder": "https://example.com/files/",
+            "upload_url": "https://example.com/upload",
+        },
         "phone_calls": {"endpoint_id": "00000000-0000-4000-8000-000000000001"},
         # The only capability whose *tools* are configuration rather than a fixed
         # list: a binding names which lookups it allows, so the widest
@@ -298,6 +304,8 @@ class TestToolDeclarations:
         # checklist) offers the six core tools and would hide the other three from
         # the comparison rather than check them.
         "planning": {"enable_subtasks": True},
+        # `read_document` is offered only when this is set.
+        "knowledge": {"read_documents": True},
         # A terminal has no default folder; one scratch folder is the least it
         # mounts, and its seven tools are the same whatever is mounted.
         "mirage": {"mounts": [{"path": "/scratch/", "backend": "ram", "mode": "write"}]},
@@ -345,15 +353,16 @@ class TestToolDeclarations:
 
         The parallel of `RESOURCES`: a capability that cannot build without a
         credential is given one here, so the drift check goes through `build()`
-        for it too rather than skipping it. Only `API_KEY` is handled because it
-        is the only kind any capability requires unconditionally; another kind
-        arriving unconditionally should fail here loudly rather than be skipped.
+        for it too. A new required kind needs its own stand-in.
         """
         requirement = definition.secret
         if requirement is None or not definition.needs_secret(definition.validate_config(config)):
             return None, {}
-        assert requirement.kind is SecretKind.API_KEY, definition.id
         secret_id = uuid4()
+        if requirement.kind is SecretKind.HTTP_CREDENTIAL:
+            secret = HttpCredentialSecret(token="test-key", origins=("https://example.com",))
+            return secret_id, {secret_id: secret}
+        assert requirement.kind is SecretKind.API_KEY, definition.id
         return secret_id, {secret_id: ApiKeySecret(api_key="test-key")}
 
     def test_no_capability_escapes_the_drift_check(self):
@@ -528,7 +537,7 @@ class TestEffectiveTools:
 
     def test_a_rename_keeps_the_id_and_the_declared_description(self):
         """Half an override is an override: the other half falls back to code."""
-        tool, _picture = get("knowledge").effective_tools(
+        tool, *_others = get("knowledge").effective_tools(
             {"search_documents": ToolOverride(name="search_refund_policy")}
         )
 
@@ -548,7 +557,7 @@ class TestEffectiveTools:
         assert shared.always_requires_approval
 
     def test_a_reworded_description_keeps_the_declared_name(self):
-        tool, _picture = get("knowledge").effective_tools(
+        tool, *_others = get("knowledge").effective_tools(
             {"search_documents": ToolOverride(description="Look up the refund policy.")}
         )
 
@@ -582,6 +591,9 @@ class TestReadOnlyDeclarations:
             ("google_calendar", "google_calendar_update_event"),
             ("google_drive", "google_drive_copy_file"),
             ("google_drive", "google_drive_upload_file"),
+            ("http_files", "download_project_file"),
+            ("http_files", "download_project_files"),
+            ("http_files", "upload_project_file"),
             ("google_docs", "google_docs_create"),
             ("google_docs", "google_docs_batch_update"),
             ("google_sheets", "google_sheets_create"),
@@ -680,6 +692,7 @@ class TestReadOnlyDeclarations:
             ("image_generation", "generate_image"),
             ("text_to_speech", "generate_speech"),
             ("follow_ups", "suggest_next_steps"),
+            ("follow_ups", "offer_buttons"),
             ("follow_ups", "propose_setup"),
             ("video_generation", "generate_video"),
             ("memory_files", "write_memory"),
@@ -688,8 +701,6 @@ class TestReadOnlyDeclarations:
             ("sandbox", "write_file"),
             ("sandbox", "edit_file"),
             ("sandbox", "execute"),
-            ("projects", "write_project_file"),
-            ("projects", "transfer_project_file"),
             ("visuals", "draw"),
             ("visuals", "revise_visual"),
             ("visuals", "read_visual"),
@@ -1316,7 +1327,12 @@ class TestFrontendToolCatalog:
         source = CATALOG_PATH.read_text(encoding="utf-8")
         start = source.index("export const CHAT_TOOLS")
         body = source[source.index("{", start) : source.index("\n};", start)]
-        assert re.findall(r"^  ([a-z][a-z0-9_]*): \{", body, flags=re.MULTILINE) == [PASS_TURN]
+        assert re.findall(r"^  ([a-z][a-z0-9_]*): \{", body, flags=re.MULTILINE) == [
+            PASS_TURN,
+            START_POLL,
+            READ_ROOM,
+            OPEN_ROOM_FILE,
+        ]
 
 
 def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
@@ -1334,6 +1350,7 @@ def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
     assert by_support == {
         "hand_off": {
             "sandbox",
+            "http_files",
             "browser_use",
             "mirage",
             "computer_use",

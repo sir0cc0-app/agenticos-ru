@@ -28,6 +28,7 @@ import {
   FormField,
   Input,
   Label,
+  Switch,
   Textarea,
 } from "@/components/ui";
 import { ContextHelp } from "@/components/ui/context-help";
@@ -35,7 +36,12 @@ import { MoreOptions } from "@/components/ui/more-options";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { submitFailure } from "@/lib/api-error";
 import { DIALOG_BODY, DIALOG_COLUMN, DIALOG_FORM } from "@/lib/dialog-sizes";
-import { INGESTION_FORM_FIELDS, ingestionProblems, sameIngestion } from "@/lib/ingestion-config";
+import {
+  INGESTION_FORM_FIELDS,
+  ingestionProblems,
+  isConnectedParser,
+  sameIngestion,
+} from "@/lib/ingestion-config";
 import { cn } from "@/lib/utils";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import type { IngestionConfig, KnowledgeBase, KnowledgeBaseUpdateInput } from "@/types";
@@ -75,9 +81,11 @@ export function EditKBDialog({
   const t = useTranslations("kb");
   const tScope = useTranslations("pages.kb");
   const tErrors = useTranslations("errors");
+  const tVersions = useTranslations("editions");
   const [opening] = useState(kb);
   const [name, setName] = useState(kb.name);
   const [description, setDescription] = useState(kb.description ?? "");
+  const [versions, setVersions] = useState(kb.editions_enabled);
   const [ingestion, setIngestion] = useState<IngestionConfig>(kb.ingestion_config);
   const [draftInvalid, setDraftInvalid] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -94,22 +102,23 @@ export function EditKBDialog({
       }
     : {};
   // Only a change to parsing needs a parser: an imported snapshot may hold a
-  // Docling configuration with no connection, and a rename must not wait on one.
-  const doclingUnconnected =
-    ingestionChanged && ingestion.pdf_parser === "docling" && !ingestion.docling_connection_id;
+  // connected parser with no connection, and a rename must not wait on one.
+  const parserUnconnected =
+    ingestionChanged && isConnectedParser(ingestion.pdf_parser) && !ingestion.parser_connection_id;
 
   const changes: KnowledgeBaseUpdateInput = {
     ...(name.trim() !== opening.name.trim() ? { name: name.trim() } : {}),
     ...(description.trim() !== (opening.description ?? "").trim()
       ? { description: description.trim() }
       : {}),
+    ...(versions !== opening.editions_enabled ? { editions_enabled: versions } : {}),
     ...(ingestionChanged ? { ingestion_config: ingestion } : {}),
     ...(move.moved ? move.proposed() : {}),
   };
   const dirty = Object.keys(changes).length > 0;
   const settingsReady =
     name.trim() !== "" &&
-    !doclingUnconnected &&
+    !parserUnconnected &&
     Object.keys(problems).length === 0 &&
     // Only a move is checked against the endpoint: a rename must not wait on a
     // model the provider has since dropped from its catalog.
@@ -208,6 +217,22 @@ export function EditKBDialog({
                 <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {tScope(SCOPE_LABEL[kb.scope])}
               </p>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <Switch
+                id="kb-edit-versions"
+                checked={versions}
+                disabled={saving}
+                aria-describedby="kb-edit-versions-hint"
+                onCheckedChange={setVersions}
+              />
+              <div className="min-w-0 space-y-0.5">
+                <Label htmlFor="kb-edit-versions">{tVersions("enabled")}</Label>
+                <p id="kb-edit-versions-hint" className="text-muted-foreground text-xs">
+                  {tVersions("enabledHint")}
+                </p>
+              </div>
             </div>
 
             <section className="space-y-3">

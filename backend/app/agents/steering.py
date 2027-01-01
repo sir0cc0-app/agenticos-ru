@@ -3,7 +3,7 @@
 A correction sent mid-run - "use the EU numbers" - used to wait for the turn to
 end, by which time the agent had finished the wrong thing. The surface puts it in
 the run's `SteeringInbox` instead, and `Steering` hands whatever has arrived to
-the model at its next request, as the person's own words appended to that
+the model at its next request, as the person's own words delivered with that
 request. The agent adjusts course without starting over, and the transcript says
 where the correction arrived.
 
@@ -14,11 +14,11 @@ is over rather than losing it.
 
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelRequest, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import ModelRequest, ToolCallPart
 from pydantic_ai.tools import RunContext
 
 if TYPE_CHECKING:
@@ -26,8 +26,16 @@ if TYPE_CHECKING:
     from pydantic_ai_harness.guardrails import GuardrailResult
 
     from app.agents.deps import AgentDeps
+    from app.schemas.conversation import ChatPerson
 
-__all__ = ["STEER_PREFIX", "Steer", "Steering", "SteeringInbox", "screen_steer"]
+__all__ = [
+    "STEER_PREFIX",
+    "Steer",
+    "Steering",
+    "SteeringInbox",
+    "from_the_room",
+    "screen_steer",
+]
 
 STEER_PREFIX = "[Added by the person while you were working - take it into account from here]"
 
@@ -49,6 +57,10 @@ class Steer:
     """One message, and whether a model request has carried it yet."""
 
     text: str
+    by: ChatPerson | None = None
+    """Who wrote it, where that is not the person whose turn it is."""
+    source_id: str | None = None
+    """The chat app's own id for the message, where it came from one."""
     applied: bool = False
 
 
@@ -56,11 +68,11 @@ class Steer:
 class SteeringInbox:
     """The messages a person sent to the run they are watching.
 
-    `on_applied` is told each one as it reaches the model, so the surface can
-    show it in place in the turn.
+    `on_applied` is told each one as it reaches the model, with who wrote it, so
+    the surface can show it in place in the turn.
     """
 
-    on_applied: Callable[[str], Awaitable[None]] | None = None
+    on_applied: Callable[[str, ChatPerson | None], Awaitable[None]] | None = None
     poll: Callable[[AgentDeps], AbstractAsyncContextManager[list[str]]] | None = None
     """A durable source may settle its receipts on successful exit after screening.
     The context ends before the model call, so it never holds a lock across it."""
@@ -97,8 +109,10 @@ class SteeringInbox:
         finally:
             self._listeners = [entry for entry in self._listeners if entry is not listener]
 
-    def add(self, text: str) -> Steer:
-        steer = Steer(text=text)
+    def add(
+        self, text: str, *, by: ChatPerson | None = None, source_id: str | None = None
+    ) -> Steer:
+        steer = Steer(text=text, by=by, source_id=source_id)
         self._steers.append(steer)
         target, words = _session_correction(text)
         for session, listener in self._listeners:
@@ -113,9 +127,18 @@ class SteeringInbox:
             steer.applied = True
         return waiting
 
+    def applied_sources(self) -> list[str]:
+        """The chat app's ids of the messages a model request has carried."""
+        return [steer.source_id for steer in self._steers if steer.applied and steer.source_id]
+
     def unapplied(self) -> list[str]:
         """What arrived too late for any request - to be sent as a message of its own."""
         return [steer.text for steer in self._steers if not steer.applied]
+
+
+def from_the_room(name: str, text: str) -> str:
+    """What another person in the room added, as the model reads it."""
+    return f"{name} (also in this room): {text}"
 
 
 def _session_correction(text: str) -> tuple[str | None, str]:
@@ -131,9 +154,10 @@ class Steering(AbstractCapability["AgentDeps"]):
     """Hands the person's mid-run messages to the model at its next request.
 
     On every agent, like the budget, and a no-op without an inbox - which is every
-    surface but the ones somebody is watching. Written into the run's history,
-    not only into this request: the model must keep seeing the correction on the
-    requests after this one, and the transcript must hold it.
+    surface but the ones somebody is watching. Enqueued from this hook, Pydantic AI
+    delivers it with the request being prepared and appends it to the run's
+    history as a request of its own, so later requests and the transcript keep it
+    and a history the run was given is never rewritten.
     """
 
     async def before_model_request(
@@ -147,7 +171,7 @@ class Steering(AbstractCapability["AgentDeps"]):
         messages = request_context.messages
         # Only onto a real request: a provider-resume tail is a suspended
         # response echoed back verbatim, and nothing may be added to it.
-        if not messages or not isinstance(last := messages[-1], ModelRequest):
+        if not messages or not isinstance(messages[-1], ModelRequest):
             return request_context
         async with inbox.poll(ctx.deps) if inbox.poll is not None else nullcontext([]) as polled:
             for text in polled:
@@ -159,17 +183,9 @@ class Steering(AbstractCapability["AgentDeps"]):
             # too: a redacted secret must not come back in the next turn's history.
             said = [screen_steer(inbox, steer.text) for steer in steers]
             inbox.delivered.extend(said)
-            added = UserPromptPart(content="\n\n".join([STEER_PREFIX, *said]))
-            # The persistent history and this request's own list are separate lists
-            # (usually holding the same message), so each takes the words explicitly:
-            # the history so later requests and the transcript keep them, the request
-            # so this one carries them.
-            if ctx.messages and isinstance(kept := ctx.messages[-1], ModelRequest):
-                ctx.messages[-1] = replace(kept, parts=[*kept.parts, added])
             if inbox.on_applied is not None:
-                for text in said:
-                    await inbox.on_applied(text)
-            tail = replace(last, parts=[*last.parts, added])
+                for steer, text in zip(steers, said, strict=True):
+                    await inbox.on_applied(text, steer.by)
         if inbox.transcript is not None:
             after = next(
                 (
@@ -181,7 +197,8 @@ class Steering(AbstractCapability["AgentDeps"]):
                 None,
             )
             inbox.transcript.setdefault(after, []).extend(said)
-        return replace(request_context, messages=[*messages[:-1], tail])
+        ctx.enqueue("\n\n".join([STEER_PREFIX, *said]))
+        return request_context
 
 
 def screen_steer(inbox: SteeringInbox, text: str) -> str:

@@ -300,6 +300,20 @@ def test_a_stale_report_from_an_earlier_attempt_is_not_reused(tmp_path: Path) ->
     assert attempt.report is None
 
 
+def test_pillow_exception_expires_on_another_release(tmp_path: Path) -> None:
+    lock = tmp_path / "uv.lock"
+    locked = '[[package]]\nname = "pillow"\nversion = "13.0.0"\n'
+    lock.write_text(locked)
+    assert audit_dependencies.pillow_exceptions(lock) == ["CVE-2026-137940"]
+    lock.write_text(locked.replace("13.0.0", "13.0.1"))
+    assert not audit_dependencies.pillow_exceptions(lock)
+
+
+def test_the_platform_does_not_use_what_the_pillow_exception_covers() -> None:
+    app = Path(__file__).parents[1] / "app"
+    assert not [path for path in app.rglob("*.py") if "ImageMath" in path.read_text("utf-8")]
+
+
 MIRAGE_SHA = "3ebdb6a31fbadf74c047f675d8ae64cffbad164d"
 CHROMA_SHA = "2a9455ffddcdb25bfc41f6ecf0daae6450e62e99"
 MIRAGE_URL = f"git+https://github.com/sir0cc0-app/mirage.git@{MIRAGE_SHA}#subdirectory=python"

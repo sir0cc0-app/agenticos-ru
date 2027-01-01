@@ -50,6 +50,8 @@ vi.mock("@/hooks/use-permissions", () => ({
 }));
 
 const params = new URLSearchParams();
+// The locale-aware router wraps next/navigation's, which this file mocks in part.
+vi.mock("@/lib/locale-navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => {
     const query = useSyncExternalStore(
@@ -109,7 +111,7 @@ const USAGE = {
     step_seconds: 86400,
     buckets: [{ start: "2026-08-01T00:00:00Z", runs: 40, completed: 36, cost_usd: "1.00" }],
   },
-  by_surface: [{ surface: "web", runs: 40 }],
+  by_surface: [{ surface: "web", surface_name: "web", runs: 40 }],
   by_agent: [{ agent_id: "a1", name: "Support triage", runs: 40 }],
   by_status: [
     { status: "completed", runs: 36 },
@@ -122,6 +124,7 @@ const USAGE = {
   cost: {
     period_usd: "1.64",
     previous_period_usd: "1.24",
+    background_usd: "0",
     by_provider: [{ provider: "anthropic", cost_usd: "1.64" }],
   },
   active_users: { active: 14, total_members: 23 },
@@ -129,6 +132,7 @@ const USAGE = {
   agent_id: null,
   by_version: null,
   by_user: null,
+  people_without_use: null,
 };
 
 const PEOPLE = [
@@ -138,6 +142,7 @@ const PEOPLE = [
     full_name: "Katarzyna Nowak",
     runs: 24,
     cost_usd: "1.10",
+    background_usd: "0",
     last_run_at: "2026-08-04T09:30:00Z",
   },
   {
@@ -146,6 +151,7 @@ const PEOPLE = [
     full_name: null,
     runs: 16,
     cost_usd: "0.54",
+    background_usd: "0",
     last_run_at: "2026-08-03T17:05:00Z",
   },
 ];
@@ -198,6 +204,8 @@ function respond(path: string, options?: { params?: Record<string, string> }): u
     };
   }
   switch (path) {
+    case "/skills/github/attention":
+      return { items: [], total: 0 };
     case "/conversations/background-tasks":
       return [];
     case "/admin/background-jobs/activity":
@@ -364,6 +372,13 @@ function callsTo(path: string) {
   return vi.mocked(apiClient.get).mock.calls.filter(([requested]) => requested === path);
 }
 
+/** The list Inbox reads for everyone, never the organization's queue. */
+function expectOnlyTheReadersApprovals() {
+  for (const [, options] of callsTo("/approvals")) {
+    expect(options).toEqual({ params: { outside_live_calls: "true", limit: "5" } });
+  }
+}
+
 beforeEach(() => {
   params.delete("period");
   params.delete("view");
@@ -446,7 +461,7 @@ describe("the steward's dashboard", () => {
     const [, options] = callsTo("/stats/usage").find(
       ([, opts]) => (opts as { params: Record<string, string> }).params.group_by === "user",
     )!;
-    expect((options as { params: Record<string, string> }).params.limit).toBe("6");
+    expect((options as { params: Record<string, string> }).params.limit).toBe("5");
   });
 
   it("a 502 on the stats endpoint costs the usage cards, not the page", async () => {
@@ -729,7 +744,7 @@ describe("the viewer's dashboard", () => {
 
     // Not merely unrendered - never fetched.
     expect(callsTo("/stats/usage")).toHaveLength(0);
-    expect(callsTo("/approvals")).toHaveLength(0);
+    expectOnlyTheReadersApprovals();
     expect(callsTo("/spend")).toHaveLength(0);
     expect(callsTo("/orgs/org1/members")).toHaveLength(0);
     expect(callsTo("/admin/stats")).toHaveLength(0);
@@ -751,7 +766,7 @@ describe("the member's dashboard", () => {
       expect((options as { params: Record<string, string> }).params.scope).toBe("own");
     }
     expect(callsTo("/ratings/summary")).toHaveLength(0);
-    expect(callsTo("/approvals")).toHaveLength(0);
+    expectOnlyTheReadersApprovals();
     expect(callsTo("/orgs/org1/members")).toHaveLength(0);
   });
 
@@ -858,6 +873,26 @@ describe("the arrangeable dashboard", () => {
     expect(callsTo("/approvals")).toHaveLength(0);
     // The permitted one did render.
     expect(callsTo("/agents").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["with skills:view and nothing more", holds("skills:view"), 1],
+    ["not without it", holds("runs:view", "agents:view"), 0],
+  ])("shows which skills from GitHub wait for somebody %s", async (_, can, times) => {
+    savedLayout = {
+      entries: [
+        { widget: "github-skills", span: "s4" },
+        { widget: "notifications", span: "s4" },
+      ],
+    };
+    auth.role = "member";
+    auth.can = can;
+
+    render(<DashboardPage />, { wrapper });
+
+    expect(await screen.findByText("dashboard.widgets.notifications.title")).toBeInTheDocument();
+    expect(screen.queryAllByText("dashboard.widgets.github-skills.title")).toHaveLength(times);
+    expect(callsTo("/skills/github/attention")).toHaveLength(times);
   });
 
   it("renders a saved arrangement as one flat page, without section headings", async () => {
@@ -1183,6 +1218,33 @@ describe("dashboard links while the page stays mounted", () => {
     params.delete("group");
     page.rerender(<DashboardPage />);
     expect(await screen.findByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+  });
+
+  it("says nothing about the next group from the last one's answer", async () => {
+    groupList = {
+      items: [
+        { id: "g1", name: "Finance", icon: null, member_count: 3 },
+        { id: "g2", name: "Sales", icon: null, member_count: 5 },
+      ],
+      total: 2,
+    };
+    vi.mocked(apiClient.get).mockImplementation((path: string, options?: unknown) => {
+      const asked = options as { params?: Record<string, string> } | undefined;
+      if (path !== "/stats/usage") return Promise.resolve(respond(path, asked));
+      return asked?.params?.group_id === "g2"
+        ? new Promise(() => {})
+        : Promise.resolve({ ...USAGE, total_runs: 0 });
+    });
+    params.set("view", "group");
+    params.set("group", "g1");
+    const page = render(<DashboardPage />, { wrapper });
+    const ranNothing = { name: /dashboard\.quietGroup\.title/ };
+    expect(await screen.findByRole("heading", ranNothing)).toBeInTheDocument();
+
+    params.set("group", "g2");
+    page.rerender(<DashboardPage />);
+
+    expect(screen.queryByRole("heading", ranNothing)).toBeNull();
   });
 });
 

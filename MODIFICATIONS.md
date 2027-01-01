@@ -7,11 +7,12 @@ This repository is an unofficial modified distribution of
 The repository started from AgenticOS `v1.109.0`, upstream commit
 `1e25d4fa94ba4249c0eaedff93bfed28fbd00d4a`, and has been updated to
 AgenticOS `v1.118.1`, upstream commit
-`115710bf3daa6cf043a0a5d4a767f23f25523193`.
+`115710bf3daa6cf043a0a5d4a767f23f25523193`, and then to AgenticOS `v1.138.0`,
+upstream commit `6315bad6e2acd596b35476b18b6aecad345163b9`.
 
 ## Modified areas
 
-The current default branch includes:
+This distribution includes:
 
 - GitHub Actions, release, image-publication and deployment hardening for this
   repository;
@@ -39,11 +40,11 @@ Those adapted commits retain Sukharev Andrey as their author. Pull Request 3 was
 merged into the public default branch as commit
 `9067433f447a5f9957fd3f61c6e32ab89c94c78c`. The catalog was subsequently
 synchronized with the AgenticOS `v1.118.1` English schema and completed for every
-current message except the separate Polish legal-text subtree.
+message at that version except the separate Polish legal-text subtree.
 
 ## Upstream update
 
-The `v1.118.1` integration preserves the repository's release hardening,
+The `v1.138.0` integration preserves the repository's release hardening,
 unofficial-distribution notices and Russian locale behavior while incorporating
 the upstream application, documentation, mobile and database-migration changes.
 Production deployment and database migration remain separate operator-controlled

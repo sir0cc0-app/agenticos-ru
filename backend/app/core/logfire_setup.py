@@ -1,12 +1,17 @@
 """Logfire observability configuration."""
 
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Final
+from uuid import UUID
 
 import logfire
 from opentelemetry.context import Context
+from opentelemetry.propagate import set_global_textmap
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
 from opentelemetry.trace import Span
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel
 from starlette.requests import HTTPConnection
 
@@ -16,6 +21,41 @@ from app.core.logging import SECRET_PATH_MARKER, SECRET_QUERY_PARAMS, redact_sec
 from app.core.otel_compat import patch_route_details
 
 WORKER_SERVICE_SUFFIX = "-worker"
+_trace_person: ContextVar[UUID | None] = ContextVar("trace_person", default=None)
+
+
+@contextmanager
+def tracing_person(person: UUID | None, *, include_content: bool) -> Generator[None]:
+    """Keep the caller local to this run, including nested tools and delegates."""
+    with _trace_person.set(person if include_content else None):
+        yield
+
+
+class RunPersonProcessor(SpanProcessor):
+    """Identify a member on the span without putting the ID in outgoing headers."""
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        if (person := _trace_person.get()) is not None:
+            span.set_attribute("user.id", str(person))
+
+
+# HTTPX header capture includes signed member assertions: the MCP identity
+# header, a model gateway's default header, and - since a model profile names its
+# own header - any compact JWS by its value, whatever header carries it. Logfire
+# quotes the matched text in its "Scrubbed due to" note, so the value pattern
+# matches the JWS header segment alone (it only names the algorithm), never the
+# payload or the signature after it. Logfire runs these over every attribute
+# value, some of them a caller's: the value pattern starts only at a token
+# boundary - or right after a percent-encoded byte (`Bearer%20eyJ...`) or an
+# escaped newline, carriage return or tab (`\\neyJ...` in a serialized string) -
+# and its quantifiers are possessive, so a long run is read once (linear, never
+# quadratic). A token glued to a letter, digit, underscore or hyphen is not
+# caught by its value; the default header is still scrubbed by its name.
+SCRUBBING_PATTERNS = (
+    r"x[-_]agenticos[-_]identity",
+    r"x[-_]agenticos[-_]member[-_]assertion",
+    r"(?:(?<![\w-])|(?<=%[0-9a-f]{2})|(?<=\\[nrt]))eyJ[\w-]++(?=\.eyJ[\w-]++\.[\w-])",
+)
 
 
 def setup_logfire(*, service_name: str | None = None) -> None:
@@ -37,13 +77,17 @@ def setup_logfire(*, service_name: str | None = None) -> None:
     them anywhere. A developer can enable `LOGFIRE_CONSOLE` to inspect spans
     locally, independently of the application logs emitted by `setup_logging`.
     """
+    # Keep trace context, but do not send Pydantic AI's agent names in HTTP baggage.
+    set_global_textmap(TraceContextTextMapPropagator())
     logfire.configure(
         token=settings.LOGFIRE_TOKEN,
         service_name=service_name or settings.LOGFIRE_SERVICE_NAME,
         environment=settings.LOGFIRE_ENVIRONMENT,
         service_version=__version__,
         send_to_logfire="if-token-present",
-        additional_span_processors=[SecretPathRedactionProcessor()],
+        distributed_tracing=False,
+        scrubbing=logfire.ScrubbingOptions(extra_patterns=list(SCRUBBING_PATTERNS)),
+        additional_span_processors=[SecretPathRedactionProcessor(), RunPersonProcessor()],
         console=None if settings.LOGFIRE_CONSOLE else False,
     )
 
@@ -176,7 +220,8 @@ def redact_secret_arguments(request: HTTPConnection, attributes: dict[str, Any])
         and error.get("loc")
         and (
             error["loc"][-1] in secret
-            or error["loc"][-1] in SECRET_BODY_FIELDS
+            or any(part in SECRET_BODY_FIELDS for part in error["loc"])
+            or _scrub_body(error.get("input"))[1]
             or (mfa_body and error["loc"][0] == "body")
         )
         else error
@@ -190,8 +235,8 @@ def redact_secret_arguments(request: HTTPConnection, attributes: dict[str, Any])
     return redacted_attributes
 
 
-SECRET_BODY_FIELDS: Final = frozenset({"phone"})
-"""Request body fields whose value never reaches a trace: a customer's phone number."""
+SECRET_BODY_FIELDS: Final = frozenset({"phone", "auth_fields", "auth_token"})
+"""Request body fields whose values never reach a trace."""
 
 
 def _scrub_body(value: Any) -> tuple[Any, bool]:

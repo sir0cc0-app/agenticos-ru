@@ -11,14 +11,26 @@ from app.db.models.user import User
 from app.db.models.oidc_username import OidcUsername
 from app.db.models.session import Session, SessionRefreshHistory
 from app.db.models.conversation import Conversation, Message, ToolCall
+from app.db.models.conversation_member import ConversationMember
 from app.db.models.conversation_task import ConversationTask, ConversationTurnClaim
 from app.db.models.coding_task_change import CodingTaskChange
 from app.db.models.chat_file import ChatFile
 from app.db.models.message_rating import MessageRating
+from app.db.models.message_reaction import MessageReaction
+from app.db.models.room_activity import (
+    RoomCall,
+    RoomMark,
+    RoomPoll,
+    RoomPollVote,
+    RoomScheduledPost,
+)
+from app.db.models.run_outcome import RunOutcomeReport
 from app.db.models.rag_document import RAGDocument
 from app.db.models.rag_document_claim import RAGDocumentClaim
+from app.db.models.rag_document_group import RAGDocumentGroup
 from app.db.models.rag_document_picture import RAGDocumentPicture
 from app.db.models.rag_image_description import RAGImageDescription
+from app.db.models.rag_model_call import RagModelCall
 from app.db.models.sync_log import SyncLog
 from app.db.models.sync_source import SyncSource
 from app.db.models.conversation_favourite import ConversationFavourite
@@ -33,6 +45,7 @@ from app.db.models.channel_bot import ChannelBot
 from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.channel_link_request import ChannelLinkRequest
 from app.db.models.channel_session import ChannelSession
+from app.db.models.custom_role import CustomRole
 from app.db.models.organization import Invitation, Organization, OrganizationMember
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.audit_checkpoint import AppAdminAuditCheckpoint
@@ -44,7 +57,9 @@ from app.db.models.deployment_settings import DeploymentSettings
 from app.db.models.diagnostics import DiagnosticsIdentity
 from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dashboard_preset import DashboardPreset
+from app.db.models.user_status import UserStatus
 from app.db.models.mcp_connection import McpConnection
+from app.db.models.mcp_identity_key import McpIdentityKey
 from app.db.models.mcp_registry_server import McpRegistryServer
 from app.db.models.mcp_server_check import McpServerCheck
 from app.db.models.agent_embed import AgentEmbed
@@ -121,12 +136,26 @@ from app.db.models.credential import ModelProfile
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.context import ContextFile, ContextMode
 from app.db.models.context_proposal import ContextProposal
-from app.db.models.memory import AgentMemoryFile
-from app.db.models.memory_claim import MemoryClaim, MemoryScopeState
+from app.db.models.memory import AgentMemoryFile, MemoryNoteRevision
+from app.db.models.memory_claim import (
+    MemoryClaim,
+    MemoryClaimEvidence,
+    MemoryClaimRevision,
+    MemoryInboxDecision,
+    MemoryInboxRule,
+    MemoryMailEvent,
+    MemoryMailSource,
+    MemoryObject,
+    MemoryObjectBackfill,
+    MemoryObjectMerge,
+    MemoryScopeState,
+    SharedMemoryNote,
+)
 from app.db.models.primary_conversation import PrimaryConversation
 from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.virtual_table import (
     VirtualTable,
+    VirtualTableCounter,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
@@ -134,8 +163,12 @@ from app.db.models.virtual_table import (
     VirtualTableRecordHistory,
     VirtualTableSchemaVersion,
 )
+from app.db.models.table_column_fill import TableColumnFill, TableFillAttempt
+from app.db.models.table_import import TableImport
+from app.db.models.record_comment import RecordComment, RecordCommentAnswer
 from app.db.models.table_view import TableView
 from app.db.models.skill import Skill, SkillResource
+from app.db.models.skill_github import SkillGitHubSource
 from app.db.models.skill_usage import RunSkillUse
 from app.db.models.skill_improvement import SkillImprovementIteration, SkillImprovementRun
 from app.db.models.skill_check import SkillCheck, SkillCheckAgent
@@ -159,7 +192,7 @@ from app.db.models.apns_device import ApnsDevice
 from app.db.models.announcement import Announcement
 from app.db.models.api_key import ApiKey
 from app.db.models.organization_assistant import OrganizationAssistant
-from app.db.models.channel_prompt import ChannelPrompt
+from app.db.models.channel_prompt import ChannelPrompt, FeishuCardEvent, FeishuCardReceipt
 from app.db.models.external_agent import ExternalAgent
 from app.db.models.project import Project
 from app.db.models.project_filesystem import ProjectFilesystemBinding, ProjectFilesystemLease
@@ -173,6 +206,12 @@ from app.db.models.oauth import (
     OAuthClient,
     OAuthGrant,
     OAuthRefreshToken,
+)
+from app.db.models.artifact_workspace import (
+    ArtifactComment,
+    ArtifactFile,
+    ArtifactPresence,
+    ArtifactRevision,
 )
 from app.db.models.artifact import (
     Artifact,
@@ -241,6 +280,7 @@ from app.db.models.content_report import ContentReport, MemberBlock
 __all__ = [
     "ContentReport",
     "MemberBlock",
+    "CustomRole",
     "ConversationEnvironment",
     "ConversationEnvironmentDriver",
     "ProjectResource",
@@ -269,6 +309,8 @@ __all__ = [
     "PersonalModelGeneration",
     "OrganizationAssistant",
     "ChannelPrompt",
+    "FeishuCardEvent",
+    "FeishuCardReceipt",
     "ExternalAgent",
     "RoutineFindingRevision",
     "Suggestion",
@@ -286,6 +328,10 @@ __all__ = [
     "ArtifactMediaType",
     "ArtifactShareRequest",
     "ChannelBindingRequest",
+    "ArtifactComment",
+    "ArtifactPresence",
+    "ArtifactFile",
+    "ArtifactRevision",
     "ArtifactVersion",
     "CaseGeneration",
     "CaseKeyDraft",
@@ -304,6 +350,7 @@ __all__ = [
     "Session",
     "SessionRefreshHistory",
     "Conversation",
+    "ConversationMember",
     "CodingTaskChange",
     "ConversationTask",
     "ConversationTurnClaim",
@@ -311,10 +358,14 @@ __all__ = [
     "ToolCall",
     "ChatFile",
     "MessageRating",
+    "MessageReaction",
+    "RunOutcomeReport",
     "RAGDocument",
     "RAGDocumentClaim",
+    "RAGDocumentGroup",
     "RAGDocumentPicture",
     "RAGImageDescription",
+    "RagModelCall",
     "SyncLog",
     "SyncSource",
     "AgentPin",
@@ -339,7 +390,9 @@ __all__ = [
     "DiscordRoleMapping",
     "DashboardLayout",
     "DashboardPreset",
+    "UserStatus",
     "McpConnection",
+    "McpIdentityKey",
     "McpRegistryServer",
     "McpServerCheck",
     "AgentEmbed",
@@ -422,16 +475,33 @@ __all__ = [
     "ContextMode",
     "AgentMemoryFile",
     "MemoryClaim",
+    "MemoryClaimEvidence",
+    "MemoryClaimRevision",
+    "MemoryInboxDecision",
+    "MemoryInboxRule",
+    "MemoryMailEvent",
+    "MemoryMailSource",
+    "MemoryNoteRevision",
+    "MemoryObject",
+    "MemoryObjectBackfill",
+    "MemoryObjectMerge",
+    "SharedMemoryNote",
     "MemoryScopeState",
     "PrimaryConversation",
     "SystemAgentProfile",
     "VirtualTable",
+    "VirtualTableCounter",
     "VirtualTableMedia",
     "VirtualTableOutbox",
     "VirtualTableReceipt",
     "VirtualTableRecord",
     "VirtualTableRecordHistory",
     "VirtualTableSchemaVersion",
+    "TableColumnFill",
+    "TableFillAttempt",
+    "TableImport",
+    "RecordComment",
+    "RecordCommentAnswer",
     "TableView",
     "RunSkillUse",
     "Skill",
@@ -443,11 +513,17 @@ __all__ = [
     "SkillCheck",
     "SkillCheckAgent",
     "SkillMerge",
+    "SkillGitHubSource",
     "SkillVersion",
     "SkillVersionSource",
     "SkillFork",
     "SkillFile",
     "ResourceGrant",
+    "RoomCall",
+    "RoomMark",
+    "RoomPoll",
+    "RoomPollVote",
+    "RoomScheduledPost",
     "GrantLevel",
     "Group",
     "GroupMember",

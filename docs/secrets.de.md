@@ -1,5 +1,5 @@
 ---
-source_sha: "98e879557684"
+source_sha: "ae635034a348"
 ---
 
 # Secrets und der Vault { #secrets-and-the-vault }
@@ -117,11 +117,12 @@ existieren.
 | `git_token` | Ein Zugriffstoken für git über HTTPS und der eine Host, an den es gesendet werden darf |
 | `entra_app` | Tenant-ID, Client-ID und Client Secret einer App-Registrierung in Microsoft Entra |
 | `dropbox_app` | Key und Secret einer Dropbox-App und das Refresh-Token, das ein Dropbox-Konto ihr erteilt hat |
-| `http_credential` | Ein Token, das ein HTTP-Schritt eines Workflows sendet, ein optionaler Benutzername und die Origins, an die es gesendet werden darf |
+| `http_credential` | Token für HTTP-Schritte und HTTP-Dateien, optionaler Benutzername und erlaubte Ursprünge |
 | `webhook_credentials` | Nur schreibbarer Benutzername und Passwort für Basic Auth eingehender Webhooks, ohne Werthinweis; kein Zugangsmittel für ausgehende HTTP-Anfragen |
 | `smtp_account` | SMTP-Server, Port, TLS, Absender und Anmeldedaten, gemeinsam für Workflow-E-Mails versiegelt |
 | `microsoft_oauth_app` | Dieselben drei Felder, für eine App-Registrierung, über die sich Menschen anmelden |
 | `openai_codex` | Eine ChatGPT-Anmeldung: ein Access-Token, ein Refresh-Token und die Account-ID |
+| `member_assertion_key` | Der Schlüssel mit mindestens 32 Zeichen, mit dem ein Modellprofil die [Mitgliedsbestätigung](models.md#member-assertions) jeder Anfrage signiert; für den Endpunkt des Gateways gespeichert |
 | `none` | Kein Secret — die Markierung für einen Endpunkt, der keine Zugangsdaten braucht |
 
 **Wiederverwendbare Ereignisquellen.** Die Quelle kann über `credentials.vault_secret_id` auf ein organisationsweit sichtbares Vault-Geheimnis verweisen. Provider-, HMAC- und API-Schlüssel-Authentifizierung verwenden `api_key`; eingehende Basic Auth verwendet `webhook_credentials`. Die Quelle liest den aktuellen Wert bei jeder Zustellung, sodass eine Vault-Rotation keine Kopien in Quellen oder Workflow-Definitionen erfordert. Die Auswahl erfordert `secrets:view`; persönliche, organisationsfremde und inkompatible Schlüssel werden abgelehnt. `webhook_credentials` ersetzt nicht das auf Origins beschränkte `http_credential` für ausgehende HTTP-Anfragen.
@@ -157,7 +158,7 @@ anderen Server richten, und kein anderer Schlüssel kann an seine Stelle treten.
 
 `http_credential` ist die Regel von `git_token` für einen [`http.request`](reference/workflow-nodes.md#http-request)-Schritt eines Workflows: Die URL des Schritts tippt, wer den Workflow bearbeitet, und sie kann aus der Eingabe eines Runs gebunden sein, daher sind die Origins, an die das Token gehen darf, mit ihm versiegelt, etwa `https://api.example.com`. Der Schritt prüft den Origin der URL, die er gleich aufruft, und jeder Weiterleitung, der er folgt, und sendet das Token nirgendwo sonst hin. Keine andere Art von Secret kann es ersetzen.
 
-Das Secret-Feld eines Workflow-Schritts bietet **New secret**: das Formular des
+Das Secret-Feld eines Workflow-Schritts bietet **Neues Secret** (New secret): das Formular des
 Vaults selbst, auf die Art festgelegt, die das Feld nimmt, und als `custom`
 gespeichert, der einzige Zweck, der jede Form annimmt. Das neue Secret wird beim
 Speichern gewählt. Sein Wert geht an den Vault und nirgendwo sonst hin, und der
@@ -185,7 +186,7 @@ kurzlebiges Access-Token, das mit `sl.` beginnt, wird abgelehnt.
 
 `microsoft_oauth_app` hat dieselben Felder und wird anders eingesetzt: der
 Verbindungsablauf des Outlook-Triggers meldet eine Person darüber an, mit dem
-delegierten `Mail.Read` dessen, der zustimmt - das eigene Postfach und die
+delegierten `Mail.Read` und `Mail.ReadWrite` dessen, der zustimmt - das eigene Postfach und die
 freigegebenen, die er schon öffnen kann -, wo eine `entra_app` mit den
 Anwendungsberechtigungen handelt, die für den ganzen Tenant erteilt wurden. Wie
 `github_oauth_app` muss es für die Organisation sichtbar sein, und es darf genau
@@ -196,7 +197,7 @@ ChatGPT](models.md#running-on-a-chatgpt-subscription) gespeichert, und sie ände
 sich, während sie verwendet wird: Jede Erneuerung verbraucht das Refresh-Token,
 deshalb wird das neue Paar unter derselben ID wieder versiegelt. Ihr Hinweis sind
 die letzten vier Zeichen der Account-ID. Wenn eine Anmeldung nicht mehr
-funktioniert, meldet **Reconnect** sich an ihrer Stelle erneut an.
+funktioniert, meldet **Neu verbinden** (Reconnect) sich an ihrer Stelle erneut an.
 
 `aws_credentials` ist der klarste Fall dafür, dass es Arten überhaupt gibt: die
 Access Key ID ist nicht geheim und der Secret Access Key ist es, und ein einzelnes
@@ -226,7 +227,7 @@ registrieren ist. **Mit Dropbox autorisieren** (Authorize with Dropbox) schickt
 den Browser zu Dropbox, das das Konto bittet, der App das Lesen von
 Datei-Metadaten, Dateiinhalten und Kontoinformationen zu erlauben
 (`files.metadata.read`, `files.content.read`, `account_info.read`). Das Anlegen
-braucht `secrets:edit`. Die App muss zuerst existieren: [Dropbox
+braucht `secrets:create`. Die App muss zuerst existieren: [Dropbox
 einrichten](howto/configure-sync-sources.md#dropbox-setup) führt durch das
 Anlegen.
 
@@ -322,7 +323,7 @@ bekommen, auch eines vor einem Gateway. Ohne Key läuft nur ein Profil weiter, d
 absichtlich ohne Key gespeichert wurde
 ([Ein Profil ohne Schlüssel](models.md#a-profile-without-a-key)).
 
-**Dienstverbindungen.** Eine Embedding-Verbindung im OpenAI-kompatiblen Stil kann einen
+**Dienstverbindungen.** Eine Embedding- oder Sprachverbindung im OpenAI-kompatiblen Stil kann einen
 Vault-Schlüssel benennen, einen API-Schlüssel mit dem Zweck `openai_compatible`. Nur eine Verbindung der
 Organisation kann einen halten; eine deploymentweite Verbindung ist schlüssellos. Einen Schlüssel zu
 binden heißt, ihn zu verleihen, wie bei einem Modellprofil: Seine Auswahl, beim Anlegen und bei jeder
@@ -389,7 +390,7 @@ des Bots unter einer gemeinsamen `key_version`: das Bot-Token, das Signing Secre
 und das App-Token einer Slack-App sowie das gemeinsame Secret, gegen das ein
 eingehender Webhook authentifiziert wird — Telegrams
 `X-Telegram-Bot-Api-Secret-Token`, das Token eines ausgehenden
-Mattermost-Webhooks, sowie das App Secret und das Verify Token eines WhatsApp-Bots. Siehe [Channels](channels.md).
+Mattermost-Webhooks, das App Secret und das Verify Token eines WhatsApp-Bots sowie das App Secret eines Feishu- oder Lark-Bots und nur bei Webhooks das mitversiegelte Verification Token und den separaten Encrypt Key. Siehe [Channels](channels.md).
 
 **Event-Trigger.** Das Secret, gegen das der eingehende Webhook eines
 Event-Triggers verifiziert wird - GitHubs HMAC-Key oder das Signing Secret, das
@@ -476,9 +477,11 @@ Verbindung.
 | Berechtigung | Gewährt |
 |---|---|
 | `secrets:view` | Sehen, dass ein Secret existiert, welche Art es hat, wie es beschriftet ist |
-| `secrets:edit` | Anlegen, rotieren, löschen |
+| `secrets:create` | Ein neues Secret ablegen |
+| `secrets:edit` | Rotieren, löschen |
 | `mcp:manage` | MCP-Verbindungen der Organisation und deren Zugangsdaten |
-| `connections:manage` | Organisationsweite Zugangsdaten: Verbindungen zu Model-Providern und Integrationen von Sync-Sources |
+| `connections:manage` | Organisationsweite Zugangsdaten: Integrationen von Sync-Sources und Sandbox-Hosts |
+| `models:manage` | Model-Profile: ihr Provider, Endpunkt und Schlüssel |
 
 Die Reichweite unterscheidet sich nach Rolle — ein Owner bearbeitet jedes Secret
 der Organisation, ein Member nur seine eigenen. Ein Secret kann außerdem über

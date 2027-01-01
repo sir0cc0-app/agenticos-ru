@@ -1,5 +1,5 @@
 ---
-source_sha: "f20102760a53"
+source_sha: "782eb12e2da7"
 ---
 
 # AgenticOS mit einem KI-Client bedienen { #operate-agenticos-with-an-ai-client }
@@ -21,11 +21,30 @@ Schließen Sie OAuth im Browser ab und wählen Sie Organisation und Scopes.
 Einstellungen → MCP-Clients zeigt die Befehle für jeden Client. Das Plugin
 enthält keine feste Serveradresse. [MCP](../mcp.md) beschreibt Zugriff und Freigaben.
 
+Über das Bauen hinaus bedienen die Tools den Rest der Konsole: Tabellenansichten,
+Importe und Archivierung, Kommentare zu Datensätzen, Aufgaben, Projektdateien und Verknüpfungen, Teilen mit
+Personen und Gruppen, Apps, Agentenbudgets, Gruppen und Rollen, die
+Freigabe-Warteschlange, den Anmeldelink eines Dienstes und die Agenda der Person.
+Die [Tool-Tabelle](../mcp.md#agenticos-as-an-mcp-server) nennt für jedes die
+nötige Berechtigung.
+
 Die Basis wurde mit 1.82.2 getestet. Neue Werkzeuge für Abhängigkeiten, Qualität
 und Pakete verwenden MCP-Vertrag 1, den `get_platform_context` meldet. Ein älterer
 Server bietet weiterhin seine vorhandenen Werkzeuge an. Der Client muss Funktionen
 und Scopes ermitteln; Versionsnummern gewähren keine Rechte. Assistentenrouten
 benötigen OAuth. Normale Organisationsschlüssel bleiben auf die öffentliche API begrenzt.
+
+### Das Plugin aktualisieren { #update-the-plugin }
+
+```bash
+claude plugin marketplace update agenticos
+claude plugin update agenticos@agenticos
+```
+
+Führen Sie beide Befehle in dieser Reihenfolge aus. Der erste holt die Änderungen,
+der zweite installiert sie. Starten Sie danach Claude Code neu. Das Plugin hat keine
+eigene Versionsnummer. Claude Code zeigt stattdessen den Commit an, daher ist jede
+Änderung auf `main` ein Update.
 
 ## Eine Lösung erstellen und freigeben { #build-and-release-a-solution }
 

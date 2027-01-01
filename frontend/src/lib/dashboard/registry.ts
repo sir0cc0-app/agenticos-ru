@@ -45,10 +45,12 @@ export type WidgetId =
   | "mcp-health"
   | "knowledge-freshness"
   | "members"
+  | "reachable"
   | "org-ratings"
   | "department-quality"
   | "my-agents"
   | "conversations"
+  | "rooms"
   | "my-activity"
   | "my-summary"
   | "my-top-agents"
@@ -77,6 +79,7 @@ export type WidgetId =
   | "knowledge-gaps"
   | "needs-attention"
   | "improvements-waiting"
+  | "github-skills"
   | "tables"
   | "workflows"
   | "approval-outcomes"
@@ -212,7 +215,10 @@ export interface WidgetDef {
   defaultRows: Rows;
   /** Which shelf the picker files this card under. Not a gate, not a layout. */
   category: WidgetCategory;
-  /** Where "see all" points - a page that already exists. Absent = no link. */
+  /**
+   * Where "see all" points - a page that already exists. Absent = no link. A card about
+   * runs links Activity itself, with `cardRunsHref`, for the runs it counted.
+   */
   seeAll?: string;
   /** What a person may change about this card. Absent = nothing. */
   options?: WidgetOptionSpec;
@@ -261,7 +267,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r4",
     category: "usage",
     options: { period: true, agent: true, person: true },
-    seeAll: ROUTES.RUNS,
   },
   routines: {
     id: "routines",
@@ -353,7 +358,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true },
-    seeAll: ROUTES.RUNS,
   },
   // Counters and no series behind any of them, so two rows is the height: a
   // third was a hand's width of nothing under the numbers.
@@ -373,7 +377,7 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultSpan: "s12",
     defaultRows: "r3",
     category: "platform",
-    seeAll: ROUTES.ADMIN_BACKGROUND_JOBS,
+    seeAll: `${ROUTES.ADMIN_SYSTEM}#jobs`,
   },
   health: {
     id: "health",
@@ -411,7 +415,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true, styles: ["area", "bars"] },
-    seeAll: ROUTES.RUNS,
   },
   outcomes: {
     id: "outcomes",
@@ -420,7 +423,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true, styles: ["donut", "bars"] },
-    seeAll: ROUTES.RUNS,
   },
   surfaces: {
     id: "surfaces",
@@ -429,7 +431,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true, styles: ["bars", "donut"] },
-    seeAll: ROUTES.RUNS,
   },
   agents: {
     id: "agents",
@@ -458,7 +459,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r2",
     category: "usage",
     options: { period: true, agent: true },
-    seeAll: ROUTES.RUNS,
   },
   // The only card that answers with names. Same gate as the count it sits
   // under, which means builder and operator see it too - the card says so
@@ -470,8 +470,8 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true },
-    seeAll: ROUTES.RUNS,
   },
+  // No seeAll here: the widget links the Spend tab for the period it draws.
   spend: {
     id: "spend",
     gate: holds(Perm.runsView),
@@ -479,7 +479,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true },
-    seeAll: ROUTES.RUNS,
   },
   // Call minutes by agent, and the month against the organization's limit (#54).
   // What `GET /voice/usage` asks, and nothing more.
@@ -498,7 +497,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true },
-    seeAll: runsHref({ filters: { modality: "voice" } }),
   },
   "model-mix": {
     id: "model-mix",
@@ -507,7 +505,6 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "usage",
     options: { period: true, agent: true, person: true, styles: ["bars", "donut"] },
-    seeAll: ROUTES.RUNS,
   },
   "version-compare": {
     id: "version-compare",
@@ -530,13 +527,13 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     // there was no URL for the tab until #934.
     seeAll: runsHref({ tab: "approvals" }),
   },
+  // No seeAll here: the widget links the failed runs of the period it draws.
   "recent-failures": {
     id: "recent-failures",
     gate: holds(Perm.runsView),
     defaultSpan: "s5",
     defaultRows: "r3",
     category: "attention",
-    seeAll: ROUTES.RUNS,
   },
   // No seeAll here: the page worth reaching from the headroom card is the
   // organization's settings, whose path carries an id this catalog has no
@@ -588,6 +585,14 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r2",
     category: "attention",
   },
+  "github-skills": {
+    id: "github-skills",
+    gate: holds(Perm.skillsView),
+    defaultSpan: "s4",
+    defaultRows: "r3",
+    category: "attention",
+    seeAll: ROUTES.SKILLS,
+  },
   // `runs:view`, not `collections:view`: a topic is made of people's questions,
   // which `GET /knowledge-gaps` shows only to a member who reads every run.
   "knowledge-gaps": {
@@ -606,6 +611,15 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     category: "people",
     options: { styles: ["meter", "bars"] },
     seeAll: ROUTES.ORGS,
+  },
+  // `members:view`, what `GET /presence` asks: whoever may see a colleague's
+  // face may see whether they can be reached (#3902).
+  reachable: {
+    id: "reachable",
+    gate: holds(Perm.membersView),
+    defaultSpan: "s6",
+    defaultRows: "r3",
+    category: "people",
   },
   "org-ratings": {
     id: "org-ratings",
@@ -640,6 +654,16 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "workspace",
     seeAll: ROUTES.CHAT,
+  },
+  // The reader's rooms with what is new in them (#3902). `GET /rooms` asks for
+  // nothing beyond being in the organization, and a room is read by its members.
+  rooms: {
+    id: "rooms",
+    gate: everyone,
+    defaultSpan: "s4",
+    defaultRows: "r3",
+    category: "workspace",
+    seeAll: ROUTES.ROOM,
   },
   // The person's briefing (#2301): what their watches found and the nightly look
   // proposed - their own, so anybody who may talk to an agent may see it.

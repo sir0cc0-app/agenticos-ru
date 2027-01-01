@@ -78,8 +78,9 @@ class ModelProfile(Base, TimestampMixin):
     # (`ProviderSpec.base_url_param`); the service refuses one for the rest
     # rather than accepting a value it would silently drop.
     base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    # Which API the requests go to, for a provider that serves both of
-    # OpenAI's: `chat` or `responses` (`ProviderSpec.apis`). Stored rather than
+    # Which API the requests go to, for a provider that serves more than one:
+    # `chat` or `responses` on OpenAI's, `interactions` on Google's
+    # (`ProviderSpec.apis`). Stored rather than
     # derived from `base_url` because the endpoint does not decide it - a
     # regional OpenAI endpoint serves Responses, a vLLM serves Chat - and
     # because a stored choice cannot move under a profile when the default does.
@@ -111,10 +112,20 @@ class ModelProfile(Base, TimestampMixin):
     fallback_profile_ids: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default="[]"
     )
+    # How each request tells the organization's own gateway which member it is
+    # for: the settings of `app.schemas.model_profile.MemberAssertion`, the vault
+    # id of the signing key among them - never the key. Null for a profile that
+    # asserts nobody, which is every profile until one opts in.
+    member_assertion: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("organization_id", "label", name="uq_model_profile_org_label"),
-        CheckConstraint("api IN ('chat', 'responses', 'decisions')", name="ck_model_profile_api"),
+        CheckConstraint(
+            "api IN ('chat', 'responses', 'decisions', 'interactions')",
+            name="ck_model_profile_api",
+        ),
         CheckConstraint("region IN ('eu', 'eea', 'global')", name="ck_model_profile_region"),
     )
 

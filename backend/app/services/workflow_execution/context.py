@@ -20,8 +20,10 @@ Two directions, both scoped to one dispatch call by `dispatching_as`:
   `ApprovalGate` tells the dispatcher which `agent_runs` row `NodeRun.
   waiting_agent_run_id` must point at, `report_cost` is how a handler
   that spends money says how much, `report_run_output` is how
-  `core.output` names the run's answer, and `report_webhook_response` is how
-  `webhook.respond` names what its delivery is answered with. `NodeResult` (#1786's frozen contract)
+  `core.output` names the run's answer, `report_webhook_response` is how
+  `webhook.respond` names what its delivery is answered with, and
+  `report_agent_stop` is how a stopped agent says whether its last call is
+  accounted for. `NodeResult` (#1786's frozen contract)
   carries none of them, so they travel beside the return value rather than in it.
 """
 
@@ -33,6 +35,7 @@ from uuid import UUID
 
 from app.core.permissions import AuthContext
 from app.services.workflow_execution import budget
+from app.workflows.contracts.io import RunSource
 from app.workflows.contracts.script import ScriptResume
 
 
@@ -58,6 +61,14 @@ class ChatSource:
 
 
 @dataclass(frozen=True, slots=True)
+class ButtonWake:
+    """A posted card woke on a reply or on its deadline (choice is None)."""
+
+    choice: str | None
+    message_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class DispatchContext:
     """Everything a node handler may need to know about where it is running."""
 
@@ -74,6 +85,7 @@ class DispatchContext:
     `AgentRunnerService` reads this to choose `resume` over `run`: calling
     `run` again on a wake would silently drop an approved call by re-sending
     the original prompt to a fresh agent."""
+    button_wake: ButtonWake | None = None
     script_resume: ScriptResume | None = None
     """Saved state and result for the workflow interpreter after a child action finishes."""
     claim: ClaimState = field(default_factory=ClaimState)
@@ -120,6 +132,13 @@ class DispatchContext:
     impersonated: bool = False
     """Whether an administrator started this run's chain while impersonating its principal -
     `WorkflowRun.impersonated`. An agent step under it carries the fact onto its run."""
+    source: RunSource | None = None
+    """The page the run was started from - `WorkflowRun.source_artifact_id` and
+    `source_version_number`, written by the server, never by the run's input."""
+    resuming_wait: bool = False
+    """Whether a prior dispatch parked this node and committed a resume token."""
+    previous_effect_not_started: bool = False
+    """Whether the previous attempt recorded proof that it never sent the effect."""
 
 
 @dataclass(slots=True)
@@ -131,6 +150,7 @@ class _Outbox:
     cost_is_partial: bool = False
     run_output: dict[str, Any] | None = None
     webhook_response: dict[str, Any] | None = None
+    agent_stop_unknown: bool | None = None
 
 
 _current: ContextVar[DispatchContext | None] = ContextVar("workflow_dispatch_context", default=None)
@@ -184,6 +204,11 @@ class DispatchScope:
     @property
     def webhook_response(self) -> dict[str, Any] | None:
         return self._outbox.webhook_response
+
+    @property
+    def agent_stop_unknown(self) -> bool | None:
+        """`None` unless the step's agent was stopped; then whether its outcome is unknown."""
+        return self._outbox.agent_stop_unknown
 
 
 def dispatching_as(context: DispatchContext) -> DispatchScope:
@@ -284,3 +309,15 @@ def report_webhook_response(response: dict[str, Any]) -> None:
     outbox = _outbox.get()
     if outbox is not None:
         outbox.webhook_response = response
+
+
+def report_agent_stop(*, outcome_unknown: bool) -> None:
+    """Say the agent run this handler is executing was stopped before it answered.
+
+    The dispatcher settles the attempt from this rather than from what the handler
+    makes of a cancelled run: as stopped, or - when a call that may have acted was cut
+    off - as uncertain. A no-op outside `dispatching_as`, like the other reports.
+    """
+    outbox = _outbox.get()
+    if outbox is not None:
+        outbox.agent_stop_unknown = bool(outbox.agent_stop_unknown) or outcome_unknown

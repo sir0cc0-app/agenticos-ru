@@ -28,22 +28,12 @@ from httpx import ASGITransport, AsyncClient
 from app.api import deps
 from app.core.config import settings
 from app.core.exceptions import NotFoundError
+from app.core.permissions import AuthContext
 from app.main import app
 from app.schemas.console_experience import ChatCostRead
 from app.services.chat_cost_visibility import ChatCostVisibilityService
 
 pytestmark = pytest.mark.anyio
-
-
-def _stub_context() -> MagicMock:
-    """A stand-in AuthContext for the override below.
-
-    A named callable rather than `MagicMock` itself: FastAPI reads a dependency
-    override's signature to resolve it, so the bare class is taken for a provider
-    with parameters to fill instead of being called for a value, and every read
-    then 500s.
-    """
-    return MagicMock()
 
 
 @asynccontextmanager
@@ -69,7 +59,9 @@ async def _client(
     # The read routes now carry the caller's context too, so a trigger's run-log
     # can resolve against its agent. Stubbed: these tests assert on what the
     # service is asked for, and the context is passed straight through to it.
-    app.dependency_overrides[deps.get_auth_context] = _stub_context
+    app.dependency_overrides[deps.get_auth_context] = lambda: AuthContext(
+        user_id=user_id, organization_id=organization.id, role="member", is_app_admin=True
+    )
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client
@@ -127,9 +119,7 @@ class TestListingItsMessages:
     async def test_the_caller_is_the_owner_the_service_is_asked_about(self) -> None:
         caller = uuid4()
         service = MagicMock(
-            # The page, its total and what the whole thread cost - one call,
-            # because they are one read and authorize once between them.
-            transcript=AsyncMock(return_value=([], 0, None)),
+            transcript=AsyncMock(return_value=([], 0, None, False)),
         )
 
         async with _client(user_id=caller, service=service) as client:
@@ -139,9 +129,7 @@ class TestListingItsMessages:
 
     async def test_an_app_admin_does_not_get_an_unscoped_read_here(self) -> None:
         service = MagicMock(
-            # The page, its total and what the whole thread cost - one call,
-            # because they are one read and authorize once between them.
-            transcript=AsyncMock(return_value=([], 0, None)),
+            transcript=AsyncMock(return_value=([], 0, None, False)),
         )
 
         async with _client(user_id=uuid4(), service=service) as client:
@@ -160,9 +148,7 @@ class TestListingItsMessages:
         """
         org = uuid4()
         service = MagicMock(
-            # The page, its total and what the whole thread cost - one call,
-            # because they are one read and authorize once between them.
-            transcript=AsyncMock(return_value=([], 0, None)),
+            transcript=AsyncMock(return_value=([], 0, None, False)),
         )
 
         async with _client(user_id=uuid4(), service=service, organization_id=org) as client:
@@ -173,7 +159,7 @@ class TestListingItsMessages:
     @pytest.mark.security
     async def test_latest_and_cursor_paging_keep_the_caller_and_tenant(self) -> None:
         caller, org, cursor, conversation = uuid4(), uuid4(), uuid4(), uuid4()
-        service = MagicMock(transcript=AsyncMock(return_value=([], 250, None)))
+        service = MagicMock(transcript=AsyncMock(return_value=([], 250, None, False)))
         async with _client(user_id=caller, service=service, organization_id=org) as client:
             response = await client.get(
                 f"{settings.API_V1_STR}/conversations/{conversation}/messages",
@@ -188,7 +174,7 @@ class TestListingItsMessages:
         assert kwargs["user_id"] == caller
 
     async def test_invalid_message_cursor_is_rejected_before_service(self) -> None:
-        service = MagicMock(transcript=AsyncMock(return_value=([], 0, None)))
+        service = MagicMock(transcript=AsyncMock(return_value=([], 0, None, False)))
         async with _client(user_id=uuid4(), service=service) as client:
             response = await client.get(
                 f"{settings.API_V1_STR}/conversations/{uuid4()}/messages",

@@ -7,12 +7,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
+import { ApiError, getErrorMessage } from "@/lib/api-error";
 import { invalidateSpeechSettings } from "@/lib/dictation-api";
-import { readThrough } from "@/lib/offline/device-cache";
+import { keepOrganizations, readThrough } from "@/lib/offline/device-cache";
+import { roomPolicyQueries } from "@/lib/live-updates";
 import { qk } from "@/lib/query-keys";
 import { useOrgStore } from "@/stores";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import type {
+  AttachmentReaderKind,
   Organization,
   OrganizationList,
   CreateOrganizationInput,
@@ -34,11 +37,18 @@ import type {
  * React Query owns the list: cached across navigations, deduped, no refetch
  * storms. Mutations patch the cache directly so the UI stays instant.
  */
-export function useOrganizationList() {
+export function useOrganizationList(enabled = true) {
   return useQuery({
     queryKey: qk.organizations.list(),
-    queryFn: async () =>
-      (await readThrough("organizations", () => apiClient.get<OrganizationList>("/orgs"))).items,
+    queryFn: async ({ signal }) =>
+      (
+        await readThrough("organizations", async () => {
+          const list = await apiClient.get<OrganizationList>("/orgs");
+          signal.throwIfAborted();
+          return list;
+        })
+      ).items,
+    enabled,
     networkMode: "offlineFirst",
   });
 }
@@ -61,6 +71,15 @@ export function useTenantId(): string | null {
   const activeOrgId = useOrgStore((state) => state.activeOrgId);
   const { data: orgs } = useOrganizationList();
   return activeOrgId ?? (orgs ? serverFallbackOrg(orgs)?.id : null) ?? null;
+}
+
+/** Whether the active organization's Rooms are available. */
+export function useRoomsEnabled(): boolean {
+  const selected = useOrgStore((state) => state.activeOrgId);
+  // The dashboard's active organization guard owns the fetch.
+  const { data: orgs } = useOrganizationList(false);
+  const org = selected ? orgs?.find((item) => item.id === selected) : serverFallbackOrg(orgs ?? []);
+  return org?.rooms_enabled !== false;
 }
 
 /**
@@ -119,6 +138,7 @@ export function useOrganizations() {
   // (#425). The three failure toasts are not, and stay English until the copy no
   // catalog message covers is migrated - see the note on `MCP_STATE_LABEL`.
   const t = useTranslations("organizations");
+  const tErrors = useTranslations("errors");
   const activeOrgId = useOrgStore((s) => s.activeOrgId);
   const setActiveOrgId = useOrgStore((s) => s.setActiveOrgId);
   const refusedOrgIds = useOrgStore((s) => s.refusedOrgIds);
@@ -266,10 +286,37 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setAttachmentReader = useCallback(
+    async (
+      id: string,
+      reader: AttachmentReaderKind,
+      connectionId: string | null,
+    ): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        attachment_reader: reader,
+        ...(reader === "connection" ? { attachment_reader_connection_id: connectionId } : {}),
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setRoutinesMayTrustAgent = useCallback(
     async (id: string, allowed: boolean): Promise<Organization> => {
       const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
         routines_may_trust_agent: allowed,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
+  const setMembersApproveOwnAccounts = useCallback(
+    async (id: string, allowed: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        members_approve_own_accounts: allowed,
       });
       writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
       return updated;
@@ -308,6 +355,26 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setRoomsEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        rooms_enabled: enabled,
+      });
+      await queryClient.cancelQueries({ queryKey: qk.organizations.list() });
+      const items = writeCache((prev) =>
+        prev.some((org) => org.id === id)
+          ? prev.map((org) => (org.id === id ? updated : org))
+          : [...prev, updated],
+      );
+      if (items) await keepOrganizations({ items, total: items.length });
+      await Promise.all(
+        roomPolicyQueries().map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+      return updated;
+    },
+    [writeCache, queryClient],
+  );
+
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
   const setVoiceSettings = useCallback(
@@ -333,7 +400,7 @@ export function useOrganizations() {
   );
 
   const deleteOrg = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       try {
         await apiClient.delete(`/orgs/${id}`);
         writeCache((prev) => prev.filter((o) => o.id !== id));
@@ -343,11 +410,17 @@ export function useOrganizations() {
           setActiveOrgId(null);
         }
         toast.success(t("deleted"));
-      } catch {
-        toast.error(t("failedDelete"));
+        return true;
+      } catch (error) {
+        toast.error(
+          error instanceof ApiError && error.status === 409
+            ? getErrorMessage(error, tErrors)
+            : t("failedDelete"),
+        );
+        return false;
       }
     },
-    [writeCache, setActiveOrgId, t],
+    [writeCache, setActiveOrgId, t, tErrors],
   );
 
   // A change not yet saved belongs to the organization being left, so it is asked about first.
@@ -371,9 +444,12 @@ export function useOrganizations() {
     setWelcomeDm,
     setChatApprovalWaiver,
     setMaxAgentsPerChat,
+    setAttachmentReader,
     setRoutinesMayTrustAgent,
+    setMembersApproveOwnAccounts,
     setPublicAttribution,
     setPublicLiveData,
+    setRoomsEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

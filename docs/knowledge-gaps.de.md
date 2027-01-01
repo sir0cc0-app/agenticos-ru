@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "d17afa178b73"
 title: "Wissenslücken"
 description: "Wissenslücken zeigen die Fragen, zu denen ein Agent in seiner Wissensbasis nichts Passendes gefunden oder ohne Wissen geantwortet hat, nach Thema gruppiert, damit klar ist, welches Dokument fehlt."
 ---
@@ -50,6 +50,8 @@ API, eine Vorschau auf der Seite der Wissensdatenbank, eine Suche eines Eval-Run
 und eine aus dem Test eines Entwurfs im Builder werden nicht gespeichert. Von einer Anfrage werden die ersten 1.000 Zeichen
 behalten.
 
+Wer die Wissensdatenbank lesen darf, gehört unter Umständen nicht zum Raum. Berichte über Wissenslücken lassen daher Suchanfragen und Gespräche aus Räumen sowie Antworten auf Evaluationsfälle aus diesen Räumen aus.
+
 ## Antworten und Kommentare { #answers-and-comments }
 
 Das Prüfen aktueller Antworten und Entwerfen fehlender Inhalte benötigt einen ausdrücklichen Auftrag, Ressourcenzugriff, ein lauffähiges Modell und Budget. Aktivität erfasst die Aufrufe. Das Gruppieren ohne Modellaufruf bleibt verfügbar.
@@ -94,15 +96,15 @@ erneut gelesen, wenn die andere geprüft wird.
 Eine Prüfung liest bis zu 100 Antworten, 20 je Run des Klassifizierers. Jeder
 Run wird gegen das Budget des Klassifizierers und der Organisation geprüft,
 bevor das Modell aufgerufen wird, und steht in der Aktivität unter der Person,
-die gefragt hat: Wählen Sie **Jede Oberfläche, Evals eingeschlossen**, um ihn zu
-sehen. Jede gelesene Antwort wird gemerkt, egal mit welchem Urteil, also wird
+die gefragt hat. Er ist dort ohne Filter zu sehen, und die Herkunft
+**System-Agents** grenzt die Liste auf solche Runs ein. Jede gelesene Antwort wird gemerkt, egal mit welchem Urteil, also wird
 für keine zweimal bezahlt. Eine als „keine Lücke“ gelesene Antwort wird erst
 nach einer neuen negativen Bewertung mit Kommentar erneut gelesen. Eine Prüfung
 hält bei einem Run an, der ohne Antwort endet, etwa einem, den ein
 aufgebrauchtes Budget verweigert, und behält, was sie gelesen hat.
 
 Für eine Wissensbasis läuft immer nur eine Prüfung, als Hintergrund-Job unter
-Admin → Background jobs: Ein Worker, der darunter stehen bleibt, hinterlässt den
+Admin → System → Background jobs: Ein Worker, der darunter stehen bleibt, hinterlässt den
 Job dort beendet, nie spurlos verloren, und was die Prüfung gelesen hat, bleibt
 gelesen.
 

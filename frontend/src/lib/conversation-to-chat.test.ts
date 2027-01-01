@@ -20,6 +20,33 @@ function raw(overrides: Partial<RawMessage> = {}): RawMessage {
   };
 }
 
+it("recovers the accepted answer on reload without treating a cancelled tail as final", () => {
+  const stored = raw({
+    content: "Ready.",
+    run_status: "completed",
+    parts: [
+      { type: "text", text: "Checking." },
+      { type: "tool", tool_call_id: "a" },
+      { type: "text", text: "Ready." },
+    ],
+    tool_calls: [{ tool_call_id: "a", tool_name: "lookup", args: {}, status: "completed" }],
+  });
+  expect(conversationMessageToChatMessage(stored).parts?.map((p) => p.phase)).toEqual([
+    "progress",
+    undefined,
+    "final",
+  ]);
+  expect(
+    conversationMessageToChatMessage({ ...stored, run_status: "cancelled" }).parts?.at(-1)?.phase,
+  ).toBeUndefined();
+});
+
+it("retains names for a missing answer without inventing calls or results", () => {
+  const item = conversationMessageToChatMessage(raw({ role: "user", run_step_names: ["lookup"] }));
+  expect(item.runStepNames).toEqual(["lookup"]);
+  expect(item.toolCalls ?? []).toEqual([]);
+});
+
 function toolCall(overrides: Partial<ToolCall> = {}): ToolCall {
   return { id: "tc-1", name: "search_documents", args: {}, status: "completed", ...overrides };
 }
@@ -97,6 +124,28 @@ describe("conversationMessageToChatMessage", () => {
       ).replyTo,
     ).toEqual({ messageId: "m-0", role: "user", excerpt: "x", sender: undefined });
     expect(conversationMessageToChatMessage(raw({})).senderGone).toBeUndefined();
+  });
+
+  it("carries the chat account a channel's message came from, on the message and in a quote", () => {
+    const author = { platform: "slack", display_name: null, username: "ada", user_id: "u-2" };
+    const account = { platform: "slack", name: "@ada", userId: "u-2" };
+
+    expect(conversationMessageToChatMessage(raw({ role: "user", author })).account).toEqual(
+      account,
+    );
+    expect(
+      conversationMessageToChatMessage(raw({ author: { ...author, display_name: "Ada" } })).account
+        ?.name,
+    ).toBe("Ada");
+    expect(
+      conversationMessageToChatMessage(raw({ author: { platform: "slack" } })).account,
+    ).toEqual({ platform: "slack" });
+    expect(
+      conversationMessageToChatMessage(
+        raw({ reply_to: { message_id: "m-0", role: "user", excerpt: "x", author } }),
+      ).replyTo?.account,
+    ).toEqual(account);
+    expect(conversationMessageToChatMessage(raw({ author: null })).account).toBeUndefined();
   });
 
   it("draws a person's mentions as the chips they picked, never as timeline blocks", () => {
@@ -274,6 +323,42 @@ describe("a replayed turn that stopped to ask the person a question", () => {
   });
 });
 
+it("gives each addition of a replayed turn the person who wrote it", () => {
+  const nora = { user_id: "u-2", name: "Nora", has_avatar: false, avatar_color: null };
+  const { parts } = conversationMessageToChatMessage(
+    raw({
+      role: "assistant",
+      parts: [
+        { type: "steer", text: "" },
+        { type: "text", text: "Looking." },
+        { type: "steer", text: "In euros" },
+        { type: "steer", text: "And round them" },
+      ],
+      steered_by: [{ sender: null }, { sender: nora }, { sender: null, sender_gone: true }],
+    }),
+  );
+
+  expect(parts?.map((part) => [part.content, part.steeredBy])).toEqual([
+    ["Looking.", undefined],
+    ["In euros", { sender: nora }],
+    ["And round them", { sender: null, sender_gone: true }],
+  ]);
+});
+
+it("gives an addition from a channel the chat account that wrote it", () => {
+  const { parts } = conversationMessageToChatMessage(
+    raw({
+      role: "assistant",
+      parts: [{ type: "steer", text: "In euros" }],
+      steered_by: [
+        { sender: null, sender_gone: false, author: { platform: "slack", username: "ada" } },
+      ],
+    }),
+  );
+
+  expect(parts?.[0]?.steeredBy?.account).toEqual({ platform: "slack", name: "@ada" });
+});
+
 describe("conversationMessagesToChatMessages", () => {
   it("converts a whole history in order", () => {
     const messages = conversationMessagesToChatMessages([
@@ -379,6 +464,19 @@ describe("how long a replayed turn's run took", () => {
 });
 
 describe("a stored tool call that never finished", () => {
+  it("keeps a live run's tool active until it has an outcome", () => {
+    const message = conversationMessageToChatMessage(
+      raw({
+        run_status: "running",
+        tool_calls: [
+          { tool_call_id: "one", tool_name: "execute", args: {}, status: "running" },
+          { tool_call_id: "two", tool_name: "execute", args: {}, status: "completed" },
+        ],
+      }),
+    );
+    expect(message.toolCalls?.map((call) => call.status)).toEqual(["running", "completed"]);
+  });
+
   it("stops looking like it is running", () => {
     // Nothing on this screen can finish it: the frames that would have are long
     // gone, and some rows never get an outcome at all - an expired approval, a run
@@ -538,6 +636,25 @@ it("keeps renderer identity when rebuilding a saved or run-timeline turn", () =>
   });
 });
 
+it("keeps a hidden call's stamp when rebuilding a saved turn", () => {
+  const call = {
+    tool_call_id: "call",
+    tool_name: "look_up_account",
+    args: {},
+    result: "[REDACTED]",
+    status: "completed",
+  };
+  const message = conversationMessageToChatMessage(
+    raw({
+      tool_calls: [
+        { ...call, ui_visibility: "redacted" },
+        { ...call, tool_call_id: "other" },
+      ],
+    }),
+  );
+  expect(message.toolCalls?.map((tc) => tc.ui_visibility)).toEqual(["redacted", null]);
+});
+
 it("restores a failed turn's state and safe cause after reloading", () => {
   const message = conversationMessageToChatMessage(
     raw({
@@ -555,6 +672,16 @@ it("marks a failed turn even when no detailed cause is available", () => {
   expect(message.runError).toBeUndefined();
 });
 
+it.each([
+  ["awaiting_approval", "ask_all_owner_lost_configuration"],
+  ["completed", undefined],
+])("says why a decided %s run still waits only while it waits", (status, expected) => {
+  const message = conversationMessageToChatMessage(
+    raw({ run_status: status, run_waiting_reason: "ask_all_owner_lost_configuration" }),
+  );
+  expect(message.runWaitingReason).toBe(expected);
+});
+
 it("does not show a stale failure on a completed turn", () => {
   const message = conversationMessageToChatMessage(
     raw({ run_status: "completed", run_error: "old failure" }),
@@ -570,3 +697,21 @@ for (const status of ["budget_exceeded", "guardrail_blocked", "loop_stopped"]) {
     expect(message.wasStopped).toBe(false);
   });
 }
+
+it.each([
+  "completed",
+  "cancelled",
+  "failed",
+  "guardrail_blocked",
+  "budget_exceeded",
+  "loop_stopped",
+])("marks a persisted %s run as terminal", (status) => {
+  expect(conversationMessageToChatMessage(raw({ run_status: status })).runFinished).toBe(true);
+});
+
+it.each([null, "awaiting_approval", "awaiting_answer", "running"])(
+  "never infers completion from a %s run",
+  (status) => {
+    expect(conversationMessageToChatMessage(raw({ run_status: status })).runFinished).toBe(false);
+  },
+);

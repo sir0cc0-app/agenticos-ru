@@ -8,6 +8,7 @@ view and its browse plans on (#2099, #2128).
 """
 
 import asyncio
+import gc
 from collections.abc import AsyncGenerator, Coroutine
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -19,6 +20,7 @@ from starlette.types import ASGIApp
 from app.worker import __main__ as worker_main
 from app.worker.executors import ChildPool, InProcessExecutor
 from app.worker.jobs import Pool
+from tests.test_lifespan_drain import is_collectable
 
 pytestmark = pytest.mark.anyio
 
@@ -62,6 +64,16 @@ def test_ingestion_runs_in_child_processes_and_the_rest_on_the_loop() -> None:
     assert ingest.handlers == "app.worker.handlers:ingest"
 
 
+@pytest.mark.parametrize(("seconds", "timeout"), [(0, None), (600, 600)])
+def test_an_idle_ingest_child_is_stopped_only_where_a_timeout_is_set(
+    seconds: int, timeout: int | None
+) -> None:
+    with patch.object(worker_main.settings, "WORKER_INGEST_IDLE_SECONDS", seconds):
+        ingest = worker_main.executors_for([Pool.INGEST])[Pool.INGEST]
+    assert isinstance(ingest, ChildPool)
+    assert ingest.idle_timeout == timeout
+
+
 def test_by_default_eval_runs_have_a_pool_and_a_capacity_of_their_own() -> None:
     """An eval holds its slot for hours; sharing the agent pool's left API runs waiting."""
     from app.core.config import settings
@@ -99,6 +111,13 @@ def test_the_ingest_handlers_are_exactly_the_ingest_pools_kinds() -> None:
         task.kind for task in jobs.TASKS.values() if task.pool is Pool.INGEST
     }
     assert set(handlers.ingest()) <= set(handlers.production())
+
+
+def test_every_kind_a_handler_runs_is_one_the_worker_knows() -> None:
+    """A kind missing from `jobs.TASKS` fails permanently the moment it is claimed."""
+    from app.worker import handlers, jobs
+
+    assert set(handlers.production()) <= set(jobs.TASKS)
 
 
 def test_main_sets_redaction_and_tracing_up_before_it_serves() -> None:
@@ -174,6 +193,7 @@ async def test_worker_keeps_its_platform_mcp_alive_until_agent_jobs_drain(
     from app.services import platform_mcp
 
     order: list[str] = []
+    created_last: list[object] = []
     marker = object()
     monkeypatch.setattr(app.state, "platform_mcp", None, raising=False)
 
@@ -181,6 +201,7 @@ async def test_worker_keeps_its_platform_mcp_alive_until_agent_jobs_drain(
     async def serving_mcp(application: ASGIApp, state: State) -> AsyncGenerator[None]:
         assert application is app and state is app.state
         order.append("mcp started")
+        created_last.append([])
         state.platform_mcp = marker
         try:
             yield
@@ -195,6 +216,8 @@ async def test_worker_keeps_its_platform_mcp_alive_until_agent_jobs_drain(
     async def run(_stop: asyncio.Event) -> None:
         assert app.state.platform_mcp is (None if pool is Pool.INGEST else marker)
         assert live_transport == ([] if pool is Pool.INGEST else ["opened"])
+        assert gc.get_freeze_count() > 0
+        assert not any(is_collectable(thing) for thing in created_last)
         order.append("jobs drained")
         if fails:
             raise RuntimeError("worker failed")
@@ -221,6 +244,7 @@ async def test_worker_keeps_its_platform_mcp_alive_until_agent_jobs_drain(
                 await worker_main.serve([pool])
         else:
             await worker_main.serve([pool])
+    assert gc.get_freeze_count() == 0
     assert app.state.platform_mcp is None
     assert live_transport == ([] if pool is Pool.INGEST else ["opened", "closed"])
     assert order == (

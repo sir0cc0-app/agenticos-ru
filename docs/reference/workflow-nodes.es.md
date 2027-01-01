@@ -1,5 +1,5 @@
 ---
-source_sha: "84e8932f92bd"
+source_sha: "817da0fa0790"
 ---
 
 # Nodos de workflow { #workflow-nodes }
@@ -387,6 +387,12 @@ CORS y de políticas del navegador.
 
 ## data.map { #data-map }
 
+Las expresiones admiten las operaciones numéricas `+`, `-`, `*`, `/` y `%` y segmentos de
+listas como `source[1:]`. Map ofrece `source`, If y Switch ofrecen `value`, y Filter y Edit
+fields ofrecen `item` e `index`. En estos pasos, `@` en el nivel superior representa el
+objeto que contiene los datos. Usa `length(value) > 0` para comprobar si hay resultados. En
+un enlace de salida, `expression` se aplica al valor seleccionado mediante `field_path`.
+
 Construye un registro pequeño y tipado a partir de salidas anteriores. Cada
 mapeo lee un valor con una expresión JMESPath y lo convierte a `string`,
 `number`, `integer`, `boolean`, `json`, `file_ref` o `table_ref`. Un valor que no
@@ -699,6 +705,8 @@ dentro de su propia base. Una que comparte el nombre con otra de distinto
 buscarse así, de modo que publicar rechaza el paso y un run lo hace fallar con
 `COLLECTIONS_SHARE_STORAGE`; búscalas en pasos separados.
 
+Un documento guardado en varias [ediciones](../file-processing.md#editions-of-one-document) se busca en la actual, y `older_editions` en la salida nombra las demás. Vincula el `document` opcional para buscar en un documento por su nombre o parte de él, y `edition` para otra de sus ediciones; un valor en blanco cuenta como ausente. Un nombre que encaja con varios documentos hace fallar el paso con `DOCUMENT_AMBIGUOUS`, y uno que no encaja con ninguno, o una edición inexistente, con `DOCUMENT_NOT_FOUND`. Ninguno se reintenta, y `details.names` enumera los nombres que funcionan.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -812,6 +820,38 @@ respuesta citada. Un `thread_id` vacío publica en el propio canal. Un id de can
 hilo con un `:`, o un hilo de Telegram que no es un número, hace fallar el paso con
 `CHANNEL_TARGET_INVALID` antes de enviar nada.
 
+Un bot de Teams tiene dos pasos propios y nada para escuchar: un flujo de trabajo
+puede publicar como un bot de Teams, pero no puede iniciarlo uno. **Enviar un mensaje**
+(`teams.message.send`) publica `text` como Markdown en un canal de equipo y pasa el
+`message_id` que Teams le dio, con el `conversation_id` del canal y el `thread_id` en
+el que respondió, si lo hay. **Actualizar un mensaje** (`teams.message.update`) toma
+esos tres identificadores y sustituye el texto del mensaje; poner el mismo texto dos
+veces deja el mismo mensaje, así que se reintenta.
+
+El canal es el identificador que
+lista `GET /channels/teams-conversations`, un canal de equipo en el que está el bot del
+paso: el canal de otro bot, un chat de grupo o un canal que según Teams el bot
+abandonó falla con `CHANNEL_NOT_IN_CONVERSATION`. `reply_to` responde en el hilo de
+una publicación del canal, indicando su `message_id`; un identificador de mensaje que
+Teams no conoce falla con `CHANNEL_MESSAGE_NOT_FOUND`. Los bots no pueden añadir
+reacciones con emoji en Teams, así que no hay paso de reacción.
+
+Un envío nunca se reintenta, porque un segundo intento publica un segundo mensaje.
+Cuando Teams publica el mensaje pero no devuelve su id, el paso falla con
+`CHANNEL_SENT_WITHOUT_ID`; cuando Teams deja de responder después de enviar el
+mensaje, falla con `CHANNEL_SEND_UNCERTAIN`. Revisa el canal antes de ejecutarlo otra
+vez.
+
+En **Enviar un mensaje** para Teams, Slack, Telegram o WhatsApp, añade hasta tres botones. Un enlace abre una dirección HTTPS. Si hay botones de respuesta, el paso espera a la primera selección en el chat. Usa `choice` en el paso siguiente para leer el valor o la etiqueta si lo dejaste vacío. Cualquiera en el chat puede responder. Para autorizar una acción, usa un paso de aprobación.
+
+Si solo hay enlaces, el flujo continúa de inmediato. Tras 24 horas sin respuesta, el paso falla con `CHANNEL_CHOICE_TIMEOUT`. En `whatsapp.message.send`, indica en `channel_id` el identificador de usuario del cliente para la empresa y deja el hilo vacío. Sin una ventana de 24 horas abierta, el paso falla con `CHANNEL_WINDOW_CLOSED`. Cada enlace llega por separado.
+
+**Tarjetas adaptables de Teams.** En cualquiera de los dos pasos de Teams, indica `card_title` para mostrar el campo obligatorio `text` en una tarjeta. Puedes vincular `card_status`, `card_subtitle`, `card_logo_url` y hasta tres pares desde `card_label_1` y `card_value_1` hasta `card_label_3` y `card_value_3`. Por ejemplo, compara *Previsto* (12 unidades) con *Recuento* (15 unidades). Teams determina el estilo. Usa direcciones HTTPS públicas sin credenciales. Teams carga el logotipo.
+
+Usa `card_details` para el texto adicional y, si quieres, `card_details_label` para la etiqueta del botón. Todos los destinatarios reciben también el texto oculto. Al desplegarlo o abrir un enlace, el flujo sigue esperando una respuesta. Deja lo esencial en `text` para los clientes sin esta función.
+
+Tras la selección, vincula los tres identificadores del envío al paso de actualización. Para una confirmación compacta, activa `card_completed`, escribe un título y un texto breves y omite la comparación. La actualización reemplaza todo el mensaje y muestra ✅ junto al título. Vuelve a vincular `card_link_label` y `card_link_url` para conservar un enlace. La actualización no admite botones de respuesta. Una tarjeta que supere los 24 000 bytes serializados falla con `CHANNEL_CARD_TOO_LARGE` antes del envío.
+
 ::: app.workflows.nodes._channels.ChannelBotConfig
 
 ::: app.workflows.nodes.channel_read._handler.ChannelReadConfig
@@ -824,12 +864,47 @@ hilo con un `:`, o un hilo de Telegram que no es un número, hace fallar el paso
 
 ::: app.workflows.nodes.channel_find._handler.ChannelFindOutput
 
+## memory.observe { #memory-observe }
+
+Guarda una entrega de Gmail verificada o un webhook firmado en la memoria
+de la organización. Requiere un workflow publicado y `context:edit` para
+toda la organización al publicar y ejecutar. Configura tipo, nombre, clave
+externa y propiedad. Un borrador devuelve `preview`.
+
+Para [Gmail](#trigger-gmail), indica la dirección completa del remitente y
+elige `deadline`. Leemos una línea `Deadline: YYYY-MM-DD` o
+`Deadline: cancelled` y se vuelve a comprobar la autorización del buzón.
+
+El JSON del [Webhook](#trigger-webhook) firmado incluye `record_key`,
+`object_key`, `subject`, `value`, `quote` y `effective_at`. La clave y
+la propiedad deben coincidir con la configuración. El valor puede ser texto,
+entero, booleano o null. La fecha con hora debe incluir un desplazamiento.
+
+La salida proporciona `claim_id`, `status` y `changed`. Usa `changed`
+con [Notificar a miembros](#notification-send). Los duplicados, disputas
+y eventos tardíos tienen estados propios. Se aplican las reglas de entrega
+y reintento existentes del workflow.
+
+Para admitir varios objetos del mismo tipo y propiedad, activa **Allow a signed
+webhook namespace** y configura un prefijo como `crm:deals/`. El cuerpo
+firmado requiere `object_name` y un `object_key` como `crm:deals/42`.
+Con la opción desactivada, la clave y el nombre se fijan en el flujo.
+Gmail usa una clave fija.
+
 ## agent.run { #agent-run }
 
-Pregunta a un agent publicado, en la versión exacta que fija el paso, a través
+Pregunta a un agent publicado, en la versión exacta que fija el paso o, con
+`agent.follow_live`, en la versión que esté live cuando se ejecuta el paso, a través
 del mismo runner que el chat y la API, con el presupuesto, las aprobaciones, los
-guardrails y el historial de runs del agent. El run se registra con la superficie
-`workflow`. Las `sources` enlazadas se añaden al prompt como contexto numerado.
+guardrails y el historial de runs del agent.
+
+Una versión live que no puede ejecutarse
+(el agent se archivó, nunca se publicó, está desactivado o el principal del run perdió
+`agents:run`) hace fallar el paso con el motivo del registro; nunca recurre a una
+versión anterior. El run del agent registra la versión que respondió, y la vista del
+run la muestra como «live (vN)».
+
+El run se registra con la superficie `workflow`. Las `sources` enlazadas se añaden al prompt como contexto numerado.
 Una llamada a una herramienta que requiere aprobación detiene el paso, y la
 decisión reanuda el mismo run del agent.
 
@@ -851,9 +926,13 @@ Un agent con un formato de respuesta propio pasa su objeto como `structured`.
 ese esquema, y una respuesta que lo incumple vuelve al modelo para corregirla. El
 objeto se comprueba una vez más antes de que se ejecute nada después. Un agent que
 nunca produce uno que encaje hace fallar el paso con `AGENT_RUN_FAILED`, y el
-mensaje de error nombra la regla que incumplió la última respuesta, o dice que el
+mensaje de error dice que la última respuesta no encajaba en el esquema, o que el
 modelo siguió respondiendo de otra forma. Nunca cita la respuesta. Una respuesta
 sin objeto donde se pidió uno hace fallar el paso con `STRUCTURED_OUTPUT_MISMATCH`.
+
+Publicar rechaza un esquema que el validador no puede comprobar, como un patrón
+con un lookaround o una referencia hacia atrás; un paso publicado antes de ese
+rechazo se ejecuta sin comprobar esa palabra clave.
 
 Un modelo al que no se le puede forzar una llamada a una herramienta mientras
 piensa, como Claude, que piensa por defecto desde la familia 5, recibe el esquema
@@ -870,6 +949,7 @@ intento.
 | Esperando respuesta | Espera a la persona y reanuda la misma conversación |
 | Presupuesto superado | `AGENT_BUDGET_EXCEEDED` |
 | Bloqueado por un guardrail | `AGENT_GUARDRAIL_BLOCKED` |
+| Detenido desde el workflow | `AGENT_STOPPED`, o incierto si se interrumpió una llamada que pudo haber actuado |
 | En otro caso | `AGENT_RUN_FAILED`, con el motivo que guardó el run |
 
 Los `attachments` vinculados son imágenes de los archivos del run - una descarga,
@@ -1038,6 +1118,13 @@ los alcanza [notification.send](#notification-send) según sus preferencias.
 anteriores, y `reply_to` manda las respuestas a otro sitio que la dirección de
 respuesta del despliegue.
 
+`attachments` toma hasta cinco archivos del run, como un PDF que generó un paso
+anterior o un archivo que recibió un formulario, y los envía con cada copia, como
+mucho 10 MB en total. Se leen antes de reservar o enviar nada, con la misma
+comprobación que cualquier paso de archivos: un archivo que el run no puede leer
+falla con `FILE_NOT_FOUND`, más de lo que el paso lleva con `FILE_TOO_LARGE`, y no
+se envía correo a nadie.
+
 La salida lista las direcciones que el proveedor aceptó. `delivered` es false
 cuando el proveedor solo registra el correo, lo predeterminado en desarrollo, así
 que un run nunca afirma haber llegado a alguien a quien no llegó. Una copia que el
@@ -1050,6 +1137,57 @@ vuelve a enviar.
 ::: app.workflows.nodes.email_send._handler.EmailSendInput
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
+
+## outlook.message.mark { #outlook-message-mark }
+
+**Marcar un mensaje** da a un mensaje del buzón de Outlook de la organización un
+estado que las personas ven en Outlook y por el que pueden filtrar. Añade
+`categories`, opcionalmente marca el mensaje como leído o no leído y puede moverlo a
+`move_to_folder`. Vincula `message_id` y `mailbox` a la salida de
+[trigger.outlook](#trigger-outlook). La carpeta se escribe como la del trigger: un
+nombre conocido o una ruta de nombres para mostrar.
+
+Activa `mark_read` o `mark_unread`. Desactiva ambas opciones para conservar el
+estado de lectura. Si activas ambas, la validación falla al ejecutar el paso,
+antes de contactar con Outlook.
+
+El paso lee primero las categorías del mensaje y añade solo las que faltan, sin
+distinguir mayúsculas. Una categoría que alguien puso a mano se mantiene, y un
+reintento no añade nada dos veces. El cambio nombra la versión del mensaje en la que
+se fusionó, así que una categoría que otro run o una persona añade en el mismo momento
+se vuelve a leer y se mantiene.
+
+La carpeta se busca antes de cambiar nada, así que una
+carpeta que falta no cambia nada. Las categorías y el estado de lectura cambian
+después, y el movimiento va al final. El paso entrega el id que Graph devuelve para el
+mensaje movido, así que los pasos siguientes se vinculan al `message_id` de este paso.
+Mover un mensaje a una carpeta que vigila otro trigger de Outlook puede iniciar ese
+trigger, si el movimiento llega pocos minutos después de que llegara el mensaje.
+
+El paso no crea las categorías maestras de Outlook ni fija sus colores: eso necesita
+`MailboxSettings.ReadWrite`, que la conexión no pide. Crea cada categoría una vez en
+Outlook, con su color. Una categoría que Outlook no conoce se añade igualmente, sin
+color.
+
+Cambiar correo necesita los permisos delegados `Mail.ReadWrite` y
+`Mail.ReadWrite.Shared`, que la conexión de Outlook pide junto a sus permisos de
+lectura. Una conexión hecha antes de que los pidiera sigue sondeando, y sus triggers
+siguen funcionando. Solo este paso falla, con `OUTLOOK_WRITE_NOT_GRANTED`, hasta que
+alguien con `mcp:manage` vuelva a conectar el buzón desde el panel del paso y acepte
+el nuevo permiso.
+
+El principal del run también necesita `mcp:manage`, o el paso falla
+con `OUTLOOK_MARK_NOT_ALLOWED`. Un mensaje borrado o movido falla con
+`OUTLOOK_MESSAGE_NOT_FOUND`, y una carpeta que el buzón no tiene falla con
+`OUTLOOK_FOLDER_NOT_FOUND`. Si Graph no responde, limita el paso o falla con un estado
+5xx, el paso falla con `OUTLOOK_UNREACHABLE` y se reintenta. Un fallo lleva el estado y
+los códigos de error de Graph, nunca su texto de error. Cuando el movimiento falla
+después de cambiar las categorías o el estado de lectura, `applied` en el fallo nombra
+esos cambios (`categories`, `read`, `unread`).
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkInput
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkOutput
 
 ## human.approval { #human-approval }
 
@@ -1363,6 +1501,14 @@ puede volver a unir las ramas.
 
 `table.record.exists` y `table.record.query` aceptan etiquetas de opciones de selección además de IDs en filtros guardados. Resuelven las etiquetas con la tabla actual antes de consultar; las etiquetas desconocidas o ambiguas siguen causando errores de validación.
 
+Un filtro puede tomar su valor de un paso anterior. Elige la columna y el
+operador y selecciona **Data** junto a **Value**. Para leer un hilo de correo,
+usa `eq` en la columna del identificador del hilo. En el grafo, vincula
+`filters/0/value` al puerto `out` del disparador manual y asigna
+`["payload", "thread_id"]` a `field_path`. La primera fila tiene el índice 0.
+Si falta el valor, el paso se detiene antes de la consulta. El texto de la
+configuración es literal. Los filtros de una acción de Python son fijos.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1474,7 +1620,9 @@ Si guardaste la comparación de textos como `compare`, la expresión `compare(a=
 
 Si guardaste una vinculación de una herramienta MCP como `lookup`, usa `lookup(arguments={"hostname": "leaf-01"})` y lee el campo `structured` o `text`. Si falla una acción, se aplica la política de errores del paso de Python, no una cláusula `except` del script. Usa un resultado, como la decisión de aprobación, para las bifurcaciones previstas.
 
-Las llamadas se ejecutan en orden, hasta 100 por script. El intérprete guarda su posición antes de cada llamada (hasta 512 KiB de estado). La aprobación se aplica solo a esa llamada. Si no se conoce el resultado de una escritura, se aplican las reglas de recuperación de la acción. Al reintentar una ejecución fallida, se reutilizan las llamadas completadas con los mismos argumentos, sin repetir automáticamente una escritura no confirmada. Los disparadores, las bifurcaciones y los dos pasos de finalización permanecen en el lienzo.
+Las llamadas se ejecutan en orden, hasta 100 por script. El intérprete guarda su posición antes de cada llamada. El intérprete comprime los estados de más de 512 KiB. Acepta hasta 4 MiB antes de la compresión y guarda hasta 512 KiB. Al paginar, borra la página anterior y las variables del bucle antes de pedir la siguiente.
+
+La aprobación se aplica solo a esa llamada. Si no se conoce el resultado de una escritura, se aplican las reglas de recuperación de la acción. Al reintentar una ejecución fallida, se reutilizan las llamadas completadas con los mismos argumentos, sin repetir automáticamente una escritura no confirmada. Los disparadores, las bifurcaciones y los dos pasos de finalización permanecen en el lienzo.
 
 Reutilizar un resultado guardado no reserva presupuesto. Si la misma acción pura o petición HTTP GET recibe argumentos distintos al reintentar, se ejecuta de nuevo con los nuevos valores. Una escritura fallida puede volver a ejecutarse si todos los intentos anteriores registraron que se detuvieron antes del envío. No se repite automáticamente si se agotó el tiempo de espera después del envío o si falta esa prueba en un intento anterior.
 
@@ -1490,7 +1638,7 @@ Un paso **Python con acciones** en pausa solo puede reanudarse con la versión d
 | El script espera varias llamadas a la vez | `PYTHON_ACTION_ASYNC` |
 | El script hace una llamada número 101 | `PYTHON_ACTION_LIMIT` |
 | Los argumentos de la llamada superan el límite de bytes de los datos en línea | `PYTHON_ACTION_INPUT_TOO_LARGE` |
-| El estado del intérprete en una llamada supera los 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| El estado supera los 4 MiB o sigue superando los 512 KiB tras la compresión | `PYTHON_CHECKPOINT_TOO_LARGE` |
 | El intérprete no puede restaurar un estado guardado | `PYTHON_CHECKPOINT_INVALID`, nunca se omite |
 | Una acción vinculada o sus recursos ya no están disponibles para la ejecución | `SCRIPT_ACTION_UNAVAILABLE`, la ejecución termina |
 | Un reintento no puede demostrar que no se envió una escritura anterior | `SCRIPT_ACTION_RETRY_UNSAFE`, la ejecución termina |
@@ -1514,7 +1662,8 @@ claves del `args` vinculado ofrecidas al escribir `args["` o, en JavaScript,
 lo que entregaron los pasos anteriores.
 
 `code.python.sandbox` ejecuta Python completo con paquetes y los archivos del run en
-la conexión `sandboxd` de la organización, y requiere `sandbox:execute`. El script
+una conexión Docker (`sandboxd`) u OpenSandbox de la organización. Requiere
+`sandbox:execute`. El script
 encuentra sus archivos de entrada en `inputs`, escribe archivos en `outputs` y fija
 `result`. Es un trabajo duradero: el primer despacho lo inicia en segundo plano, y
 cada uno posterior lo comprueba en la misma sesión, así que un worker reiniciado se
@@ -1523,15 +1672,24 @@ nunca al sandbox, y lo que el script alcanza más allá de sus archivos es la pr
 configuración del runtime del host - elige un runtime sin red para trabajo que no es
 de confianza.
 
+Para OpenSandbox, deja **Runtime** vacío para usar la imagen predeterminada
+de la conexión o escribe un nombre de imagen. La imagen necesita `python3`,
+un shell POSIX y herramientas estándar como `tail`, `nohup`, `find`, `wc`,
+`awk` y `stat`. El usuario del sandbox necesita permiso de escritura en `/workspace`.
+OpenSandbox dispone de hasta 120 segundos para estar listo. Un reintento solo
+puede crear una sesión si el intento anterior registró que no envió ninguna
+solicitud de creación. Si se pudo haber enviado una solicitud de creación,
+los reintentos solo buscan la sesión original.
+
 | Qué pasó | Resultado |
 |---|---|
 | El resultado no es JSON | `PYTHON_OUTPUT_NOT_JSON` |
 | El script lanzó una excepción o superó un límite | `PYTHON_ERROR` |
 | El trabajo superó `timeout_seconds` | `PYTHON_SANDBOX_TIMEOUT`, la sesión purgada |
-| No hay una conexión `sandboxd` utilizable | `SANDBOX_UNAVAILABLE` |
+| No hay una conexión Docker u OpenSandbox utilizable | `SANDBOX_UNAVAILABLE` |
 | Escribió más de 20 archivos o 100 MB, o imprimió más de 10 MB | `PYTHON_OUTPUT_TOO_LARGE`, medido en la sandbox antes de traer nada, y la sesión purgada |
-| El host respondió pero no pudo iniciar el sandbox: un directorio de workspace en el que no puede escribir, una imagen que no se pudo construir | `SANDBOX_START_FAILED` con un diagnóstico seguro; la salida sin procesar queda en los registros del host, se reintenta |
-| No se pudo alcanzar el host | `SANDBOX_UNREACHABLE`, se reintenta |
+| El host Docker respondió pero no pudo iniciar el sandbox: un directorio de workspace en el que no puede escribir, una imagen que no se pudo construir | `SANDBOX_START_FAILED` con un diagnóstico seguro; la salida sin procesar queda en los registros del host, se reintenta |
+| No se pudo alcanzar el host o recuperar la sesión de OpenSandbox | `SANDBOX_UNREACHABLE`, se reintenta |
 
 ::: app.workflows.nodes.code_python_simple._handler.PythonSimpleConfig
 
@@ -1542,12 +1700,15 @@ de confianza.
 ## JavaScript { #javascript }
 
 `code.javascript.sandbox` ejecuta JavaScript en Node como el mismo trabajo
-duradero, en la misma conexión `sandboxd`, y necesita `sandbox:execute`. El
+duradero, en una conexión Docker u OpenSandbox de la organización. Necesita
+`sandbox:execute`. El
 script es el cuerpo de una función asíncrona: lee los valores vinculados como
 `args`, sus archivos de entrada en `inputs`, escribe archivos en `outputs`, puede
 usar `await`, y lo que devuelve con `return` es el `result` del paso - `null`
 cuando no devuelve nada. `require` carga los módulos propios de Node y lo que el
-runtime tenga instalado. Elige un runtime con Node.
+runtime tenga instalado. En OpenSandbox, usa la imagen predeterminada de la
+conexión o elige una imagen con Node.js (`node`). Se necesitan las mismas
+herramientas POSIX y permiso de escritura en `/workspace`.
 
 Sus fallos son los del sandbox de Python, con nombre de JavaScript: un error
 lanzado es `JAVASCRIPT_ERROR`, un resultado que no es un valor JSON - una

@@ -168,13 +168,9 @@ endpoint or the other OpenAI API, edit the profile in place:
 `params` or `label` and keeps the id. Every agent on the profile uses the change
 from its next run. Nobody has to republish anything.
 
-In the Builder's model panel, change the key, the endpoint or the API of the model
-in use. The button then reads **Update model**, and the panel says that every
-agent on this model switches with it. **Add model** is still the button for
-another provider or model, and for a model you give a name of its own. Use
-**Name it something else** to give only this agent a separate model.
+In the Builder, **Key** lists the vault keys you can use for the selected provider. Opening the list refreshes it. If a saved key is unavailable, choose a replacement. Confirm the change with **Update model** to apply it to everyone using the profile. To keep the current profile intact, open **Profile settings**, enter a new **Name** and choose **Add model**.
 
-An edit has the same rules as creation and needs the same `connections:manage`
+An edit has the same rules as creation and needs the same `models:manage`
 permission. A new key must be in this organization's vault, be visible to you,
 and be stored for the profile's provider. A new endpoint checks the stored key in
 the same way, because the endpoint is where the key is sent. A provider that needs
@@ -187,9 +183,10 @@ somebody chose stays. The audit log records `model_profile.updated` with the
 names of the changed fields, not their values. You cannot change the provider or
 the model id. Another model is another profile.
 
-`connections:manage` is therefore the authority to move every agent on a model,
+`models:manage` is therefore the authority to move every agent on a model,
 including agents you cannot edit: a new endpoint receives their requests from
-the next run. Grant it to the people who manage the organization's models.
+the next run. Owners, Admins and Builders hold it. A [custom role](permissions.md#custom-roles)
+can give it to the people who manage the organization's models.
 
 ### A profile without a key
 
@@ -232,15 +229,41 @@ used by the runner and checked at publish. One provider's outage should
 not take an organization's agents down when it has a second key or a second
 provider configured.
 
-!!! warning "A fallback is invisible in the run record"
+A request moves to the next profile when the provider refuses it - a 5xx, a rate
+limit, a timeout, a lost connection - or when the model would silently ignore a
+setting the request depends on, such as `stop_sequences` or
+`parallel_tool_calls: false`; that one is skipped before anything is sent. Two
+answers are kept, never retried on another provider:
+
+- **A refusal** (`finish_reason` `content_filter`). The content was judged, not
+  the provider; sending the same conversation to the next provider until one
+  agrees is not what a refusal is for.
+- **An answer cut off at `max_tokens`**. It already cost its tokens, and the next
+  profile would pay them again for an answer just as long.
+
+Each fallback profile is sent its own settings - its temperature, its token
+limit, its caching - with the agent's `model_settings` on top, as the primary
+is. Every run starts on the primary again; a fallback that served one request is
+not remembered for the next. A streamed response falls back only before its
+first event: once text has reached the reader, an error ends the turn.
+
+The budget is checked before every profile is tried, not only the first, so an
+exhausted budget stops the chain. A response the provider rejected after
+counting its tokens is booked against the budget too. A personal ChatGPT plan
+cannot be in a chain at all, and a personal sign-in fallback is used only in its
+owner's own chat, never for scheduled or background work.
+
+The run's manifest records every attempt, the profile that failed and why, and
+the request waterfall and cost breakdown name the model that answered, priced at
+its own provider's rates.
+
+!!! warning "The run row names the primary"
 
     The run row is written before the first request, carrying the **primary**
-    profile's label, provider and secret id. If a fallback served the turn, the run
-    still names the primary.
-
-    So "what did we spend at OpenAI" and "which key is costing the most" answer
-    with the profile that was *asked* first, not the one that answered. Worth
-    knowing before you rely on those numbers during an outage.
+    profile's label, provider and secret id, and keeps them if a fallback served
+    the turn. So "which key is costing the most" counts a fallback's spend
+    against the primary's key. Open the run's manifest to see which profile
+    answered.
 
 ### Model settings
 
@@ -256,9 +279,9 @@ It applies wherever a provider takes explicit caching - Anthropic, Bedrock's
 Anthropic models, OpenRouter's Anthropic and Gemini models, OpenAI from GPT-5.6 -
 and changes nothing on one that caches by itself, such as Google. Bedrock's other
 models, Nova among them, refuse a cache point inside a message, so for them only
-the instructions and tools are cached. A fallback chain containing one of these
-models uses the same prefix-only policy for every candidate, even when a profile
-requests full caching. Explicit `cache: false` remains off; a conflicting
+the instructions and tools are cached. This holds even when the profile, or a
+fallback profile, asks for full caching; the other profiles in the same chain
+keep theirs. Explicit `cache: false` remains off; a conflicting
 `bedrock_cache_messages` setting is disabled.
 
 A profile turns it off with `cache: false`, or caches only the instructions and
@@ -283,8 +306,10 @@ provider-neutral setting. Background roles have no agent spec and use the profil
 ### Responses or Chat Completions
 
 OpenAI publishes two APIs for the same models, and a profile on `openai`,
-`azure` or `stav` stores which one its requests go to: `responses` or `chat`. Every other
-provider serves one API and stores nothing here.
+`azure`, `stav` or `xindu` stores which one its requests go to: `responses` or `chat`. A
+`google` profile chooses between standard generation and
+[the Interactions API](#googles-interactions-api). Every other provider serves one
+API and stores nothing here.
 
 Neither is right everywhere. OpenAI's newest models are served on Responses only
 and answer Chat Completions with a 400, while most OpenAI-compatible servers -
@@ -296,6 +321,7 @@ form starts on the default:
 |---|---|
 | `openai`, no endpoint (OpenAI's own API) | `responses` |
 | `openai` with an endpoint | `chat` |
+| `xindu` | `responses` by default, `chat` with a custom endpoint |
 | `azure` | `chat`, because the Responses API needs a recent `api_version` and the secret may pin an older one |
 | `stav` | from the model: `chat` where it is served, else `responses` |
 
@@ -310,6 +336,30 @@ Completions stores nothing by default, so a Responses model sends
 `store: false`. Reasoning is carried between turns as encrypted content rather
 than by a stored response id, so nothing needs the stored copy. A profile that
 wants it sets `openai_store` to `true` in its settings.
+
+### Google's Interactions API { #googles-interactions-api }
+
+A `google` profile sends its requests to Gemini's standard generation API unless it
+chooses `interactions` under **Agents → add a model → API**. That builds Pydantic
+AI's `GoogleInteractionsModel` on the same key. It is opt-in: an existing profile
+and a new one that chooses nothing stay on `chat`.
+
+AgenticOS sends the full conversation, including signed thinking, with
+`store: false` on each Interactions request. It replays the history when
+you switch APIs and does not rely on a previous interaction ID. This setting
+describes the request. Check the provider's data policy for retention terms.
+
+| | Standard generation (`chat`) | Interactions (`interactions`) |
+|---|---|---|
+| Interaction storage parameter | Not applicable | `store: false` |
+| Continuation | The whole history each request | The whole history each request, signed thinking included |
+| Native tools | Web search, web fetch, code execution, file search, image generation, computer use | The same without computer use, plus remote MCP servers |
+| Settings it ignores, with a warning | `extra_body`, `logit_bias`, `parallel_tool_calls` | `top_k`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `parallel_tool_calls`, `max_retries` |
+| Cost and budgets | Priced by model | The same: priced by model and provider |
+
+Google Vertex AI (`google_cloud`) profiles do not offer it yet. A test holds the
+table to the installed Pydantic AI, so a framework update that changes a row fails
+until this page is changed too.
 
 ### Where a Stav profile's requests run
 
@@ -340,7 +390,7 @@ Select **Otari** when adding a model, save an Otari API key in the vault and sel
 
 Click **Load models** after choosing the endpoint and key. Editing either requires confirming the destination again; typing an address never sends the key.
 
-Model suggestions come from that gateway's authenticated `/models` endpoint using the selected key. A custom endpoint requires `connections:manage` and access to that key. Catalog caches are separated by endpoint and credential; a failed custom listing never substitutes the hosted catalog. The model field also accepts a model selector such as `anthropic:claude-sonnet-4-6`, or an alias/routing policy configured in Otari.
+Model suggestions come from that gateway's authenticated `/models` endpoint using the selected key. A custom endpoint requires `models:manage` and access to that key. Catalog caches are separated by endpoint and credential; a failed custom listing never substitutes the hosted catalog. The model field also accepts a model selector such as `anthropic:claude-sonnet-4-6`, or an alias/routing policy configured in Otari.
 
 The integration uses Pydantic AI's built-in `OtariProvider` with its Chat Completions model. A `provider:model` selector such as `anthropic:claude-sonnet-4-6` gets that vendor's model-family profile. A routing alias or a selector that names a multi-vendor host without identifying the model family uses the Chat Completions defaults. The gateway still receives the same model ID. Check advanced options such as reasoning effort when you upgrade a profile with one of these selectors.
 
@@ -393,6 +443,17 @@ Standard providers use Pydantic AI's model and provider inference. The platform 
 | LLMTR | `llmtr` | API key | |
 | MartLLM | `martllm` | API key | ✓ |
 | Requesty | `requesty` | API key | ✓ |
+| Atlara | `atlara` | API key | ✓ |
+| Straitly | `straitly` | API key | ✓ |
+| bf16.ai | `bf16` | API key | ✓ |
+| WorldRouter | `worldrouter` | API key | ✓ |
+| Cheaper Inference | `cheaper_inference` | API key | ✓ |
+| Hopscotch | `hopscotch` | API key | ✓ |
+| Voight | `voight` | API key | ✓ |
+| Nodecode | `nodecode` | API key | ✓ |
+| TrustedRouter | `trustedrouter` | API key | ✓ |
+| Xindu | `xindu` | API key | ✓ |
+| AI API (aiapi.network) | `aiapi_network` | API key | ✓ |
 | Mistral | `mistral` | API key | |
 | MiniMax | `minimax` | API key | ✓ |
 | Kimi Code (plan) | `kimi_code` | API key | ✓ |
@@ -438,7 +499,7 @@ A plan key is not interchangeable with the vendor's metered API key. Some vendor
 
 OpenCode Go is intended for typical coding-agent traffic. These routing headers do not change the subscription's permitted use; configuring a Go profile does not make it unrestricted general-purpose inference.
 
-**More OpenAI-compatible accounts.** Nous Portal, Inception, Cline, MartLLM, Requesty, Chutes and Synthetic take the key from that service's own console. An empty Endpoint uses its default below, and the model list comes from the key's catalog. Nous Portal, Chutes and Synthetic subscriptions are unpriced. AgenticOS prices Cline credits and Inception usage where it knows the model's price.
+**More OpenAI-compatible accounts.** Nous Portal, Inception, Cline, MartLLM, Requesty, Atlara, Straitly, bf16.ai, Cheaper Inference, Hopscotch, Voight, Nodecode, TrustedRouter, Xindu, AI API (aiapi.network), Chutes and Synthetic take the key from that service's own console. An empty Endpoint uses its default below. Nous Portal, Chutes and Synthetic subscriptions are unpriced. AgenticOS prices Cline credits and Inception usage where it knows the model's price.
 
 | Provider | Default endpoint |
 |---|---|
@@ -447,12 +508,52 @@ OpenCode Go is intended for typical coding-agent traffic. These routing headers 
 | Cline | `https://api.cline.bot/api/v1` |
 | MartLLM | `https://api.martllm.com/v1` |
 | Requesty | `https://router.requesty.ai/v1` |
+| Atlara | `https://api.atlara.ai/v1` |
+| Straitly | `https://api.straitly.ai/v1` |
+| bf16.ai | `https://api.bf16.ai/v1` |
+| WorldRouter | `https://inference-api.worldrouter.ai/v1` |
+| Cheaper Inference | `https://api.cheaperinference.com/v1` |
+| Hopscotch | `https://api.hopscotchlabs.ai/v1` |
+| Voight | `https://gateway.voight.xyz/v1` |
+| Nodecode | `https://api.nodecode.ai/v1` |
+| TrustedRouter | `https://api.trustedrouter.com/v1` |
+| Xindu | `https://xindu.xyz/v1` |
+| AI API (aiapi.network) | `https://api.aiapi.network/v1` |
 | Chutes | `https://llm.chutes.ai/v1` |
 | Synthetic | `https://api.synthetic.new/openai/v1` |
+
+**WorldRouter.** Use your [WorldRouter](https://www.worldrouter.ai) API key in a
+vault profile. The model picker reads the authenticated catalog and preserves
+model IDs, including routing suffixes. Context lengths and prices are not inferred
+from model names. Set custom token prices on the profile for runs with a dollar
+limit; without those prices, uncapped runs remain available and costs stay unpriced.
 
 **Requesty in the EU.** Set the Endpoint to `https://router.eu.requesty.ai/v1` to keep Requesty's processing in the EU; inference stays there only with an EU model id (ending in `@eu`).
 
 **Requesty pricing.** Requesty can charge a markup over its upstream provider. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their Requesty costs are unpriced. See [Requesty pricing](https://www.requesty.ai/pricing).
+
+**Atlara pricing.** Atlara can charge a different rate from the model maker, and its model list carries no prices. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their Atlara costs are unpriced. See [Atlara models](https://atlara.ai/models).
+
+**Straitly pricing.** Straitly bills its own per-token rates, which can differ from the model maker's. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their Straitly costs are unpriced. See [Straitly pricing](https://straitly.ai/pricing).
+
+**bf16.ai pricing.** bf16.ai bills its own per-token rates, which can differ from the model maker's, and routing aliases such as `bf16/auto` select a model per request. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their bf16.ai costs are unpriced. See [bf16.ai pricing](https://bf16.ai/pricing) and [bf16.ai docs](https://bf16.ai/docs).
+
+**Cheaper Inference pricing.** The picker lists models that support Chat Completions. [Rates](https://api.cheaperinference.com/public/models) can vary by route. Set input and output token prices on the profile to use a dollar limit. Without those prices, runs without a limit are still available and show no cost estimate.
+
+**Hopscotch pricing.** The picker lists the Hopscotch models that serve Chat Completions; embedding models are left out of it. The same filter applies to a custom endpoint: each model it lists needs `chat_completions` in `uniblock.endpoint_families`, so a proxy that returns model ids without that field shows an empty picker even when chat requests work. Model ids are pinned as `provider/model`, for example `z-ai/glm-5.3`. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their Hopscotch costs are unpriced. See the [Hopscotch documentation](https://docs.hopscotchlabs.ai/integrations/overview).
+
+**Voight pricing.** Voight bills its own per-token rates, which can differ from the model maker's. Model ids are `vendor/model`, for example `qwen/qwen3.8-27b`. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their Voight costs are unpriced. See the [Voight models and prices](https://voight.xyz/models) and the [Voight documentation](https://docs.voight.xyz/gateway/quickstart).
+
+**Nodecode.** Save a [Nodecode](https://nodecode.ai/docs/cyber) API key in the vault and choose
+`nodecode-cyber-v1`. The picker reads the public catalog without the key and
+shows only Cyber v1, not the classifier or image model. Set custom token prices
+on the profile before running with a dollar budget.
+
+**TrustedRouter.** [TrustedRouter](https://trustedrouter.com) routes to models from many providers. Store a key from its [console](https://trustedrouter.com/console/api-keys). The picker reads its public model list, so it fills before a key is stored, and an Endpoint of your own is asked for that list without the key. Requests carry `X-Title: AgenticOS`, so TrustedRouter can see where the usage comes from; an `X-Title` in the profile's `extra_headers` replaces it. Rates differ by model and route. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their TrustedRouter costs are unpriced. See the [TrustedRouter documentation](https://trustedrouter.com/docs).
+
+**Xindu.** [Get API Key](https://xindu.xyz) and save the key in the vault under **Xindu**. Select it to list the models available to that key. Leave **Endpoint** empty for Responses or choose Chat Completions in the **API** field. Set token prices on the profile to use a dollar limit. Without prices, uncapped runs remain available and their cost is unpriced.
+
+**AI API (aiapi.network).** Create a key at [aiapi.network/keys](https://aiapi.network/keys) and save it in the vault under **AI API (aiapi.network)**. The picker lists the text models that key can use; image, video, audio and embedding models are left out of it. The same filter applies to a custom endpoint: each model it lists needs `"type": "text"`, so a proxy that returns model ids without that field shows an empty picker even when chat requests work. AI API bills its own per-token rates, which can differ from the model maker's. Set custom token prices on the profile to use it with a dollar limit. Without those prices, uncapped runs remain available and their AI API costs are unpriced. See the [AI API documentation](https://docs.aiapi.network).
 
 **MartLLM pricing.** Marketplace rates vary by route. AgenticOS does not infer a bill from a model maker’s snapshot or the catalog’s rolling average. Set custom token prices on the profile for runs with a dollar ceiling; without them, uncapped runs remain available and costs stay unpriced. Custom rates are your accounting policy, not a verified marketplace charge. See [MartLLM billing and price limits](https://martllm.com/docs/pricing).
 
@@ -470,7 +571,7 @@ Chat catalogs show every chat-capable entry rather than silently stopping at 100
 
 In the setup conversation, the application administrator can answer the AI question with **My subscription** and sign in with a Claude or ChatGPT plan they already pay for. It is optional, it is hidden when the deployment has no subscription gateway, and the account remains personal: it does not configure the organization’s shared starter model. A member’s start has no subscription step; members connect their own accounts under **Settings → Subscriptions**.
 
-With `connections:manage`, you can use the built-in AgenticOS in a new organization by choosing your own chat model. This uses shipped defaults and leaves shared model settings and unpublished Builder edits unchanged. Without that permission the picker shows the model in use and says that somebody who can manage the organization’s connections can change it. Without a chat model or an organization model, the setup card remains, and tells somebody who may not connect a model that an administrator connects one for the team. Other agents still require publication before normal chat.
+With `models:manage`, you can use the built-in AgenticOS in a new organization by choosing your own chat model. This uses shipped defaults and leaves shared model settings and unpublished Builder edits unchanged. Without that permission the picker shows the model in use and says that somebody who can manage the organization’s models can change it. Without a chat model or an organization model, the setup card remains, and tells somebody who may not connect a model that an administrator connects one for the team. Other agents still require publication before normal chat.
 
 When several personal accounts are connected, open the **Account** tab and choose the account, just as you choose a stored API key. Subscription models use the same searchable list as API providers; selecting a model applies it immediately. Applying a model binds it to that account using an opaque route; it does not silently switch to another account. Account-specific profiles require the caller to have that account connected. The picker restores the account and model when reopened, and keeps account routing out of display names.
 
@@ -587,11 +688,182 @@ profile with an endpoint: a key filed under a vendor names that vendor.
 the dropdown offers what your server actually serves. The model id stays free
 text: a server that publishes no list can still be used by typing the id.
 
+**Tool call ids are kept per response.** Some servers number the tool calls in
+every response from `call_0`, so two different calls carry the same id. A
+`openai_compatible` profile stores each id with a short suffix from the response
+it came in, such as `call_0_k3ZcR9aQ`, and sends your server the id it wrote.
+Approvals, drawings and the transcript use the stored id. Other providers keep
+the platform's own guard: a reused id is renamed `call_0_r2`, and that name is
+what the provider is sent back.
+
+**Anthropic and Bedrock get ids they accept.** Their APIs refuse a tool call id
+with any character but letters, digits, `_` and `-`, and Bedrock one longer
+than 64 characters. A history that reaches them from another provider, through a
+fallback or a parked run resumed on another profile, can hold such an id, such as
+`functions.lookup:0` or the `call_0~2` older renames produced. Each request to
+them carries a copy with those ids replaced by a readable prefix and a short
+digest, the same for a call and its results. The stored history keeps the
+original id, and a history whose ids already fit is sent unchanged.
+
 **Embeddings through the same gateway.** A gateway reached by a `openai_compatible` chat profile can
 embed too: register it under Knowledge → Integrations as a **service connection** with API style
 *OpenAI-compatible* and choose the same vault key (its purpose is `openai_compatible`). The collection
 then uses the **Custom (OpenAI-compatible)** embedding provider with a model you type, after a Test
 against its stored chunks. See [File processing](file-processing.md#a-custom-openai-compatible-endpoint-and-the-test).
+
+### Tell a gateway who each request is for { #member-assertions }
+
+An `openai_compatible` profile sends every request with the same key, so the
+gateway behind it sees one caller however many people run agents through it. It
+cannot count, limit or log usage per person. A profile that asserts its members
+adds a header to each request: a short-lived JWT, signed with a key the
+organization shares with its gateway, naming the member the run is for. Ten
+people running agents at the same time on one profile send ten different
+assertions, each with its own person.
+
+It is off until a profile opts in, and only a `openai_compatible` profile can:
+a vendor's public API is never told who the members are.
+
+**Set it up.**
+
+1. Generate a key of at least 32 characters, such as `openssl rand -base64 48`,
+   and give it to your gateway.
+2. In the vault, add it with the purpose **Model gateway member assertions**
+   (`model_member_assertion`, kind `member_assertion_key`), stored for the
+   profile's endpoint, as you store the gateway's own key.
+3. Set `member_assertion` on the profile through the API
+   (`POST /api/v1/providers/model-profiles`, or
+   `PATCH /api/v1/providers/model-profiles/{id}`):
+
+```json
+{
+  "member_assertion": {
+    "secret_id": "<the key's vault id>",
+    "header": "X-AgenticOS-Member-Assertion",
+    "issuer": "agenticos",
+    "audience": null,
+    "subject": "user_id",
+    "include_email": false,
+    "lifetime_seconds": 120,
+    "when_no_member": "omit"
+  }
+}
+```
+
+Every field but `secret_id` has the default shown. `null` stops asserting.
+`audience`, when set, names the gateway the tokens are for (see below). The
+key is checked as the profile's own key is: it has to be this organization's,
+visible to you, and stored for the endpoint. Moving the profile to another
+endpoint checks it again. The key is never returned, and a profile whose key was
+deleted, or is no longer stored for its endpoint, refuses its runs rather than
+sending them unsigned.
+
+`include_email` adds the member's verified address to each token. Leave it off
+unless the gateway needs the address: `sub` is enough to count and limit, a
+token is signed but not encrypted, and gateways often log request headers.
+
+**What the assertion says.** A compact JWT, header `{"alg": "HS256", "typ":
+"JWT"}`, signed fresh for every request, streamed or not:
+
+| Claim | Value |
+|---|---|
+| `iss` | The profile's `issuer` |
+| `aud` | Only when the profile sets `audience`: that value |
+| `sub` | With `subject: user_id`, the member's id on this platform. With `subject: oidc_subject`, the `sub` the deployment's `OIDC_ISSUER` gave them |
+| `idp` | Only with `oidc_subject`: `OIDC_ISSUER` without its trailing slash, the issuer that `sub` belongs to |
+| `email` | Only when the profile sets `include_email`: the member's address, when it is verified |
+| `org` | The organization's id |
+| `run` | The run's id |
+| `iat`, `exp` | Integers; `exp` is `iat` plus `lifetime_seconds`, 10 to 300 |
+
+With `oidc_subject`, a member who did not sign in through that issuer, through
+Google for instance, is asserted by no request. A profile whose own
+`extra_headers` already send the assertion's header, in any case, is refused
+when it is saved: the assertion would replace that value, a proxy's own
+`x-api-key` for instance, on every request.
+
+**Whose name a request carries.** The run's person: the member in the chat, a
+linked channel account, a schedule's creator, a workflow run's principal. The
+agent's fallbacks, its reviewers and judges, the completion check, the browser's
+step model, every delegate and a call's text twin sign for the same person, each
+with its own profile's key and header.
+
+In a [room](console.md#rooms), that is the member who asked. Everyone in the
+room reads the answer, but the run's history names the asker, and a request for
+nobody would let a member get around a per-person limit by asking there. A run
+started with an [API key](api.md#organization-api-keys) is for the member who
+issued the key, whoever holds it: the gateway counts all the traffic of a key an
+integration shares, and applies its limits, to that one person.
+
+This differs from the [member identity](mcp.md#verify-member-identity) an MCP
+server is sent in `X-AgenticOS-Identity`, which names nobody in a room, and
+names a key's issuer only when the key has `mcp:personal:use`.
+
+Some runs are for nobody: a channel account nobody linked, a public trigger or
+form, a visitor to a widget. `when_no_member` decides what their requests carry.
+`omit` sends no header and leaves the gateway to refuse or allow them.
+`agent_owner` asserts the owner of the run's agent, when it has one.
+
+A run an administrator starts while impersonating somebody asserts nobody,
+whatever `when_no_member` says: neither the person, who did not ask, nor the
+owner. A person who is no longer an active member of the organization is not
+asserted either. The member is read once, on the run's first request. The
+suggested next steps made after an answer follow the same terms as its run.
+
+**Personal model keys.** A run on a person's own model key (personal model
+credentials) carries the assertion as any other run does: the key pays, the
+assertion names its owner, and a profile whose signing key is gone refuses
+the run rather than send it unsigned.
+
+**Background work.** Nightly suggestions, watches and memory maintenance each
+make a run of their own, recorded for one member: their requests name that
+member, under the same rules. An eval run and a table column fill are recorded
+for the member they were started as, so one started while impersonating
+somebody names that person.
+
+**Copying the profile.** A profile copied with an
+[exported agent](concepts.md#export-and-import) keeps its assertion settings.
+Its signing key travels as a vault reference, never as its value, just as the
+provider key does. On import, choose a key of the destination organization
+with the purpose **Model gateway member assertions**, stored for the same
+endpoint: the copy is checked as a new profile is. Skipping that key refuses
+the copy rather than create one that names nobody.
+
+**Not covered.** Reading pictures and scans while a document is ingested is
+not a run and is done for nobody, so its requests carry no assertion, whatever
+`when_no_member` says. A gateway that refuses requests without one refuses
+those too: give **Read by a model** a profile that does not assert, or let the
+gateway accept that profile's requests unsigned. A workflow's decision step
+never reaches such a profile: it takes a decision profile, and no provider
+that can assert serves decisions.
+
+**Verify it at the gateway.** Check the gateway's own key first, then the
+assertion. Pin HS256, the issuer, and the claims you rely on:
+
+```python
+# fmt: off
+import jwt
+KEY, ISSUER, ORG = "<the shared key>", "agenticos", "<your organization id>"
+def member_of(headers):
+    token = headers.get("X-AgenticOS-Member-Assertion")
+    if token is None:
+        return None  # A run for nobody: refuse it, or count it as shared.
+    claims = jwt.decode(token, KEY, algorithms=["HS256"], issuer=ISSUER, leeway=30,
+                        options={"require": ["iss", "sub", "org", "iat", "exp"]})
+    if claims["org"] != ORG or claims["exp"] - claims["iat"] > 300:
+        raise jwt.InvalidTokenError("Not one of this organization's members")
+    return claims["sub"]  # With oidc_subject, also check claims["idp"].
+```
+
+An assertion lives for up to five minutes and travels beside the gateway's own
+key; do not accept it on its own. The client may retry a request with the same
+assertion, so it carries no `jti` to refuse a repeat with.
+
+Give each gateway a signing key of its own. A key stored for two endpoints signs
+tokens that both gateways accept until they expire. Where a key has to be
+shared, set `audience` on each profile and have each gateway pass its own to
+`jwt.decode(..., audience=...)`; set both at once, since PyJWT refuses a token
+whose `aud` it was not told to expect.
 
 ### When the credential is not an API key
 
@@ -652,22 +924,16 @@ again without changing its id.
     - **It is not the Codex CLI's `auth.json`.** That file holds the CLI's own
       grant. Refresh tokens are single-use, so whichever of the two refreshed
       first would sign the other out.
-    - **It is not an organization credential.** A secret is created private by
-      default, and a model on it runs only for somebody who may see the sign-in in
-      the vault and is asking themselves. For anybody else - a visitor on a public
-      page or an embed, a caller with an API key - and for background work such as
-      describing a document's images, the model is refused, and a fallback on it is
-      skipped.
-    - **It is not anybody's to publish on.** Publishing, rolling back to or
-      promoting a version of an agent is refused for somebody who cannot see the
-      sign-in in the vault when a model its runs reach is on one: the agent's
-      model, a reviewer's, an inline specialist's or an enabled capability's,
-      the model of a [delegate it pins](reference/capabilities.md#delegation)
-      and of what that delegate reaches in turn, or one of the first three
-      fallbacks of any of them. The sign-in's owner, owners and admins, and
-      anybody it was shared with may. An API key may not, whatever its issuer
-      can see, because a run under a key never spends a sign-in. A version
-      published on it earlier keeps running.
+    - **Check the Vault audience before sharing.** Only an `openai_codex`
+      secret with organization visibility and no individual owner allows an
+      organization model to spend the subscription in open channels, API and
+      MCP runs, public runs and background jobs. This also applies to fallbacks.
+      Review existing shared secrets before upgrading. Keep personal sign-ins private.
+    - **Publishing checks every model.** Private and team sign-ins require a
+      signed-in person who can view the secret. An API key cannot borrow its
+      issuer's grant. The same check applies to rollbacks, promotion, reviewers,
+      specialists, capabilities, pinned delegates and the first three fallbacks.
+      Coding agents still check personal access before passing credentials to Codex.
     - **It is not offered to a specialist the model invents.** Under
       [`allow_dynamic`](reference/capabilities.md#delegation) a run's model may
       pick a specialist's model from the organization's profiles. A profile on a
@@ -739,15 +1005,15 @@ Live catalog endpoints provide the current model lists for these providers:
 `cohere`, `deepseek`, `xai`, `sambanova`, `vercel`, `ovhcloud`, `huggingface`,
 `cerebras`, `fireworks`, `nebius`, `moonshotai`, `zai`, `alibaba`,
 `kimi_code`, `alibaba_coding_plan`, `opencode_go`, `ollama_cloud`, `cliproxyapi`, `nous_portal`,
-`inception`, `cline`, `martllm`, `requesty`, `chutes`, `synthetic`, `llmtr`, `otari`, `stav`.
+`inception`, `cline`, `martllm`, `requesty`, `atlara`, `straitly`, `bf16`, `cheaper_inference`, `hopscotch`, `voight`, `nodecode`, `trustedrouter`, `xindu`, `aiapi_network`, `chutes`, `synthetic`, `llmtr`, `otari`, `stav`.
 
 The response shapes disagree — the array sits at `data`, at `models` or at the
 document root; the id is `id`, `name` or `model`; Gemini prefixes it with
 `models/` — so each is described by data rather than by a branch. Cached in-process
 for an hour; these lists move on the order of weeks.
 
-**Five of them need no credential at all** — `openrouter`, `sambanova`, `vercel`,
-`ovhcloud` and `huggingface` — which is what makes them worth having: the picker
+**Seven of them need no credential at all**: `openrouter`, `nodecode`, `trustedrouter`, `sambanova`,
+`vercel`, `ovhcloud` and `huggingface` — which is what makes them worth having: the picker
 fills in before anybody has stored a key for that provider. The remaining providers are
 asked with the organization's own key when there is one.
 
@@ -856,9 +1122,7 @@ right when an agent moves to another model.
 
     That snapshot records 1,000,000 for `anthropic:claude-sonnet-4-5` against a
     real 200,000, so a trigger at 90% lands above the real ceiling and compaction
-    never fires before the provider refuses the request. A profile with fallbacks
-    is worse: it builds a `FallbackModel` whose composite id resolves to nothing at
-    all.
+    never fires before the provider refuses the request.
 
 Null means **not recorded**, not zero: a profile older than the column, a provider
 that publishes no length, a curated list, or a listing that could not be reached.
@@ -868,8 +1132,9 @@ If you know better than both, set `context_window` on the binding. A provider
 publishes the maximum a model *can* be made to accept, and a beta- or tier-gated
 deployment gets less.
 
-A chain of fallbacks carries the **primary's** number. A `FallbackModel` has no
-window of its own, and which model a run reaches is not known until one has refused.
+A chain of fallbacks carries the **primary's** number. Compaction is sized for
+the model a run starts on, because which model a request reaches is not known until
+one has refused.
 
 ## What a run costs
 
@@ -885,6 +1150,10 @@ home for them, which means two things worth knowing:
   OpenRouter's `anthropic/claude-sonnet-5.5` costs what Anthropic's
   `claude-sonnet-5-5` does.
 - Updating prices is a dependency bump.
+
+OpenRouter is the exception: a run is charged the cost OpenRouter reports for each
+request, which also prices a model the snapshot does not list. See
+[A cost that could not be measured says so](governance.md#a-cost-that-could-not-be-measured-says-so).
 
 You can override automatic token prices in a model profile's **Pricing** section.
 Set input and output rates per million tokens in the selected currency (USD by default); cache read and write rates

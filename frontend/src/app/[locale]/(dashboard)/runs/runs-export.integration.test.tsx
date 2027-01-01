@@ -23,7 +23,10 @@ vi.mock("@/lib/api-client", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
   return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn(), raw: vi.fn() } };
 });
-vi.mock("@/lib/file-access", () => ({ saveBlob: vi.fn() }));
+vi.mock("@/lib/file-access", async (original) => ({
+  ...(await original<typeof import("@/lib/file-access")>()),
+  saveBlob: vi.fn(),
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const params = new URLSearchParams("agent=agent-1");
@@ -40,6 +43,8 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+const EXPORT_NAME = "runs_without_platform_work_export_20260810_120000.csv";
+
 function serve(permissions: Permission[]) {
   vi.mocked(apiClient.get).mockImplementation((path: string) => {
     if (path === "/me/permissions")
@@ -49,11 +54,23 @@ function serve(permissions: Permission[]) {
         is_app_admin: false,
         permissions: permissions.map((permission) => ({ permission, scope: "all" })),
       });
+    if (path === "/spend")
+      return Promise.resolve({
+        period_days: null,
+        month_to_date_usd: "0.00",
+        window_cost_usd: "0.00",
+        window_retained_usd: "0.00",
+        by_agent: [],
+        by_provider: [],
+        by_key: [],
+        by_day: [],
+        cache_by_agent_model: [],
+      });
     return Promise.resolve({ items: [], total: 0 });
   });
   vi.mocked(apiClient.raw).mockResolvedValue({
     blob: async () => new Blob(["run_id\n"], { type: "text/csv" }),
-    headers: { get: () => 'attachment; filename="runs_export.csv"' },
+    headers: { get: () => `attachment; filename*=UTF-8''${EXPORT_NAME}` },
   } as unknown as Response);
 }
 
@@ -80,7 +97,8 @@ describe("exporting run history from a filtered Activity page", () => {
     expect(query.include_delegations).toBe("true");
     expect(query.started_from).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(query.started_to).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    await waitFor(() => expect(saveBlob).toHaveBeenCalled());
+    // The name the server gave the file is what says which runs are not in it.
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), EXPORT_NAME));
   });
 
   it("is absent for a caller without runs:view", async () => {

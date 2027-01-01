@@ -65,10 +65,10 @@ export interface OfflineRecords {
   /** The ids of the files kept for a conversation, deleted with it. */
   [attachments: `attachments:${string}`]: string[];
   [file: `file:${string}`]: KeptFile;
-  /** The dashboard's cards, by what they asked: the spend over a range, the
+  /** The dashboard's cards, by what they asked: the spend over a range, its
    * newest failures, the conversations to pick up again (#2097, item 17). */
   [spend: `spend:${string}`]: CostSummary;
-  [failures: `failures:${number}`]: AgentRunList;
+  [failures: `failures:${string}`]: AgentRunList;
   [recent: `recent-conversations:${number}`]: { items: Conversation[] };
 }
 
@@ -92,6 +92,10 @@ function report(what: string, error: unknown): void {
 
 /** Bumped by every wipe: a write that set out before one belongs to what was wiped. */
 let generation = 0;
+// A transfer invalidates permissions alone. Keep the outbox and other reads in flight.
+let permissionsRevision = 0;
+// shortcut: a failed delete blocks fallback in this window only, revisit for cross-window invalidation.
+let permissionsStale = false;
 let opened: { owner: string; store: Promise<SealedStore<OfflineRecords>> } | null = null;
 /** The last wipe; a store opens after it, or it would open the database being deleted. */
 let wiping: Promise<void> = Promise.resolve();
@@ -116,6 +120,7 @@ function storeFor(owner: string): Promise<SealedStore<OfflineRecords>> {
 interface Ticket {
   owner: string;
   generation: number;
+  permissionsRevision?: number;
 }
 
 function ticket(): Ticket | null {
@@ -125,7 +130,35 @@ function ticket(): Ticket | null {
 }
 
 function current(asked: Ticket): boolean {
-  return asked.generation === generation && useAuthStore.getState().user?.id === asked.owner;
+  return (
+    asked.generation === generation &&
+    useAuthStore.getState().user?.id === asked.owner &&
+    (asked.permissionsRevision === undefined || asked.permissionsRevision === permissionsRevision)
+  );
+}
+
+/** Capture the tenant before the POST so a late success cannot clear another session. */
+export function permissionsInvalidator() {
+  const asked = ticket();
+  return async () => {
+    if (!asked || !current(asked)) return;
+    permissionsRevision += 1;
+    permissionsStale = true;
+    try {
+      const store = await storeFor(asked.owner);
+      if (current(asked)) await store.delete("permissions");
+    } catch (error) {
+      report("forget permissions", error);
+    }
+  };
+}
+
+// A list read finishing before a settings change must reach disk first.
+let organizationWrite: Promise<void> = Promise.resolve();
+
+export async function keepOrganizations(value: OrganizationList): Promise<void> {
+  const asked = ticket();
+  if (asked) await keep(asked, "organizations", value);
 }
 
 async function keep<K extends RecordName>(
@@ -138,15 +171,23 @@ async function keep<K extends RecordName>(
     stillCurrent: () => boolean,
   ) => Promise<void>,
 ): Promise<void> {
-  try {
-    const store = await storeFor(asked.owner);
-    if (!current(asked)) return;
-    await store.put(name, value);
-    await then?.(store, value, () => current(asked));
-  } catch (error) {
-    // i18n-exempt: a developer's log label, never shown
-    report(`keep ${name}`, error);
+  const save = async () => {
+    try {
+      const store = await storeFor(asked.owner);
+      if (!current(asked)) return;
+      await store.put(name, value, () => current(asked));
+      if (name === "permissions" && current(asked)) permissionsStale = false;
+      await then?.(store, value, () => current(asked));
+    } catch (error) {
+      // i18n-exempt: a developer's log label, never shown
+      report(`keep ${name}`, error);
+    }
+  };
+  if (name === "organizations") {
+    organizationWrite = organizationWrite.then(save);
+    return organizationWrite;
   }
+  await save();
 }
 
 /**
@@ -162,8 +203,10 @@ export async function readThrough<K extends RecordName>(
     value: OfflineRecords[K],
     stillCurrent: () => boolean,
   ) => Promise<void>,
+  canUseCopy?: (store: SealedStore<OfflineRecords>, value: OfflineRecords[K]) => Promise<boolean>,
 ): Promise<OfflineRecords[K]> {
   const asked = ticket();
+  if (asked && name === "permissions") asked.permissionsRevision = permissionsRevision;
   try {
     const value = await fetch();
     if (asked) {
@@ -176,13 +219,15 @@ export async function readThrough<K extends RecordName>(
     if (!asked || !isNetworkFailure(error)) throw error;
     let kept;
     try {
-      kept = await (await storeFor(asked.owner)).get(name, KEEP_FOR_MS);
+      const store = await storeFor(asked.owner);
+      kept = await store.get(name, KEEP_FOR_MS);
+      if (kept && canUseCopy && !(await canUseCopy(store, kept.value))) kept = null;
     } catch (readError) {
       // i18n-exempt: a developer's log label, never shown
       report(`read ${name}`, readError);
       throw error;
     }
-    if (!kept || !current(asked)) throw error;
+    if (!kept || !current(asked) || (name === "permissions" && permissionsStale)) throw error;
     useOfflineStore.getState().servedFromDevice(kept.savedAt);
     return kept.value;
   }
@@ -192,20 +237,41 @@ export async function readThrough<K extends RecordName>(
 export function readConversation(
   id: string,
   fetch: () => Promise<ConversationMessagesResponse>,
+  roomsEnabled = true,
+  organizationId: string | null = null,
 ): Promise<ConversationMessagesResponse> {
-  return readThrough(`messages:${id}`, fetch, async (store, thread, stillCurrent) => {
-    const recent = (await store.get("recent"))?.value ?? [];
-    const next = [id, ...recent.filter((kept) => kept !== id)];
-    for (const dropped of next.slice(RECENT_CONVERSATIONS)) {
-      await store.delete(`messages:${dropped}`);
-      for (const file of (await store.get(`attachments:${dropped}`))?.value ?? []) {
-        await store.delete(`file:${file}`);
+  return readThrough(
+    `messages:${id}`,
+    fetch,
+    async (store, thread, stillCurrent) => {
+      const recent = (await store.get("recent"))?.value ?? [];
+      const next = [id, ...recent.filter((kept) => kept !== id)];
+      for (const dropped of next.slice(RECENT_CONVERSATIONS)) {
+        await store.delete(`messages:${dropped}`);
+        for (const file of (await store.get(`attachments:${dropped}`))?.value ?? []) {
+          await store.delete(`file:${file}`);
+        }
+        await store.delete(`attachments:${dropped}`);
       }
-      await store.delete(`attachments:${dropped}`);
-    }
-    await store.put("recent", next.slice(0, RECENT_CONVERSATIONS));
-    await keepAttachments(store, id, thread, stillCurrent);
-  });
+      await store.put("recent", next.slice(0, RECENT_CONVERSATIONS));
+      await keepAttachments(store, id, thread, stillCurrent);
+    },
+    async (store, thread) => {
+      if (thread.requires_rooms === false) return true;
+      // A link can load before the organization query has restored its saved policy.
+      const orgs = (await store.get("organizations", KEEP_FOR_MS))?.value.items ?? [];
+      const org = organizationId
+        ? orgs.find((item) => item.id === organizationId)
+        : (orgs.find((item) => item.is_default) ??
+          orgs.find((item) => item.is_personal) ??
+          (orgs.length === 1 ? orgs[0] : undefined));
+      if (roomsEnabled && org?.rooms_enabled !== false) return true;
+      // An older transcript has no requires_rooms, and its list row cannot tell an
+      // agent chat that quoted a room from any other chat, so it stays closed
+      // until it is read online again.
+      return false;
+    },
+  );
 }
 
 async function base64(blob: Blob): Promise<string> {
@@ -272,7 +338,18 @@ async function countOutboxes(store: SealedStore<OfflineRecords>): Promise<Outbox
     const kept = await store.get(`outbox:${id}`);
     // An emptied outbox is deleted, never kept empty.
     if (kept) {
-      counts.push({ conversationId: id === "new" ? null : id, count: kept.value.length });
+      let paused = 0;
+      let refused = 0;
+      for (const message of kept.value) {
+        if (message.refused) refused++;
+        else if (message.paused) paused++;
+      }
+      counts.push({
+        conversationId: id === "new" ? null : id,
+        count: kept.value.length,
+        paused,
+        refused,
+      });
     }
   }
   return counts;
@@ -304,7 +381,8 @@ export async function keepOutbox(
     if (!current(asked)) return;
     if (messages.length > 0) await store.put(outboxName(conversationId), [...messages]);
     else await store.delete(outboxName(conversationId));
-    useOfflineStore.getState().setOutbox(await countOutboxes(store));
+    const counts = await countOutboxes(store);
+    if (current(asked)) useOfflineStore.getState().setOutbox(counts);
   } catch (error) {
     report("keep outbox", error);
   }
@@ -344,6 +422,7 @@ export async function keepConsoleCode(): Promise<void> {
  */
 export function wipeDeviceCache(): void {
   generation += 1;
+  permissionsStale = false;
   useOfflineStore.getState().reset();
   const was = opened;
   opened = null;

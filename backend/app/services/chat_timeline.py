@@ -17,8 +17,18 @@ keep in step, and the ordering is only true if there is one.
 """
 
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from app.schemas.conversation import MessageFileSource, MessagePart
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineMark:
+    """A point in a turn's timeline: how many parts, the last one's length, the seal."""
+
+    parts: int
+    last_text: int | None
+    sealed: bool
 
 
 @dataclass
@@ -85,12 +95,40 @@ class TurnTimeline:
             MessagePart(type="ask_user", question=question, answer=answer, asked_by=asked_by)
         )
 
-    def add_steer(self, text: str) -> None:
-        """Record what the person added mid-run, where it reached the model (#2087).
+    def add_steer(self, text: str, *, author: UUID, name: str | None = None) -> None:
+        """Record what a person added mid-run, where it reached the model (#2087).
 
         Never coalesced: two corrections are two moments in the turn.
+
+        Args:
+            text: Their words.
+            author: Who wrote them.
+            name: What the model was told to call them, for somebody else in the room.
         """
-        self.parts.append(MessagePart(type="steer", text=text))
+        self.parts.append(
+            MessagePart(type="steer", text=text, author_user_id=author, author_name=name)
+        )
+
+    def mark(self) -> TimelineMark:
+        """Where the turn stands now, for `rewind` to return to."""
+        last = self.parts[-1].text if self.parts else None
+        return TimelineMark(len(self.parts), None if last is None else len(last), self._sealed)
+
+    def rewind(self, mark: TimelineMark) -> None:
+        """Drop what was recorded after `mark`: a model response that another replaced.
+
+        The part open at the mark is cut back to the length it had, so a response
+        that extended the previous one's reasoning loses only what it added. A
+        correction recorded since stays: it reached the model whichever response
+        stands.
+        """
+        steers = [part for part in self.parts[mark.parts :] if part.type == "steer"]
+        del self.parts[mark.parts :]
+        if self.parts and mark.last_text is not None:
+            last = self.parts[-1]
+            last.text = (last.text or "")[: mark.last_text]
+        self.parts.extend(steers)
+        self._sealed = mark.sealed
 
     def _append(self, kind: str, delta: str) -> None:
         open_part = self.parts[-1] if self.parts else None

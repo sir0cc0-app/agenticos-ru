@@ -71,7 +71,7 @@ function container(percent: number | null, used: number | null, limit: number | 
   };
 }
 
-const trigger = () => screen.getByRole("button", { name: /Usage of this conversation/ });
+const trigger = () => screen.getByRole("button", { name: /Usage/ });
 
 /** Renders the meter and opens it, which is where the numbers are. */
 async function openMeter(props: ComponentProps<typeof UsageMeter>) {
@@ -149,7 +149,7 @@ describe("UsageMeter, closed", () => {
     );
 
     expect(trigger().className).toContain("text-muted-foreground");
-    expect(trigger()).toHaveAccessibleName("Usage of this conversation");
+    expect(trigger()).toHaveAccessibleName("Usage");
   });
 
   it("turns amber when any reading nears its limit, and says so", () => {
@@ -157,7 +157,7 @@ describe("UsageMeter, closed", () => {
     render(<UsageMeter usage={usage({ agent_budget_percent: 86 })} total={total()} />);
 
     expect(trigger().className).toContain("text-warning");
-    expect(trigger()).toHaveAccessibleName("Usage of this conversation - near a limit");
+    expect(trigger()).toHaveAccessibleName("Usage - near a limit");
   });
 
   it("turns red at the edge, from whichever reading got there", () => {
@@ -177,7 +177,7 @@ describe("UsageMeter, closed", () => {
 
     expect(trigger().className).toContain("text-muted-foreground");
     expect(screen.getByTestId("other-limit").className).toContain("bg-warning");
-    expect(trigger()).toHaveAccessibleName("Usage of this conversation - near a limit");
+    expect(trigger()).toHaveAccessibleName("Usage - near a limit");
   });
 
   it("reddens the dot when another reading is at its edge", () => {
@@ -217,7 +217,9 @@ describe("UsageMeter, open", () => {
     await openMeter({ usage: usage(), total: total({ cost_is_partial: true }) });
 
     expect(valueOf("This conversation")).toHaveTextContent("≥ $0.91");
-    expect(screen.getByText(/a floor: some model in it had no price/)).toBeVisible();
+    expect(
+      screen.getByText(/The real cost may be higher: some model in it had no price/),
+    ).toBeVisible();
   });
 
   it("prints cents from a cent upwards and keeps four decimals below one", async () => {
@@ -419,7 +421,7 @@ it("keeps percentages inside the popover in icon-only mode", async () => {
       contextWindow={200_000}
     />,
   );
-  const trigger = screen.getByRole("button", { name: "Usage of this conversation" });
+  const trigger = screen.getByRole("button", { name: "Usage" });
   expect(trigger).not.toHaveTextContent("25%");
   expect(screen.getByTestId("context-fill")).toBeInTheDocument();
   await userEvent.click(trigger);

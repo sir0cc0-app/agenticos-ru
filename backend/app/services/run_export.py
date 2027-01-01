@@ -49,16 +49,18 @@ or a resolved row.
 """
 
 import json
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from app.agents.failures import recorded_failure
 from app.core.audit import record_audit
 from app.core.permissions import Perm, Scope
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, RunFilters
 from app.services.approvals import ApprovalService
+from app.services.authz import PrincipalService
 from app.services.exporting import (
     MAX_EXPORT_ROWS,
     ExportResult,
@@ -72,7 +74,6 @@ from app.services.exporting import (
 from app.services.exporting import (
     csv_document as _write,
 )
-from app.services.spend import month_start
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,6 +106,8 @@ _RUNS_HEADER = [
     "ended_at",
     "error",
     "partial_reason",
+    "surface_name",
+    "found_nothing",
 ]
 
 _APPROVALS_HEADER = [
@@ -136,6 +139,9 @@ _SPEND_HEADER = [
     "cost_usd",
     "run_count",
     "partial_run_count",
+    "background_usd",
+    "background_run_count",
+    "background_partial_run_count",
 ]
 
 
@@ -159,7 +165,7 @@ class RunExportService:
         id otherwise, which pins every row to runs they ran. The route has already
         refused a caller who holds `runs:view` at no scope at all.
         """
-        if ctx.scope_for(Perm.RUNS_VIEW) >= Scope.ALL:
+        if PrincipalService.scope_for(ctx, Perm.RUNS_VIEW) >= Scope.ALL:
             return None
         return ctx.subject_id
 
@@ -178,7 +184,9 @@ class RunExportService:
         organization scope as the list route, so the file is *what is on screen*
         rather than a second query with its own semantics. The date range in
         `filters` is mandatory here where it is optional there, and the caller's
-        `user_id` is overwritten with their own when the `Scope.OWN` floor binds.
+        `user_id` is overwritten with their own when the `Scope.OWN` floor binds. With
+        `include_background=False` the file's name says so, because its costs then add
+        up to less than the bill.
         """
         require_range(filters.started_from, filters.started_to)
         floor = self._own_floor(ctx)
@@ -213,9 +221,8 @@ class RunExportService:
                 "filters": _applied_run_filters(agent_id, parent_run_id, applied),
             },
         )
-        return ExportResult(
-            content=content, filename=stamp("runs", now, "csv"), row_count=len(items)
-        )
+        kind = "runs" if applied.include_background else "runs_without_platform_work"
+        return ExportResult(content=content, filename=stamp(kind, now, "csv"), row_count=len(items))
 
     async def export_approvals(
         self,
@@ -226,8 +233,8 @@ class RunExportService:
     ) -> ExportResult:
         """The approvals record as CSV, over exactly the rows `GET /approvals` lists.
 
-        Gated on `approvals:decide` at the route, which is organization-wide, so
-        there is no `Scope.OWN` floor to apply - an approver sees the whole queue.
+        The route checks organization-wide approval rights. Room calls also
+        require current membership, just as on the queue.
         The two emails are kept because the queue already resolves them on screen. A
         chat stranger's call leaves them empty and fills the `asked_in_chat_*`
         columns instead: the publisher the run ran as did not ask.
@@ -237,6 +244,7 @@ class RunExportService:
         items, total = await agent_run_repo.list_approvals(
             self.db,
             organization_id=ctx.organization_id,
+            reader_id=ctx.user_id,
             filters=filters,
             oldest_first=oldest_first,
             skip=0,
@@ -270,15 +278,18 @@ class RunExportService:
         *,
         since: datetime | None,
         until: datetime | None,
+        group_id: UUID | None = None,
     ) -> ExportResult:
         """The per-agent spend breakdown as CSV, over the window the tab shows.
 
         One row per agent, the Spend tab's main table: its window share (top-level
-        runs only, so the column sums to the bill), the runs behind it and how many
-        could not be priced. The tab's month-to-date and cap columns are left off,
+        runs only, so the column sums to the bill), the runs behind it, how many
+        could not be priced, and how much of each was platform work - which is inside
+        them, not beside them. The tab's month-to-date and cap columns are left off,
         so every dollar column in the file shares one time base - the window it was
-        asked for. The `Scope.OWN` floor pins the sums to the caller's own runs when
-        it binds.
+        asked for - and an agent that did nothing in it has no row. `group_id` narrows
+        it to one group's people, as it does the tab. The `Scope.OWN` floor pins the
+        sums to the caller's own runs when it binds.
         """
         since, until = require_range(since, until)
         floor = self._own_floor(ctx)
@@ -288,8 +299,9 @@ class RunExportService:
             organization_id=ctx.organization_id,
             since=since,
             until=until,
-            month_since=month_start(),
+            month_since=None,
             user_id=floor,
+            group_id=group_id,
         )
         guard_cap(
             len(rows),
@@ -309,6 +321,7 @@ class RunExportService:
                 "started_to": _cell(until),
                 "row_count": len(rows),
                 "scope": "own" if floor is not None else "organization",
+                "filters": [] if group_id is None else ["group_id"],
             },
         )
         return ExportResult(
@@ -344,8 +357,10 @@ def _run_row(run: AgentRun) -> list[object]:
         run.cost_is_partial,
         run.started_at,
         run.ended_at,
-        run.error,
+        recorded_failure(run.status, run.error),
         run.partial_reason,
+        run.surface_name,
+        run.found_nothing,
     ]
 
 
@@ -390,6 +405,9 @@ def _spend_row(row: AgentSpendRow) -> list[object]:
         row.cost_usd,
         row.run_count,
         row.partial_run_count,
+        row.background_usd,
+        row.background_run_count,
+        row.background_partial_run_count,
     ]
 
 
@@ -410,21 +428,13 @@ def _applied_run_filters(
 
     Names, not values: the audit trail records that the export was narrowed by
     `status` and `surface`, not what to - the same rule an audit of an update
-    records the fields touched rather than the body submitted.
+    records the fields touched rather than the body submitted. The window is not
+    among them, because the entry gives its dates.
     """
-    named = {
-        "agent_id": agent_id is not None,
-        "parent_run_id": parent_run_id is not None,
-        "statuses": bool(filters.statuses),
-        "partial": filters.partial is not None,
-        "surface": filters.surface is not None,
-        "user_id": filters.user_id is not None,
-        "environment_id": filters.environment_id is not None,
-        "exposure_id": filters.exposure_id is not None,
-        "agent_version_id": filters.agent_version_id is not None,
-        "rated": filters.rated is not None,
-        "modality": filters.modality is not None,
-    }
+    named = {"agent_id": agent_id is not None, "parent_run_id": parent_run_id is not None}
+    for field in fields(filters):
+        if field.name not in ("started_from", "started_to"):
+            named[field.name] = getattr(filters, field.name) != field.default
     return sorted(name for name, present in named.items() if present)
 
 

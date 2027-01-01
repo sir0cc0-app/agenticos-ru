@@ -3,15 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next-intl/server", () => ({ getRequestConfig: (config: unknown) => config }));
 
 import en from "../messages/en.json";
-import ru from "../messages/ru.json";
+import { loadCatalog } from "./test-utils/catalogs";
 import { withEnglishUnderneath } from "./i18n";
 
-function flattenedKeys(value: unknown, prefix = ""): string[] {
-  if (typeof value === "string") return [prefix];
-  return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
-    flattenedKeys(child, prefix ? `${prefix}.${key}` : key),
-  );
-}
+const ru = await loadCatalog("ru");
 
 describe("Russian English fallback", () => {
   it("uses current English for keys absent from a partial catalog", () => {
@@ -28,13 +23,5 @@ describe("Russian English fallback", () => {
 
     expect(messages.auth.signInHeading).toBe(ru.auth.signInHeading);
     expect(messages.auth.signInHeading).not.toBe(en.auth.signInHeading);
-  });
-
-  it("keeps only current schema keys and at least 70% explicit coverage", () => {
-    const englishKeys = new Set(flattenedKeys(en));
-    const russianKeys = flattenedKeys(ru);
-
-    expect(russianKeys.filter((key) => !englishKeys.has(key))).toEqual([]);
-    expect(russianKeys.length / englishKeys.size).toBeGreaterThanOrEqual(0.7);
   });
 });

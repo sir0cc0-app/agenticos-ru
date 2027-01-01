@@ -15,6 +15,7 @@ same tile over and over.
 
 import logging
 from collections import OrderedDict
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -38,7 +39,7 @@ USER_AGENT = "AgenticOS map tiles"
 _RASTER = frozenset({"image/png", "image/jpeg", "image/webp"})
 """What a tile may be. Never an SVG: the bytes are served from the content origin."""
 
-_cache: OrderedDict[tuple[int, int, int], tuple[bytes, str]] = OrderedDict()
+_cache: OrderedDict[tuple[str, int, int, int], tuple[bytes, str]] = OrderedDict()
 
 
 async def tile(z: int, x: int, y: int) -> tuple[bytes, str]:
@@ -53,17 +54,25 @@ async def tile(z: int, x: int, y: int) -> tuple[bytes, str]:
     tiles = settings.map_tiles()
     if tiles is None or not 0 <= z <= tiles.max_zoom or not (0 <= x < 2**z and 0 <= y < 2**z):
         raise NotFoundError(message="There is no such map tile", details={"z": z, "x": x, "y": y})
-    key = (z, x, y)
+    key = (tiles.url, z, x, y)
     kept = _cache.get(key)
     if kept is not None:
         _cache.move_to_end(key)
         return kept
-    url = tiles.url.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+    # Only the operator's validated template supplies the HTTPS authority.
+    template = urlsplit(tiles.url)
+    origin = httpx.URL(tiles.url)
+
+    def expand(component: str) -> str:
+        return component.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+
+    query = quote(expand(template.query), safe="!$&()*+-./:=%?@_~[]")
+    url = origin.copy_with(path=expand(template.path) or "/", query=query.encode() or None)
     try:
         async with httpx.AsyncClient(
             timeout=TILE_TIMEOUT_SECONDS, headers={"User-Agent": USER_AGENT}
         ) as client:
-            response = await client.get(url)
+            response = await client.get(url, follow_redirects=False)
     except httpx.HTTPError as failed:
         # The server's name, never its address: the address may carry the key.
         logger.warning(

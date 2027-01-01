@@ -11,10 +11,13 @@ import { ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { RunStatusBadge } from "@/components/agents/status-badge";
+import { NothingNewBadge } from "@/components/runs/nothing-new-badge";
 import { PartialBadge } from "@/components/runs/partial-badge";
+import { UnpricedMark } from "@/components/runs/unpriced-mark";
 import { displayName, type IdentifiedMember } from "@/components/orgs/member-identity";
 import { RunSourceTag } from "@/components/runs/run-source";
 import { ModalityBadge, SurfaceIcon, surfaceLabel } from "@/components/runs/surface-icon";
+import { systemRoleLabel } from "@/lib/runs/system-role";
 import { clock } from "@/lib/voice/clock";
 import { ProviderIcon } from "@/components/vault/provider-icon";
 import { Badge, DataTable, EntityAvatar, type Column } from "@/components/ui";
@@ -144,18 +147,10 @@ export function RunTable({
 
   /** The agent's face and name, or nothing when the reader cannot resolve it. */
   const agentLabel = (run: AgentRun) => {
-    if (run.system_role === "channel_decision") {
-      return <span className="truncate italic">{t("systemRoleChannelDecision")}</span>;
-    }
     // Work a platform role did is named for the role, not for the starter agent it is
     // recorded under: that agent's instructions never ran (#2575).
-    if (run.system_role === "daily_briefing" || run.system_role === "memory_maintenance") {
-      return (
-        <span className="truncate italic">
-          {t(run.system_role === "daily_briefing" ? "systemRoleBriefing" : "systemRoleMaintenance")}
-        </span>
-      );
-    }
+    const role = systemRoleLabel(run.system_role, t);
+    if (role !== null) return <span className="truncate italic">{role}</span>;
     const agent = agentsById?.get(run.agent_id);
     if (agent === undefined) {
       // A platform agent - the judge, the assistant - is in no agent list.
@@ -197,6 +192,7 @@ export function RunTable({
             <div className="flex flex-wrap items-center gap-1.5">
               <RunStatusBadge status={run.status} />
               <PartialBadge reason={run.partial_reason} status={run.status} />
+              <NothingNewBadge foundNothing={run.found_nothing} />
               {/* The reason this list is worth reading top to bottom: an
                 answer somebody said was wrong. A marker, not a count -
                 the row links to the detail where the comment is read. */}
@@ -207,7 +203,6 @@ export function RunTable({
                   className="text-destructive h-3.5 w-3.5 shrink-0"
                 />
               )}
-              {run.is_test && <Badge variant="outline">{t("testRun")}</Badge>}
             </div>
             {run.parent_run_id !== null && (
               <Badge
@@ -236,8 +231,8 @@ export function RunTable({
                 </p>
               )}
               <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                <SurfaceIcon surface={run.surface} />
-                <span className="truncate">{surfaceLabel(run.surface, t)}</span>
+                <SurfaceIcon surface={run.surface_name} />
+                <span className="truncate">{surfaceLabel(run.surface_name, t)}</span>
                 <ModalityBadge modality={run.modality} />
               </span>
               {(agent || run.started_at !== null) && (
@@ -282,7 +277,7 @@ export function RunTable({
           {
             key: "user",
             hideBelow: "sm",
-            header: t("askedByColumn"),
+            header: t("personColumn"),
             cell: personLabel,
           },
         ] as Column<AgentRun>[])
@@ -300,8 +295,8 @@ export function RunTable({
         return (
           <span className="text-muted-foreground block">
             <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <SurfaceIcon surface={run.surface} />
-              {surfaceLabel(run.surface, t)}
+              <SurfaceIcon surface={run.surface_name} />
+              {surfaceLabel(run.surface_name, t)}
               <ModalityBadge modality={run.modality} />
             </span>
             <RunSourceTag run={run} />
@@ -357,11 +352,7 @@ export function RunTable({
       cell: (run) => (
         <span className="font-mono text-xs wrap-anywhere sm:whitespace-nowrap">
           {formatMoney(run.voice_chain?.cost_usd ?? run.cost_usd, locale)}
-          {run.cost_is_partial && (
-            <span className="text-muted-foreground" title={t("modelRunHadNo")}>
-              {" +"}
-            </span>
-          )}
+          {run.cost_is_partial && <UnpricedMark why={t("modelRunHadNo")} />}
         </span>
       ),
     },
@@ -462,7 +453,7 @@ export function RunTable({
       // Wide enough for every column from the small breakpoint up; a phone
       // shows two columns and needs no floor.
       className={cn(
-        "rounded-none border-0 bg-transparent max-sm:[&_table]:table-fixed",
+        "rounded-none border-0 bg-transparent max-sm:[&_table]:table-fixed max-sm:[&_tbody_td]:py-3 max-sm:[&_tbody_td:last-child]:font-medium max-sm:[&_tbody_td:last-child]:tabular-nums",
         detailColumns === undefined && "sm:[&_table]:min-w-[46rem]",
       )}
     />

@@ -9,12 +9,16 @@ import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight, Paperclip, ThumbsDown } from "lucide-react";
 
+import { ReactionChips } from "@/components/chat/reaction-chips";
 import { CopyButton } from "@/components/chat/copy-button";
 import { TableCallReadout } from "@/components/chat/tool-results/table-call";
 import { MarkdownContent } from "@/components/chat/markdown-content";
 import { MessageCost } from "@/components/chat/message-cost";
+import { useSteerAuthor } from "@/components/chat/use-steer-author";
+import { surfaceLabel } from "@/components/runs/surface-icon";
 import { AddToDatasetButton } from "@/components/datasets/add-to-dataset-button";
 import { FileCard, FileViewer } from "@/components/files";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/states";
 import { useRunTranscript } from "@/hooks";
@@ -24,7 +28,8 @@ import { getRunFileUrl, runAttachmentAccess } from "@/lib/file-api";
 import { isRenderSafeImage, suffixOf } from "@/lib/file-kinds";
 import { glideOrJump } from "@/lib/motion";
 import { cn, formatDateTime } from "@/lib/utils";
-import type { ChatMessage, ChatMessageFile, ToolCall } from "@/types";
+import { useAuthStore } from "@/stores";
+import type { ChatMessage, ChatMessageFile, SteerSender, ToolCall } from "@/types";
 import type { RunTranscriptMessage } from "@/types/runs";
 import { StandaloneRunTimeline } from "./standalone-run-timeline";
 
@@ -302,8 +307,6 @@ function TimelineTurn({
     created_at: item.created_at ?? "",
   });
   const dislikes = item.rating_count?.dislikes ?? 0;
-  const roleKey =
-    item.role === "user" ? "turnUser" : item.role === "assistant" ? "turnAgent" : "turnSystem";
 
   return (
     <li
@@ -313,7 +316,13 @@ function TimelineTurn({
       )}
     >
       <div className="text-muted-foreground mb-1 flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-foreground font-medium">{t(roleKey)}</span>
+        {item.role === "user" ? (
+          <Asker item={item} />
+        ) : (
+          <span className="text-foreground font-medium">
+            {t(item.role === "assistant" ? "turnAgent" : "turnSystem")}
+          </span>
+        )}
         {item.created_at && <span>{formatDateTime(item.created_at, locale)}</span>}
         {/* Which model wrote this turn, on the turn. A thread can be switched
             between models mid-conversation, so the run header's one label is
@@ -369,6 +378,8 @@ function TimelineTurn({
                 <div className="font-medium">{t("answered")}</div>
                 <div className="text-foreground/80 whitespace-pre-wrap">{part.answer}</div>
               </div>
+            ) : part.type === "steer" ? (
+              <Addition key={part.id} text={part.content ?? ""} by={part.steeredBy} />
             ) : (
               // Rendered, not printed. This is the same text the chat shows
               // through `MarkdownContent`, and it was coming out here as raw
@@ -389,6 +400,10 @@ function TimelineTurn({
         <TurnAttachments runId={runId} files={message.files} />
       )}
 
+      {/* What the people in the chat said with emoji, read-only here: a
+          reaction is not a rating, but it is what they made of the answer. */}
+      <ReactionChips groups={message.reactions ?? []} onToggle={null} className="mt-2" />
+
       {/* The words somebody left with a thumb down - the complaint, beside the
           answer it judged. */}
       {item.rating_comment && (
@@ -407,6 +422,64 @@ function TimelineTurn({
         </div>
       )}
     </li>
+  );
+}
+
+/** What somebody sent into the run while it worked, under their name: not the agent's words. */
+function Addition({ text, by }: { text: string; by?: SteerSender }) {
+  const { name, unverified } = useSteerAuthor(by);
+  return (
+    <div className="border-foreground/10 space-y-1 border-l pl-3">
+      <div className="flex min-w-0 items-center gap-1.5 text-xs">
+        <span className="text-foreground min-w-0 font-medium break-words">{name}</span>
+        {unverified && (
+          <Badge variant="outline" className="shrink-0">
+            {unverified}
+          </Badge>
+        )}
+      </div>
+      <CopyablePanel text={text}>
+        <div className="text-sm whitespace-pre-wrap">{text}</div>
+      </CopyablePanel>
+    </div>
+  );
+}
+
+/** Who asked this question, as the run list's "Asked by" names them. */
+function Asker({ item }: { item: RunTranscriptMessage }) {
+  const t = useTranslations("pages.runs");
+  const tRail = useTranslations("chat.rail");
+  const meId = useAuthStore((state) => state.user?.id ?? null);
+  const account = item.sender ? null : item.asked_in_chat;
+
+  let name = t("inputPrompt");
+  if (item.sender) name = item.sender.user_id === meId ? t("turnUser") : item.sender.name;
+  else if (account) name = account.name;
+  else if (item.asked_by_visitor) name = t("anonymousRequester");
+  else if (item.sender_gone) name = tRail("formerMember");
+
+  return (
+    <span
+      className="flex min-w-0 items-center gap-1.5"
+      title={
+        account
+          ? t(account.bot_name ? "askedInChatThrough" : "askedInChat", {
+              platform: surfaceLabel(account.platform, t),
+              name: account.name,
+              hasHandle: account.handle ? "yes" : "no",
+              handle: account.handle ?? "",
+              bot: account.bot_name ?? "",
+            })
+          : undefined
+      }
+    >
+      <span className="text-foreground min-w-0 font-medium break-words">{name}</span>
+      {account && (
+        <Badge variant="outline" className="shrink-0">
+          {t("unverifiedSender")}
+        </Badge>
+      )}
+    </span>
   );
 }
 

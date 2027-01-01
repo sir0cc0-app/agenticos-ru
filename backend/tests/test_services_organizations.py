@@ -17,6 +17,7 @@ from app.core.exceptions import (
     BadRequestError,
     NotFoundError,
 )
+from app.core.permissions import Perm
 from app.db.models.deployment_settings import DeploymentSettings
 from app.db.models.organization import Organization, OrganizationMember, OrgRole
 from app.schemas.deployment_settings import DeploymentLimits
@@ -25,6 +26,7 @@ from app.schemas.user import UserCreate
 from app.services.deployment_settings import DeploymentSettingsService, NewAccountPlacement
 from app.services.organization import OrganizationService, _org_read
 from app.services.proactive import ProactiveService
+from app.services.room import RoomService
 from app.services.user import UserService
 
 _SPEECH_KEY = uuid.uuid4()
@@ -57,8 +59,10 @@ def _org_row(*, name: str) -> Organization:
         # and fails it, which is the honest failure rather than one to coerce away.
         chat_may_waive_approvals=False,
         routines_may_trust_agent=False,
+        members_approve_own_accounts=True,
         ai_assistance_enabled=True,
         public_live_data=False,
+        rooms_enabled=True,
         public_agenticos_attribution=True,
         proactive_enabled=False,
         proactive_days=[1, 2, 3, 4, 5],
@@ -69,6 +73,7 @@ def _org_row(*, name: str) -> Organization:
         welcome_dm_enabled=False,
         dictation_max_seconds=300,
         max_agents_per_chat=6,
+        attachment_reader="builtin",
         created_at=datetime(2026, 7, 31, tzinfo=UTC),
         updated_at=None,
     )
@@ -104,6 +109,12 @@ class TestOrganizationService:
             ),
         ):
             yield
+
+    @pytest.fixture(autouse=True)
+    def global_room(self):
+        """Its rows are proven in `tests/integration/test_global_room.py`."""
+        with patch("app.services.organization.RoomService.join_global", new=AsyncMock()) as made:
+            yield made
 
     @pytest.fixture(autouse=True)
     def seed_system_agents(self):
@@ -492,6 +503,42 @@ class TestOrganizationService:
             )
             assert audit.await_count == 1
 
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["owner", "admin"])
+    async def test_an_owner_or_admin_switches_rooms_and_it_is_audited(self, service, mock_db, role):
+        org = _org_row(name="Acme")
+        requester = uuid.uuid4()
+
+        async def set_rooms(_db, row, *, enabled):
+            row.rooms_enabled = enabled
+            return row
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.organization_repo.update", new=AsyncMock()),
+            patch(
+                "app.services.organization.organization_repo.set_rooms_enabled",
+                new=AsyncMock(side_effect=set_rooms),
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(rooms_enabled=False), requester_id=requester
+            )
+            assert org.rooms_enabled is False
+            audit.assert_awaited_once()
+            assert audit.await_args.kwargs["action"] == "organization.rooms_changed"
+            assert audit.await_args.kwargs["details"] == {"from": True, "to": False}
+            assert audit.await_args.kwargs["actor_user_id"] == requester
+
+            # Naming the value it already has changes, and records, nothing.
+            await service.update(
+                org.id, OrganizationUpdate(rooms_enabled=False), requester_id=requester
+            )
+            assert audit.await_count == 1
+
     @pytest.mark.security
     @pytest.mark.anyio
     @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
@@ -589,14 +636,66 @@ class TestOrganizationService:
         assert org.routines_may_trust_agent is False
         audit.assert_not_awaited()
 
-    def test_routines_do_not_trust_their_agent_until_someone_allows_it(self):
+    @pytest.mark.security
+    @pytest.mark.anyio
+    async def test_turning_own_account_approvals_off_reserves_what_waits_and_is_audited(
+        self, service, mock_db
+    ):
+        org = _org_row(name="Acme")
+        reserve = AsyncMock()
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role="admin")))
+            ),
+            patch("app.services.organization.organization_repo.update", new=AsyncMock()),
+            patch(
+                "app.services.organization.agent_run_repo.reserve_own_account_approvals",
+                new=reserve,
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+        ):
+            for allowed in (False, False, True):
+                await service.update(
+                    org.id,
+                    OrganizationUpdate(members_approve_own_accounts=allowed),
+                    requester_id=uuid.uuid4(),
+                )
+
+        # The repeated value changes nothing, and turning it on hands nothing over.
+        reserve.assert_awaited_once_with(mock_db, organization_id=org.id)
+        assert [call.kwargs["details"] for call in audit.await_args_list] == [
+            {"from": True, "to": False},
+            {"from": False, "to": True},
+        ]
+        assert {call.kwargs["action"] for call in audit.await_args_list} == {
+            "organization.own_account_approvals_changed"
+        }
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["member", "builder", "viewer"])
+    async def test_nobody_without_approvals_decide_changes_own_account_approvals(
+        self, service, mock_db, role
+    ):
+        org = _org_row(name="Acme")
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            pytest.raises(AuthorizationError, match="approvals:decide"),
+        ):
+            await service.update(
+                org.id,
+                OrganizationUpdate(members_approve_own_accounts=False),
+                requester_id=uuid.uuid4(),
+            )
+        assert org.members_approve_own_accounts is True
+
+    def test_a_new_organization_lets_routines_trust_their_agent(self):
         assert OrganizationUpdate().routines_may_trust_agent is None
         assert "routines_may_trust_agent" not in OrganizationUpdate().model_fields_set
-        assert (
-            _org_read(_org_row(name="Acme"), member_count=1, role="owner").routines_may_trust_agent
-            is False
-        )
-        assert Organization.__table__.c.routines_may_trust_agent.server_default.arg == "false"
+        assert Organization.__table__.c.routines_may_trust_agent.server_default.arg == "true"
+        assert Organization.__table__.c.routines_may_trust_agent.default.arg is True
 
     @pytest.mark.anyio
     async def test_saving_the_switch_it_already_has_passes_under_impersonation(
@@ -799,21 +898,32 @@ class TestOrganizationService:
         assert self.watch_policy.await_args.kwargs == {"enabled": True, "min_minutes": 120}
 
     @pytest.mark.anyio
-    async def test_proactivity_is_not_turned_on_without_a_model_to_run_it_on(
+    async def test_proactivity_is_on_without_a_model_until_somebody_chooses_one(
         self, service, mock_db
     ):
-        """Off by default and never on a model nobody chose: it spends money nobody
-        asked for in the moment."""
-        with pytest.raises(BadRequestError) as refused:
-            await self._update(service, self._stored(), OrganizationUpdate(proactive_enabled=True))
+        """On in a new organization before anyone chose a model (#3959): nothing that
+        calls a model runs until one is chosen, so on and model-less is allowed."""
+        proactivity, _ = await self._update(
+            service, self._stored(), OrganizationUpdate(proactive_enabled=True)
+        )
 
-        assert refused.value.details["fields"][0]["field"] == "proactive_model_profile_id"
+        assert proactivity.await_args.kwargs["enabled"] is True
+        assert proactivity.await_args.kwargs["model_profile_id"] is None
 
     @pytest.mark.anyio
-    async def test_the_model_it_runs_on_is_not_cleared_while_it_is_on(self, service, mock_db):
+    async def test_the_model_it_runs_on_may_be_cleared_while_it_is_on(self, service, mock_db):
         org = self._stored(proactive_enabled=True, proactive_model_profile_id=uuid.uuid4())
-        with pytest.raises(BadRequestError):
-            await self._update(service, org, OrganizationUpdate(proactive_model_profile_id=None))
+
+        proactivity, _ = await self._update(
+            service, org, OrganizationUpdate(proactive_model_profile_id=None)
+        )
+
+        assert proactivity.await_args.kwargs["model_profile_id"] is None
+
+    def test_a_new_organization_starts_with_proactivity_and_watches_on(self):
+        for column in ("proactive_enabled", "proactive_watches_enabled"):
+            assert Organization.__table__.c[column].server_default.arg.text == "true"
+            assert Organization.__table__.c[column].default.arg is True
 
     @pytest.mark.anyio
     async def test_a_model_from_another_organization_is_refused(self, service, mock_db):
@@ -1169,6 +1279,7 @@ class TestOrganizationService:
         org.speech_to_text_provider = fields.get("provider")
         org.speech_to_text_model = fields.get("model")
         org.speech_to_text_secret_id = fields.get("secret_id")
+        org.speech_to_text_service_id = fields.get("service_id")
         org.speech_to_text_language = fields.get("language")
         org.dictation_max_seconds = fields.get("max_seconds", 300)
         return org
@@ -1247,7 +1358,7 @@ class TestOrganizationService:
         assert raised.value.details["fields"][0]["field"] == "speech_to_text_language"
 
     @pytest.mark.anyio
-    async def test_a_valid_setup_writes_all_five_settings(self, service, key_check):
+    async def test_a_valid_setup_writes_every_speech_setting(self, service, key_check):
         """The fields the request left out keep their stored values - here the
         language - and the ones it named replace them. The key is checked as
         the platform spends it: for everybody, so with no member's view."""
@@ -1277,6 +1388,7 @@ class TestOrganizationService:
             "provider": "openai",
             "model": "gpt-4o-transcribe",
             "secret_id": _SPEECH_KEY,
+            "service_id": None,
             "language": "de",
             "max_seconds": 120,
         }
@@ -1394,6 +1506,7 @@ class TestOrganizationService:
             "provider": None,
             "model": None,
             "secret_id": None,
+            "service_id": None,
             "language": None,
             "max_seconds": 60,
         }
@@ -1688,6 +1801,9 @@ class TestWhereANewAccountStarts:
             joined = stack.enter_context(
                 patch("app.services.organization.member_repo.create", new=AsyncMock())
             )
+            self.in_global = stack.enter_context(
+                patch.object(RoomService, "join_global", new=AsyncMock())
+            )
             self.welcomed = stack.enter_context(
                 patch.object(ProactiveService, "queue_welcome", new=AsyncMock())
             )
@@ -1718,6 +1834,7 @@ class TestWhereANewAccountStarts:
             await service.settle_new_account(user, "ada@acme.com")
 
         self.welcomed.assert_awaited_once_with(company, user)
+        self.in_global.assert_awaited_once_with(company, user)
 
     @pytest.mark.anyio
     async def test_a_company_deployment_joins_the_default_organization_only(self, service, placed):
@@ -1732,6 +1849,7 @@ class TestWhereANewAccountStarts:
             "organization_id": company,
             "user_id": user,
             "role": "viewer",
+            "custom_role_id": None,
         }
 
     @pytest.mark.anyio
@@ -2150,3 +2268,496 @@ async def test_member_setup_validates_the_default_against_the_same_organizations
                 await service.update(org.id, update, requester_id=requester)
             assert org.member_setup is None
     scoped.assert_awaited_once_with(mock_db_session, organization_id=org.id)
+
+
+class TestTheAttachmentReader:
+    """What reads documents attached to the organization's chats (#3986)."""
+
+    @staticmethod
+    async def _update(
+        org: Organization,
+        data: OrganizationUpdate,
+        *,
+        parser: AsyncMock,
+        key_scopes: frozenset[Perm] | None = None,
+    ):
+        db = MagicMock(flush=AsyncMock(), refresh=AsyncMock())
+        service = OrganizationService(db)
+        audit = AsyncMock()
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role="owner")))
+            ),
+            patch(
+                "app.services.organization.IngestionConfigService.document_parser_service",
+                new=parser,
+            ),
+            patch("app.services.organization.record_audit", new=audit),
+        ):
+            result = await service.update(
+                org.id, data, requester_id=uuid.uuid4(), key_scopes=key_scopes
+            )
+        return result, audit
+
+    @pytest.mark.anyio
+    async def test_a_connection_is_checked_stored_and_audited(self) -> None:
+        org = _org_row(name="Acme")
+        connection = uuid.uuid4()
+        parser = AsyncMock()
+
+        result, audit = await self._update(
+            org,
+            OrganizationUpdate(
+                attachment_reader="connection", attachment_reader_connection_id=connection
+            ),
+            parser=parser,
+        )
+
+        assert (result.attachment_reader, result.attachment_reader_connection_id) == (
+            "connection",
+            connection,
+        )
+        assert parser.await_args.args[1] == connection
+        assert parser.await_args.kwargs == {"field": "attachment_reader_connection_id"}
+        details = audit.await_args.kwargs["details"]
+        assert audit.await_args.kwargs["action"] == "organization.attachment_reader_changed"
+        assert details == {"from": "builtin", "to": "connection", "connection_id": str(connection)}
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_a_keyed_connection_needs_connections_view(self) -> None:
+        """Its key does the reading, as a collection's parser's does (Codex on #3991)."""
+        settings_only = frozenset({Perm.ORG_SETTINGS})
+        keyed = uuid.uuid4()
+        choose = OrganizationUpdate(
+            attachment_reader="connection", attachment_reader_connection_id=keyed
+        )
+        parser = AsyncMock(return_value=MagicMock(id=keyed, secret_id=uuid.uuid4()))
+
+        with pytest.raises(AuthorizationError, match="connections:view"):
+            await self._update(
+                _org_row(name="Acme"), choose, parser=parser, key_scopes=settings_only
+            )
+
+        already = _org_row(name="Acme")
+        already.attachment_reader = "connection"
+        already.attachment_reader_connection_id = keyed
+        kept, _ = await self._update(already, choose, parser=parser, key_scopes=settings_only)
+        assert kept.attachment_reader_connection_id == keyed
+
+        keyless = AsyncMock(return_value=MagicMock(id=keyed, secret_id=None))
+        chosen, _ = await self._update(
+            _org_row(name="Acme"), choose, parser=keyless, key_scopes=settings_only
+        )
+        assert chosen.attachment_reader_connection_id == keyed
+
+    @pytest.mark.anyio
+    async def test_a_connection_reader_must_name_its_connection(self) -> None:
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(
+                _org_row(name="Acme"),
+                OrganizationUpdate(attachment_reader="connection"),
+                parser=AsyncMock(),
+            )
+
+        assert refused.value.details["fields"][0]["field"] == "attachment_reader_connection_id"
+
+    @pytest.mark.anyio
+    async def test_leaving_a_connection_forgets_it(self) -> None:
+        org = _org_row(name="Acme")
+        org.attachment_reader = "connection"
+        org.attachment_reader_connection_id = uuid.uuid4()
+        parser = AsyncMock()
+
+        result, audit = await self._update(
+            org,
+            OrganizationUpdate(
+                attachment_reader="none", attachment_reader_connection_id=uuid.uuid4()
+            ),
+            parser=parser,
+        )
+
+        assert (result.attachment_reader, result.attachment_reader_connection_id) == ("none", None)
+        parser.assert_not_awaited()
+        audit.assert_awaited_once()
+
+    @pytest.mark.anyio
+    async def test_choosing_what_is_already_chosen_records_nothing(self) -> None:
+        result, audit = await self._update(
+            _org_row(name="Acme"),
+            OrganizationUpdate(attachment_reader="builtin"),
+            parser=AsyncMock(),
+        )
+
+        assert result.attachment_reader == "builtin"
+        audit.assert_not_awaited()
+
+
+class TestASelfHostedTranscriptionServer:
+    """The organization's speech-to-text default sent to a `speech` connection.
+
+    A pair on `openai_compatible` names the server in place of a vendor key; the
+    two never sit side by side, and switching between them clears whichever the
+    new pair does not take.
+    """
+
+    _SERVER = uuid.uuid4()
+
+    @classmethod
+    def _connection(cls, **overrides: object) -> MagicMock:
+        row = MagicMock(
+            id=cls._SERVER,
+            kind="speech",
+            provider="openai_compatible",
+            is_active=True,
+            requires_key=False,
+        )
+        row.name = "Whisper"
+        for key, value in overrides.items():
+            setattr(row, key, value)
+        return row
+
+    @staticmethod
+    async def _update(
+        org: Organization,
+        data: OrganizationUpdate,
+        *,
+        connection: MagicMock | None,
+        key_scopes: frozenset[Perm] | None = None,
+        audit: AsyncMock | None = None,
+        found: AsyncMock | None = None,
+    ) -> tuple[Organization, AsyncMock]:
+        db = MagicMock(flush=AsyncMock(), refresh=AsyncMock())
+        service = OrganizationService(db)
+        found = found or AsyncMock(return_value=connection)
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role="owner")))
+            ),
+            patch("app.services.organization.service_connection_repo.get_visible", new=found),
+            patch(
+                "app.repositories.organization.get_by_id_for_no_key_update",
+                new=AsyncMock(return_value=org),
+            ),
+            patch("app.services.organization.record_audit", new=audit or AsyncMock()),
+            patch(
+                "app.services.organization.SpeechToTextSettingsService.key_problem",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            result = await service.update(
+                org.id, data, requester_id=uuid.uuid4(), key_scopes=key_scopes
+            )
+        return result, found
+
+    def _choose(self, **overrides: object) -> OrganizationUpdate:
+        fields: dict[str, object] = {
+            "speech_to_text_provider": "openai_compatible",
+            "speech_to_text_model": "whisper-large-v3",
+            "speech_to_text_service_id": self._SERVER,
+        }
+        fields.update(overrides)
+        return OrganizationUpdate(**fields)
+
+    @pytest.mark.anyio
+    async def test_a_server_is_named_in_place_of_the_key(self) -> None:
+        org = _org_row(name="Acme")
+        org.speech_to_text_provider, org.speech_to_text_model = "openai", "whisper-1"
+        org.speech_to_text_secret_id = _SPEECH_KEY
+
+        result, found = await self._update(org, self._choose(), connection=self._connection())
+
+        assert (result.speech_to_text_provider, result.speech_to_text_model) == (
+            "openai_compatible",
+            "whisper-large-v3",
+        )
+        assert result.speech_to_text_service_id == self._SERVER
+        assert result.speech_to_text_secret_id is None
+        assert found.await_args.args[1] == self._SERVER
+        # Locked, so a move of the same server waits for this choice to commit,
+        # and not against a transcription's usage row naming it.
+        assert found.await_args.kwargs == {"organization_id": org.id, "for_no_key_update": True}
+
+    @pytest.mark.anyio
+    async def test_a_server_pair_without_a_server_is_refused(self) -> None:
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(
+                _org_row(name="Acme"),
+                self._choose(speech_to_text_service_id=None),
+                connection=None,
+            )
+
+        assert refused.value.details["fields"][0]["field"] == "speech_to_text_service_id"
+
+    @pytest.mark.anyio
+    async def test_a_key_named_beside_a_server_is_refused(self) -> None:
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(
+                _org_row(name="Acme"),
+                self._choose(speech_to_text_secret_id=_SPEECH_KEY),
+                connection=self._connection(),
+            )
+
+        assert refused.value.details["fields"][0]["field"] == "speech_to_text_secret_id"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("connection", "says"),
+        [
+            pytest.param(None, "not one this may name", id="not-visible"),
+            pytest.param({"kind": "ocr"}, "not a transcription server", id="another-kind"),
+            pytest.param(
+                {"provider": "ollama"}, "not a transcription server", id="another-provider"
+            ),
+            pytest.param({"is_active": False}, "turned off", id="turned-off"),
+        ],
+    )
+    async def test_a_server_that_may_not_be_named_is_refused_on_its_field(
+        self, connection: dict[str, object] | None, says: str
+    ) -> None:
+        row = None if connection is None else self._connection(**connection)
+
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(_org_row(name="Acme"), self._choose(), connection=row)
+
+        field = refused.value.details["fields"][0]
+        assert field["field"] == "speech_to_text_service_id"
+        assert says in field["message"]
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        "connection",
+        [
+            pytest.param({"kind": "ocr"}, id="another-kind"),
+            pytest.param({"is_active": False}, id="turned-off"),
+        ],
+    )
+    async def test_a_refusal_names_the_server_only_to_who_may_list_connections(
+        self, connection: dict[str, object]
+    ) -> None:
+        """`GET /service-connections` is refused without `connections:view`; so is its name."""
+        row = self._connection(**connection)
+        row.name = "Hidden Whisper"
+
+        with pytest.raises(BadRequestError) as blind:
+            await self._update(
+                _org_row(name="Acme"),
+                self._choose(),
+                connection=row,
+                key_scopes=frozenset({Perm.ORG_SETTINGS}),
+            )
+        with pytest.raises(BadRequestError) as seen:
+            await self._update(_org_row(name="Acme"), self._choose(), connection=row)
+
+        assert "Hidden Whisper" not in str(blind.value.details)
+        assert "Hidden Whisper" not in blind.value.message
+        assert "That connection" in blind.value.details["fields"][0]["message"]
+        assert "'Hidden Whisper'" in seen.value.details["fields"][0]["message"]
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_a_keyed_server_needs_connections_view(self) -> None:
+        """Its key pays for every recording, as a keyed parser's does for every read."""
+        settings_only = frozenset({Perm.ORG_SETTINGS})
+        keyed = self._connection(requires_key=True)
+
+        with pytest.raises(AuthorizationError, match="connections:view"):
+            await self._update(
+                _org_row(name="Acme"), self._choose(), connection=keyed, key_scopes=settings_only
+            )
+
+        already = _org_row(name="Acme")
+        already.speech_to_text_provider = "openai_compatible"
+        already.speech_to_text_model = "whisper-1"
+        already.speech_to_text_service_id = self._SERVER
+        kept, _ = await self._update(
+            already, self._choose(), connection=keyed, key_scopes=settings_only
+        )
+        assert kept.speech_to_text_model == "whisper-large-v3"
+
+    @pytest.mark.anyio
+    async def test_a_server_named_for_a_vendor_is_refused(self) -> None:
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(
+                _org_row(name="Acme"),
+                OrganizationUpdate(
+                    speech_to_text_provider="openai",
+                    speech_to_text_model="whisper-1",
+                    speech_to_text_secret_id=_SPEECH_KEY,
+                    speech_to_text_service_id=self._SERVER,
+                ),
+                connection=self._connection(),
+            )
+
+        assert refused.value.details["fields"][0]["field"] == "speech_to_text_service_id"
+
+    @pytest.mark.anyio
+    async def test_moving_to_a_vendor_forgets_the_server(self) -> None:
+        """The server left behind is held, as a move of it would be, but not
+        checked: one switched off since does not stop the organization leaving it."""
+        org = _org_row(name="Acme")
+        org.speech_to_text_provider = "openai_compatible"
+        org.speech_to_text_model = "whisper-1"
+        org.speech_to_text_service_id = self._SERVER
+
+        result, found = await self._update(
+            org,
+            OrganizationUpdate(
+                speech_to_text_provider="openai",
+                speech_to_text_model="whisper-1",
+                speech_to_text_secret_id=_SPEECH_KEY,
+            ),
+            connection=self._connection(is_active=False),
+        )
+
+        assert result.speech_to_text_service_id is None
+        assert result.speech_to_text_secret_id == _SPEECH_KEY
+        assert found.await_count == 1
+        assert found.await_args.kwargs == {"organization_id": org.id, "for_no_key_update": True}
+
+    @pytest.mark.anyio
+    async def test_the_servers_are_locked_before_anything_is_written_or_audited(self) -> None:
+        """A move or a deletion of a server locks it, then the organizations naming
+        it, then their audit chains. The PATCH takes the server first too - the one
+        it names and the one it leaves, in one order - or the two close a cycle."""
+        org = _org_row(name="Acme")
+        org.public_live_data = False
+        org.speech_to_text_provider = "openai_compatible"
+        org.speech_to_text_model = "whisper-1"
+        # Stored above the server named, so its own order is not the sorted one.
+        org.speech_to_text_service_id = uuid.UUID(int=2**128 - 1)
+        servers = sorted([org.speech_to_text_service_id, self._SERVER])
+        steps: list[str] = []
+        named = self._connection()
+        audit = AsyncMock(side_effect=lambda *_, **kwargs: steps.append(kwargs["action"]))
+
+        async def locked(_db: object, service_id: uuid.UUID, **_: object) -> MagicMock:
+            steps.append(f"lock {service_id}")
+            return named
+
+        with patch(
+            "app.services.organization.organization_repo.hold_speech_settings",
+            new=AsyncMock(side_effect=lambda *_: steps.append("hold organization") or org),
+        ):
+            await self._update(
+                org,
+                self._choose(public_live_data=True),
+                connection=named,
+                audit=audit,
+                found=AsyncMock(side_effect=locked),
+            )
+
+        assert steps[:3] == [f"lock {servers[0]}", f"lock {servers[1]}", "hold organization"]
+        assert "organization.public_live_data_changed" in steps[3:]
+
+    @pytest.mark.anyio
+    async def test_an_organization_deleted_while_its_server_was_awaited_is_not_found(
+        self,
+    ) -> None:
+        org = _org_row(name="Acme")
+        audit = AsyncMock()
+
+        with (
+            patch(
+                "app.services.organization.organization_repo.hold_speech_settings",
+                new=AsyncMock(return_value=None),
+            ),
+            pytest.raises(NotFoundError),
+        ):
+            await self._update(
+                org, self._choose(public_live_data=True), connection=self._connection(), audit=audit
+            )
+
+        audit.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_clearing_the_pair_clears_the_server(self) -> None:
+        org = _org_row(name="Acme")
+        org.speech_to_text_provider = "openai_compatible"
+        org.speech_to_text_model = "whisper-1"
+        org.speech_to_text_service_id = self._SERVER
+
+        result, _ = await self._update(
+            org,
+            OrganizationUpdate(speech_to_text_provider=None, speech_to_text_model=None),
+            connection=None,
+        )
+
+        assert result.speech_to_text_service_id is None
+
+    @pytest.mark.anyio
+    async def test_a_server_without_a_pair_is_refused(self) -> None:
+        with pytest.raises(BadRequestError) as refused:
+            await self._update(
+                _org_row(name="Acme"),
+                OrganizationUpdate(speech_to_text_service_id=self._SERVER),
+                connection=self._connection(),
+            )
+
+        assert refused.value.details["fields"][0]["field"] == "speech_to_text_service_id"
+
+    @staticmethod
+    def _server_changes(audit: AsyncMock) -> list[dict[str, object]]:
+        return [
+            call.kwargs
+            for call in audit.await_args_list
+            if call.kwargs["action"] == "organization.speech_server_changed"
+        ]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            pytest.param(None, "server", id="named"),
+            pytest.param("other", "server", id="changed"),
+            pytest.param("server", None, id="cleared"),
+        ],
+    )
+    async def test_choosing_where_recordings_go_is_audited(
+        self, before: str | None, after: str | None
+    ) -> None:
+        """Choosing the server decides where every recording of the organization
+        goes, visitors' included, so whoever changed it and from what to what is
+        recorded - as ids, never the address or a key."""
+        other = uuid.uuid4()
+        ids = {"server": self._SERVER, "other": other, None: None}
+        org = _org_row(name="Acme")
+        if before is not None:
+            org.speech_to_text_provider, org.speech_to_text_model = "openai_compatible", "w"
+            org.speech_to_text_service_id = ids[before]
+        data = (
+            self._choose()
+            if after is not None
+            else OrganizationUpdate(speech_to_text_provider=None, speech_to_text_model=None)
+        )
+        audit = AsyncMock()
+
+        await self._update(org, data, connection=self._connection(), audit=audit)
+
+        (entry,) = self._server_changes(audit)
+        assert entry["organization_id"] == org.id
+        assert (entry["target_type"], entry["target_id"]) == ("organization", str(org.id))
+        assert entry["details"] == {
+            "from": None if ids[before] is None else str(ids[before]),
+            "to": None if ids[after] is None else str(ids[after]),
+        }
+
+    @pytest.mark.anyio
+    async def test_keeping_the_same_server_records_no_change(self) -> None:
+        org = _org_row(name="Acme")
+        org.speech_to_text_provider, org.speech_to_text_model = "openai_compatible", "w"
+        org.speech_to_text_service_id = self._SERVER
+        audit = AsyncMock()
+
+        await self._update(org, self._choose(), connection=self._connection(), audit=audit)
+
+        assert self._server_changes(audit) == []
+
+    def test_the_response_names_the_server(self) -> None:
+        org = _org_row(name="Acme")
+        org.speech_to_text_provider = "openai_compatible"
+        org.speech_to_text_model = "whisper-1"
+        org.speech_to_text_service_id = self._SERVER
+
+        assert _org_read(org, 1, "owner").speech_to_text_service_id == self._SERVER

@@ -24,6 +24,8 @@ actually does with a resolved audience - dedup, preference, the savepoint - is
 
 import hashlib
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from html import escape
@@ -67,6 +69,7 @@ def _run(
     user_id=None,
     cost="1.50",
     initiated_by_publisher_fallback=False,
+    runs_as_agent=False,
     channel_identity_id=None,
     exposure_id=None,
 ):
@@ -80,6 +83,7 @@ def _run(
     run.cost_usd = Decimal(cost)
     run.cost_is_partial = False
     run.initiated_by_publisher_fallback = initiated_by_publisher_fallback
+    run.runs_as_agent = runs_as_agent
     run.channel_identity_id = channel_identity_id
     run.exposure_id = exposure_id
     return run
@@ -99,6 +103,7 @@ def _approvals(*tool_ids: str) -> list[MagicMock]:
         approval.subagent_name = None
         approval.always_asks = tool_id.startswith("agenticos_")
         approval.platform_call = tool_id.startswith("agenticos_")
+        approval.person_may_answer = tool_id.startswith("own_")
         approvals.append(approval)
     return approvals
 
@@ -186,6 +191,31 @@ def _roles(*ids: uuid.UUID) -> AsyncMock:
 
 def _members(*ids: uuid.UUID) -> AsyncMock:
     return AsyncMock(return_value=set(ids))
+
+
+def _runs_by_agent(rows: list[tuple[uuid.UUID, str, Decimal, int]]) -> AsyncMock:
+    async def counted(_db, *, where=None, **_window) -> list[tuple[uuid.UUID, str, int]]:
+        counts: dict[uuid.UUID, int] = {}
+        for agent_id, _model, _cost, runs in rows:
+            if where is None or where.agent_id in (None, agent_id):
+                counts[agent_id] = counts.get(agent_id, 0) + runs
+        return [(agent_id, "Agent", runs) for agent_id, runs in counts.items()]
+
+    return AsyncMock(side_effect=counted)
+
+
+@contextmanager
+def _ran(rows: list[tuple[uuid.UUID, str, Decimal, int]]) -> Iterator[None]:
+    """A window holding these (agent, model, cost, runs) rows and nothing the reports leave out."""
+    with (
+        patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+        patch(
+            f"{MODULE}.agent_run_repo.count_runs",
+            new=AsyncMock(return_value=sum(row[3] for row in rows)),
+        ),
+        patch(f"{MODULE}.agent_run_repo.runs_by_agent", new=_runs_by_agent(rows)),
+    ):
+        yield
 
 
 def _bill(amount: str) -> AsyncMock:
@@ -403,6 +433,25 @@ class TestBudgetExceeded:
 
         assert written.calls[0]["occurrence_id"] == str(run.id)
 
+    @pytest.mark.anyio
+    async def test_the_hourly_breaker_is_reported_once_an_hour(self, written):
+        """Every unattended run is refused until the hour ends; the owner hears once (#3959)."""
+        from app.services.spend import hour_start
+
+        agent = _agent()
+        run = _run()
+        run.ended_at = datetime(2026, 12, 10, 14, 37, tzinfo=UTC)
+        with (
+            patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
+            patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
+        ):
+            await NotificationService(MagicMock()).budget_exceeded(
+                run, agent=agent, spec=_spec(), reason="cap", scope=BudgetScope.HOUR
+            )
+
+        assert hour_start(run.ended_at) == datetime(2026, 12, 10, 14, tzinfo=UTC)
+        assert written.calls[0]["occurrence_id"] == f"{agent.id}:hour:2026-12-10T14"
+
 
 class TestAnApprovalAskedInAWorkflow:
     """An agent step parked on a call: the notice names the workflow waiting on it (#3938)."""
@@ -526,6 +575,42 @@ class TestAnApprovalAskedByAChatStranger:
             == "Asked in Slack by Ana (unverified), through Support."
         )
         assert "your" not in call["summary"]
+        assert call["summary"] == (
+            "Support is waiting on an approval asked in Slack by Ana (unverified)"
+        )
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    async def test_an_approval_of_an_agent_running_as_itself_names_the_chat_account(self, written):
+        approver = uuid.uuid4()
+        run = _run(runs_as_agent=True, channel_identity_id=uuid.uuid4())
+        identity = MagicMock(
+            platform="slack",
+            platform_display_name="Ana",
+            platform_username=None,
+            platform_user_id="U9",
+        )
+
+        with (
+            patch(
+                f"{MODULE}.member_repo.list_member_ids_by_role",
+                new=_roles(approver),
+            ),
+            patch(
+                f"{MODULE}.channel_identity_repo.get_by_id", new=AsyncMock(return_value=identity)
+            ),
+        ):
+            await NotificationService(MagicMock()).approval_requested(
+                run,
+                agent=_agent(),
+                spec=_spec(approvals=AlertSpec(to=[AlertAudience.ADMINS])),
+                approvals=_approvals("send_email"),
+            )
+
+        call = written.calls[0]
+        assert call["recipients"] == [approver]
+        assert call["render_context"]["asked_by"] == "Asked in Slack by Ana (unverified)."
+        assert call["render_context"]["on_behalf_of"] == ""
         assert call["summary"] == (
             "Support is waiting on an approval asked in Slack by Ana (unverified)"
         )
@@ -815,6 +900,7 @@ class TestApprovalRequested:
             (("agenticos_accept_improvement", "send_email"), True, True),
             (("send_email",), True, False),
             (("agenticos_accept_improvement",), False, True),
+            (("own_jira_create_issue", "send_email"), True, True),
         ],
     )
     async def test_the_runs_person_gets_their_own_notice_beside_their_own_platform_call(
@@ -1383,9 +1469,9 @@ class TestAnOnlookerReadsOnlyTheAction:
         assert onlooker_approval_calls(stored) == []
 
     @pytest.mark.security
-    @pytest.mark.parametrize(("role", "pending"), [("member", True), ("operator", False)])
+    @pytest.mark.parametrize(("may_decide", "pending"), [(False, True), (True, False)])
     def test_the_send_time_split_strips_arguments_and_person_for_an_onlooker(
-        self, role: str, pending: bool
+        self, may_decide: bool, pending: bool
     ) -> None:
         """The stored row is the same for everyone; what is mailed depends on who reads it."""
         approval = _parked(to="marta@client.example")
@@ -1400,7 +1486,7 @@ class TestAnOnlookerReadsOnlyTheAction:
         )
 
         key, context = NotificationDeliveryService(MagicMock())._render(
-            notification, recipient=MagicMock(is_app_admin=False), role=role
+            notification, recipient=MagicMock(is_app_admin=False), may_decide=may_decide
         )
 
         assert (key is EmailKey.APPROVAL_PENDING) is pending
@@ -1453,6 +1539,60 @@ class TestAnsweredWhileAway:
             await NotificationService(MagicMock()).answered_while_away(
                 _run(user_id=uuid.uuid4()), agent=_agent(), conversation_id=uuid.uuid4(), error=None
             )
+
+        assert written.calls == []
+
+
+class TestWorkflowFinished:
+    """#3959 review: a workflow an agent stopped waiting on tells its person how it ended."""
+
+    @staticmethod
+    def _workflow_run(status: str, principal: uuid.UUID | None) -> MagicMock:
+        return MagicMock(
+            id=uuid.uuid4(),
+            workflow_id=uuid.uuid4(),
+            organization_id=uuid.uuid4(),
+            execution_principal_user_id=principal,
+            status=status,
+            error={"message": "secret upstream detail"},
+        )
+
+    @pytest.mark.anyio
+    async def test_a_finished_run_links_to_itself(self, written):
+        person = uuid.uuid4()
+        run = self._workflow_run("succeeded", person)
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            await NotificationService(MagicMock()).workflow_finished(run, workflow_name="Invoices")
+
+        call = written.calls[0]
+        assert call["event_type"] is NotificationEventType.RUN_COMPLETED
+        assert call["recipients"] == [person]
+        assert call["occurrence_id"] == str(run.id)
+        assert f"/workflows/{run.workflow_id}/runs/{run.id}" in call["context_url"]
+        assert call["summary"] == "Invoices finished."
+        assert call["render_context"]["wording"] == "workflow_finished"
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_a_run_that_did_not_finish_names_how_it_ended_never_its_error(self, written):
+        person = uuid.uuid4()
+        run = self._workflow_run("budget_exceeded", person)
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            await NotificationService(MagicMock()).workflow_finished(run, workflow_name="Invoices")
+
+        call = written.calls[0]
+        assert call["event_type"] is NotificationEventType.RUN_FAILED
+        assert call["summary"] == "Invoices did not finish: budget exceeded."
+        assert call["render_context"]["status"] == "budget_exceeded"
+        assert "secret upstream detail" not in str(call)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("member", [True, False])
+    async def test_nobody_is_told_without_a_person_who_is_still_a_member(self, written, member):
+        person = uuid.uuid4()
+        run = self._workflow_run("succeeded", person if member else None)
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()):
+            await NotificationService(MagicMock()).workflow_finished(run, workflow_name="Invoices")
 
         assert written.calls == []
 
@@ -2076,7 +2216,7 @@ class TestUsageReport:
         monkeypatch.setattr(NotificationCenterService, "write", AsyncMock(return_value=[]))
         rows = [(uuid.uuid4(), "gpt-5", Decimal("2.00"), 3)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.organization_spend_since", new=_bill("2.00")),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2098,7 +2238,7 @@ class TestUsageReport:
             (one_agent, "claude", Decimal("0.50"), 1),
         ]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.organization_spend_since", new=_bill("2.50")),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2112,6 +2252,31 @@ class TestUsageReport:
         assert context["runs"] == "4"
         assert context["agents"] == "1"
         assert context["period"] == "month"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(("bill", "reported"), [("0", False), ("1.32", True)])
+    async def test_a_window_with_no_counted_run_is_reported_only_when_it_cost_something(
+        self, written, bill, reported
+    ):
+        """Evals alone leave no run to count; what they spent still has to be told."""
+        rows = [(uuid.uuid4(), "gpt-5", Decimal(bill), 7)]
+        with (
+            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            patch(f"{MODULE}.agent_run_repo.count_runs", new=AsyncMock(return_value=0)),
+            patch(f"{MODULE}.agent_run_repo.runs_by_agent", new=AsyncMock(return_value=[])),
+            patch(f"{MODULE}.organization_spend_since", new=_bill(bill)),
+            patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
+            patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
+        ):
+            sent = await NotificationService(MagicMock()).usage_report(
+                uuid.uuid4(), period="weekly", window_start=datetime.now(UTC)
+            )
+
+        assert sent is reported
+        assert [
+            (call["render_context"]["runs"], call["render_context"]["total"])
+            for call in written.calls
+        ] == ([("0", bill)] if reported else [])
 
     @pytest.mark.anyio
     async def test_the_total_is_the_bill_and_not_the_sum_of_the_breakdown(self, written):
@@ -2128,7 +2293,7 @@ class TestUsageReport:
         bill = _bill("1.12")
         window_start = datetime.now(UTC)
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.organization_spend_since", new=bill),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2149,7 +2314,7 @@ class TestUsageReport:
         """An organization whose last admin left still has runs; it has no reader."""
         rows = [(uuid.uuid4(), "gpt-5", Decimal("1.00"), 1)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles()),
         ):
             reported = await NotificationService(MagicMock()).usage_report(
@@ -2170,7 +2335,7 @@ class TestUsageReport:
         window_start = datetime.now(UTC)
         rows = [(uuid.uuid4(), "gpt-5", Decimal("1.00"), 1)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
             patch(f"{MODULE}.organization_spend_since", new=_bill("1.00")),
@@ -2191,7 +2356,7 @@ class TestUsageReport:
         iterations."""
         rows = [(uuid.uuid4(), "gpt-5", Decimal("1.00"), 1)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
             patch(f"{MODULE}.organization_spend_since", new=_bill("1.00")),
@@ -2227,7 +2392,7 @@ class TestPerAgentUsageReport:
             (uuid.uuid4(), "gpt-5", Decimal("90.00"), 100),
         ]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2260,6 +2425,7 @@ class TestPerAgentUsageReport:
         breakdown = AsyncMock(return_value=rows)
         with (
             patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=breakdown),
+            patch(f"{MODULE}.agent_run_repo.runs_by_agent", new=_runs_by_agent(rows)),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2275,6 +2441,33 @@ class TestPerAgentUsageReport:
         assert written.calls[0]["render_context"]["total"] == "0.40"
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(("cost", "reported"), [("0", False), ("0.40", True)])
+    async def test_an_agent_with_no_counted_run_is_reported_only_when_it_cost_something(
+        self, written, cost, reported
+    ):
+        agent = _agent()
+        rows = [(agent.id, "gpt-5", Decimal(cost), 7)]
+        with (
+            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            patch(f"{MODULE}.agent_run_repo.runs_by_agent", new=AsyncMock(return_value=[])),
+            patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
+            patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
+            patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
+        ):
+            sent = await NotificationService(MagicMock()).agent_usage_report(
+                agent,
+                _spec(usage=AlertSpec(enabled=True)),
+                period="weekly",
+                window_start=datetime.now(UTC),
+            )
+
+        assert sent is reported
+        assert [
+            (call["render_context"]["runs"], call["render_context"]["total"])
+            for call in written.calls
+        ] == ([("0", cost)] if reported else [])
+
+    @pytest.mark.anyio
     async def test_a_per_agent_report_is_scoped_to_the_agents_own_organization(self, written):
         """It has no run to take a tenant from, so the agent's own column is
         what bounds who may be notified."""
@@ -2283,7 +2476,7 @@ class TestPerAgentUsageReport:
         scoped = _members(uuid.uuid4())
 
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles()),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=scoped),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2301,7 +2494,7 @@ class TestPerAgentUsageReport:
     async def test_an_agent_that_ran_nothing_is_silent_even_when_asked(self, written):
         agent = _agent()
         rows = [(uuid.uuid4(), "gpt-5", Decimal("5.00"), 2)]
-        with patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)):
+        with _ran(rows):
             reported = await NotificationService(MagicMock()).agent_usage_report(
                 agent,
                 _spec(usage=AlertSpec(enabled=True)),
@@ -2317,7 +2510,7 @@ class TestPerAgentUsageReport:
         agent = _agent()
         rows = [(agent.id, "gpt-5", Decimal("1.00"), 1)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles()),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
         ):
@@ -2339,7 +2532,7 @@ class TestPerAgentUsageReport:
         window_start = datetime.now(UTC)
         rows = [(agent.id, "gpt-5", Decimal("1.00"), 1)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2415,7 +2608,7 @@ class TestEveryLinkNamesItsOrganization:
         organization_id = uuid.uuid4()
         rows = [(uuid.uuid4(), "gpt-5", Decimal("2.00"), 3)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.organization_spend_since", new=_bill("2.00")),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2441,7 +2634,7 @@ class TestEveryLinkNamesItsOrganization:
         agent = _agent(org_id=uuid.uuid4(), owner_user_id=uuid.uuid4())
         rows = [(agent.id, "gpt-5", Decimal("1.00"), 2)]
         with (
-            patch(f"{MODULE}.agent_run_repo.cost_breakdown", new=AsyncMock(return_value=rows)),
+            _ran(rows),
             patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles(uuid.uuid4())),
             patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()),
             patch(f"{MODULE}.organization_repo.get_by_id", new=AsyncMock(return_value=None)),
@@ -2672,6 +2865,23 @@ class TestRoutineFinished:
         assert call["render_context"]["routine_name"] == "Monday digest"
 
     @pytest.mark.anyio
+    async def test_a_routine_started_from_a_chat_links_back_to_that_chat(self, written):
+        creator, conversation, run = uuid.uuid4(), uuid.uuid4(), _run()
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(creator)):
+            await NotificationService(MagicMock()).routine_finished(
+                run,
+                agent=_agent(),
+                routine_name="Digest",
+                creator_id=creator,
+                answer="done",
+                source_conversation_id=conversation,
+            )
+
+        assert written.calls[0]["context_url"] == (
+            f"/chat?id={conversation}&org={run.organization_id}"
+        )
+
+    @pytest.mark.anyio
     async def test_a_long_answer_is_cut_and_an_unnamed_routine_takes_the_agents_name(self, written):
         creator = uuid.uuid4()
         with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(creator)):
@@ -2827,10 +3037,80 @@ class TestTheMorningBriefing:
         assert "/inbox" in call["context_url"]
 
     @pytest.mark.anyio
+    async def test_the_days_part_names_only_what_it_holds(self, written):
+        """#3959: with Daily briefing & suggestions on, the counts beyond findings."""
+        person = uuid.uuid4()
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            await NotificationService(MagicMock()).briefing(
+                organization_id=uuid.uuid4(),
+                user_id=person,
+                count=0,
+                now=datetime(2026, 12, 10, 6, tzinfo=UTC),
+                waiting=2,
+                problems=0,
+                learned=3,
+            )
+
+        (call,) = written.calls
+        assert call["occurrence_id"] == f"briefing:{person}:2026-12-10"
+        assert call["summary"] == "Morning briefing - waiting for you: 2, new in your memory: 3"
+        assert call["render_context"] == {
+            "wording": "morning",
+            "findings": 0,
+            "finished": 0,
+            "waiting": 2,
+            "problems": 0,
+            "learned": 3,
+        }
+
+    @pytest.mark.anyio
+    async def test_a_night_of_only_finished_work_says_so(self, written):
+        """Completed overnight runs alone make a briefing, and it names them."""
+        person = uuid.uuid4()
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            await NotificationService(MagicMock()).briefing(
+                organization_id=uuid.uuid4(),
+                user_id=person,
+                count=0,
+                now=datetime(2026, 12, 10, 6, tzinfo=UTC),
+                finished=4,
+            )
+
+        (call,) = written.calls
+        assert call["summary"] == "Morning briefing - finished overnight: 4"
+        assert call["render_context"]["finished"] == 4
+
+    @pytest.mark.anyio
     async def test_somebody_who_left_hears_nothing(self, written):
         with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()):
             await NotificationService(MagicMock()).briefing(
                 organization_id=uuid.uuid4(), user_id=uuid.uuid4(), count=2, now=datetime.now(UTC)
+            )
+
+        assert written.calls == []
+
+
+class TestTheBriefingWithNoModel:
+    """#3959: suggestions on with no model, said to whoever may choose one."""
+
+    @pytest.mark.anyio
+    async def test_one_row_a_day_linking_to_the_setting(self, written):
+        person, org = uuid.uuid4(), uuid.uuid4()
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            await NotificationService(MagicMock()).briefing_needs_model(
+                organization_id=org, user_id=person, now=datetime(2026, 12, 11, 6, tzinfo=UTC)
+            )
+
+        (call,) = written.calls
+        assert call["occurrence_id"] == f"briefing-model:{person}:2026-12-11"
+        assert call["render_context"] == {"wording": "briefing_needs_model"}
+        assert call["context_url"] == f"/orgs/{org}/members?tab=assistant&org={org}"
+
+    @pytest.mark.anyio
+    async def test_somebody_who_left_hears_nothing(self, written):
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()):
+            await NotificationService(MagicMock()).briefing_needs_model(
+                organization_id=uuid.uuid4(), user_id=uuid.uuid4(), now=datetime.now(UTC)
             )
 
         assert written.calls == []

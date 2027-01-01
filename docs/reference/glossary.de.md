@@ -1,5 +1,5 @@
 ---
-source_sha: "53ffcf631f77"
+source_sha: "a50b5e38d5aa"
 ---
 
 # Glossar { #glossary }
@@ -18,7 +18,7 @@ nicht bricht.
 | Entwurf | Die unveröffentlichten Änderungen eines Agents; außerhalb des Builders sieht sie niemand | `draft_spec` |
 | Veröffentlichen | Den Entwurf als nummerierte Version einfrieren, die jede Oberfläche ausführt | `POST /agents/{id}/publish` |
 | Version | Ein veröffentlichter Stand eines Agents, aufbewahrt und vergleichbar | `agent_version` |
-| Test | Der Chat neben dem Builder, der als Entwurf oder als beliebige Version antwortet | `is_test` an seinen Runs |
+| Test | Der Chat neben dem Builder, der als Entwurf oder als beliebige Version antwortet | `is_test` an seinen Runs und an denen, die einen Workflow-Schritt an seinen Fällen ausprobieren |
 | Instruktionen | Was der Agent vor jedem Gespräch gesagt bekommt | `instructions` |
 | Variablen | `{{name}}` in den Instruktionen, beim Start eines Runs ausgefüllt | `variables` |
 | Erste Nachrichten | Was ein leerer Chat jemandem anbietet, der den Agent öffnet, jede mit einem Klick | `starters` |
@@ -32,9 +32,10 @@ nicht bricht.
 | Aufholen | Einen festgesetzten Agent oder einen Fork auf die neueste Main-Version bringen; nur auf Wunsch und nach einer Prüfung | `/skills/behind-main` |
 | Kontext | Dauerhaftes Wissen, das ein Agent immer hat, etwa ein Glossar oder eine Richtlinie | `context` |
 | Wissensdatenbank | Dokumente, die ein Agent durchsucht und zitiert | `collection` |
+| Version (eines Dokuments) | Eine von mehreren Dateien, die dasselbe Dokument zu verschiedenen Zeiten sind. Eine Suche liest die aktuelle | `edition`, `document_group` |
 | Wissenslücke | Ein Thema aus Fragen, die eine Wissensdatenbank nicht beantworten konnte, nach Bedeutung gruppiert; Verbessern zählt sie als **Fehlendes Wissen in der Wissensdatenbank** | `knowledge_gap_topic` |
 | App | Eine Seite, die ein Agent veröffentlicht, etwa ein Bericht oder ein kleines Dashboard | `artifact` |
-| Architekt | Der Assistent in der Ecke jeder Seite, der mit dir Agents bauen kann | `platform-assistant` |
+| Architekt | Der optionale Assistent in der Ecke jeder Seite, standardmäßig aus, der mit dir Agents bauen kann | `platform-assistant` |
 | System-Agent | Ein Agent, den die Plattform selbst ausführt, etwa ein Bewerter, der Lücken-Entwerfer oder der Lücken-Klassifizierer; getrennt aufgeführt unter **System-Agents** | `kind` außer `agent` |
 | Authoring-Assistent | Schlägt Änderungen an einem Agent, einem Skill oder einer Context-Datei aus negativ bewerteten Antworten vor; über jede entscheidet ein Mensch | `authoring` |
 | Vorschlag | Eine vorgeschlagene Änderung am Draft, einzeln angenommen, bearbeitet oder verworfen | `spec_proposal_hunk` |
@@ -48,9 +49,14 @@ nicht bricht.
 |---|---|---|
 | Chat | Das Gespräch mit einem Agent im Browser | `conversation` |
 | Kanal | Slack, Telegram, Mattermost, Teams, Discord, Matrix oder WhatsApp, wo Menschen einen Agent erreichen | `channel_bot` |
+| Raum | Eine Unterhaltung, die Menschen durch Mitgliedschaft teilen, offen oder privat; ein Agent antwortet darin, wenn ihn jemand mit `@` nennt. Kein Kanal: Ein Kanal ist ein anderes Produkt, in dem Menschen einen Agent erreichen | `conversation` mit `kind: room`, `/rooms` |
+| Thread | Die Antworten auf eine Nachricht in einem Raum, gelesen in einer Spalte daneben | `reply_to_message_id` |
 | Routine | Ein Agent, der selbstständig läuft, nach Zeitplan oder Ereignis | `trigger` |
 | Eval-Suite | Ein Dataset, an dem ein Agent gemessen wird, nach Zeitplan, bei Veröffentlichung oder Promotion oder nach einer Änderung | `eval_suite` |
 | Run | Ein Mal, dass ein Agent geantwortet hat, mit Kosten und Schritten | `agent_run` |
+| Arbeit der Plattform | Was die Plattform von sich aus für Personen tut, zum Beispiel nächtliche Vorschläge vorbereiten, ihr Gedächtnis aufräumen und Folgefragen anbieten, und die Prüfungen einer Beobachtung, die nichts gefunden haben; sie kostet Geld, zählt aber nicht als Nutzung | `background_usd` |
+| Beobachtungsprüfung | Ein Blick eines Agents im Rahmen der Beobachtung einer Person | `watch_check` |
+| Antwort im Kanal | Eine Nachricht, die ein Agent in einem Kanal geschickt hat, ohne erwähnt worden zu sein | `channel_reply` |
 | Environment | Eine benannte Stufe, etwa Produktion, die auf eine Version zeigt | `environment` |
 | Wächter | Eine Eval-Suite, die eine Umgebung auf einer Version bestanden sehen will, bevor sie sie übernimmt | `guard_suite_ids` |
 | Übergehen | Eine Promotion an nicht bestandenen Wächtern vorbei, mit Begründung | `override_reason` |
@@ -70,7 +76,7 @@ nicht bricht.
 | Gruppe | Eine Abteilung oder ein Team, mit dem Agents, Skills und Wissen geteilt werden | `group` |
 | Leitung | Ein Gruppenmitglied, das bestimmt, wer noch dazugehört | `is_lead` |
 | Freigabe | Ein Tool-Aufruf, der darauf wartet, dass ein Mensch ihn erlaubt | `approval` |
-| Routinezugriff | Was eine Routine erreichen darf und, pro Tool, Ohne Rückfrage, Erst fragen oder Off | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
+| Routinezugriff | Was eine Routine erreichen darf und, pro Tool, Frei ausführen, Zuerst fragen oder Aus | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
 | Dem Agent vertrauen | Ein Zeitplan, der den Quellen seines Agents ohne neue Prüfung folgt | `mode: trust_agent`, `routines_may_trust_agent` |
 | Budget | Ein Ausgabenlimit, das Runs stoppt, sobald es erreicht ist | `budget` |
 | Schutzregeln | Prüfungen, die schwärzen oder blockieren, was durch einen Run fließt | `guardrails` |
@@ -150,6 +156,7 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Google Sheets | `google_sheets` |
 | Google Docs | `google_docs` |
 | Google Drive | `google_drive` |
+| HTTP-Dateien | `http_files` |
 | Google Calendar | `google_calendar` |
 | Gmail | `gmail` |
 | Infos zum Chat-Kanal | `channel_tools` |
@@ -161,6 +168,7 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Coding Agent | `coding_agent` |
 | Externer ACP-Agent | `external_acp` |
 | Lange Gespräche | `compaction` |
+| Verlaufsablage | `history_shelf` |
 | Computer-Bedienung | `computer_use` |
 | Kontext | `context` |
 | Frühere Gespräche | `conversation_search` |
@@ -172,7 +180,6 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Gedächtnis | `memory_files` |
 | Mirage (virtuelles Terminal) | `mirage` |
 | Planung | `planning` |
-| Projekte | `projects` |
 | Weiterarbeiten, während Tools laufen | `background_tools` |
 | Hintergrundthemen | `background_tasks` |
 | Einen Befehl beobachten | `monitor` |

@@ -133,6 +133,8 @@ vi.mock("@/hooks", async () => {
   const { useUrlState } =
     await vi.importActual<typeof import("@/hooks/use-url-state")>("@/hooks/use-url-state");
   return {
+    // The attachment reader section lists the document parser connections.
+    useServiceConnections: () => ({ connections: [] }),
     useUrlState,
     useAgent: () => ({
       agent: {
@@ -404,6 +406,38 @@ describe("a regular agent's Limits tab", () => {
     }
     expect(screen.getByText("Run reviewers")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Approval requests" })).toBeInTheDocument();
+  });
+
+  it("offers the approval reviewer only to someone who may edit the agent", async () => {
+    viewing("agent");
+    page.params = "tab=limits";
+    await mount();
+    expect(screen.getByText("Approval reviewer")).toBeInTheDocument();
+  });
+
+  it("does not render the approval reviewer for someone who may only view", async () => {
+    viewing("agent");
+    page.params = "tab=limits";
+    page.access = { can_edit: false, can_publish: false };
+    await mount();
+    expect(screen.getByText("Run reviewers")).toBeInTheDocument();
+    expect(screen.queryByText("Approval reviewer")).toBeNull();
+  });
+
+  it("offers the tool-call judge to someone who may edit the agent", async () => {
+    viewing("agent");
+    page.params = "tab=limits";
+    await mount();
+    expect(screen.getByText("Tool-call judge")).toBeInTheDocument();
+  });
+
+  it("does not render the tool-call judge for someone who may only view", async () => {
+    viewing("agent");
+    page.params = "tab=limits";
+    page.access = { can_edit: false, can_publish: false };
+    await mount();
+    expect(screen.getByText("Run reviewers")).toBeInTheDocument();
+    expect(screen.queryByText("Tool-call judge")).toBeNull();
   });
 });
 

@@ -251,8 +251,9 @@ started.
 
 Every turn there is a **test run**: budgeted and recorded like any other, marked
 `test` in Activity, and filterable there (**With test runs**, **Without test
-runs**, **Only test runs**; `?test=true` or `false` on `GET /api/v1/runs`). The
-panel starts a new conversation, sends the last message again after an edit, and
+runs**, **Only test runs**; `?test=true` or `false` on `GET /api/v1/runs`). The runs
+that [try a workflow step on its cases](workflows.md#evals-for-a-model-step) carry the
+same mark. The panel starts a new conversation, sends the last message again after an edit, and
 keeps a few pinned prompts to rerun in one click. Its width, what answers and the
 pins are remembered per agent in your browser. The chat frame sends `draft: true`,
 or `test: true` with an `environment_id`, on each turn.
@@ -281,6 +282,14 @@ mode: `full` records the message, the model's output and every tool argument;
 health, legal or HR data, `none` is what keeps a copy of the protected content
 from leaving the machine. The environment's token redirects the run but does not
 override that choice.
+
+A delegated agent's spans carry `pydantic_ai.root_conversation_id`, the id of the
+conversation whose run delegated to it, so one query finds every model and tool
+call made for that conversation. The attribute is an id and carries no content.
+It is set only by the run that started the delegation; a value sent with a request
+never reaches a span. It changes neither what a run costs nor how long its traces
+are kept: cost is recorded per run in the platform, and retention is the Logfire
+project's.
 
 ## What the default environment is not
 

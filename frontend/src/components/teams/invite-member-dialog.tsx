@@ -22,9 +22,9 @@ import {
 } from "@/components/ui/select";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useBranding } from "@/components/branding/branding-provider";
-import { useAssignableRoles, useInvitations, useRoleCatalog } from "@/hooks";
-import { defaultAssignable } from "@/lib/assignable-roles";
-import type { InvitationCreated, OrgRole } from "@/types";
+import { useAssignableRoles, useInvitations, useRoleCatalog, useRoleLabel } from "@/hooks";
+import { roleChoice, selectedAssignable } from "@/lib/assignable-roles";
+import type { InvitationCreated } from "@/types";
 import { useLocale, useTranslations } from "next-intl";
 import { DIALOG_CONFIRM } from "@/lib/dialog-sizes";
 import { invitationLocaleFor, invitationPathFor } from "@/lib/invitation-links";
@@ -45,7 +45,8 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
   // somebody who already has an account can accept what this dialog sends.
   const signupClosed = useBranding().signupMode === "closed";
   const [email, setEmail] = useState("");
-  const [chosen, setChosen] = useState<OrgRole | "">("");
+  const [chosen, setChosen] = useState("");
+  const roleLabel = useRoleLabel();
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Held here and nowhere else. The link is a bearer credential, so it is not
   // cached, not refetchable and not in the listing - this is the only copy
@@ -65,7 +66,7 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
   // The picker starts on Member where this caller may offer it, and never on a
   // role their own does not outrank - a value the list does not hold renders an
   // empty trigger and submits what the server refuses (#1028).
-  const role = chosen === "" ? defaultAssignable(assignable, "member") : chosen;
+  const role = selectedAssignable(assignable, chosen);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,7 +74,7 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
     setIsSubmitting(true);
     const result = await invite({
       email: email.trim(),
-      role,
+      ...roleChoice(role),
       locale: invitationLocale,
     });
     setIsSubmitting(false);
@@ -157,7 +158,7 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={t("colleagueExampleCom")}
-                autoFocus
+                data-initial-focus
               />
             </FormField>
             <div className="space-y-1.5">
@@ -165,14 +166,14 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
               {rolesError ? (
                 <p className="text-destructive text-sm">{t("rolesUnavailable")}</p>
               ) : (
-                <Select value={role} onValueChange={(v) => setChosen(v as OrgRole)}>
+                <Select value={role} onValueChange={setChosen}>
                   <SelectTrigger id="invite-role" className="capitalize">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {assignable.map((option) => (
                       <SelectItem key={option} value={option} className="capitalize">
-                        {option}
+                        {roleLabel(option)}
                       </SelectItem>
                     ))}
                   </SelectContent>

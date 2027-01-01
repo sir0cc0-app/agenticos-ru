@@ -65,12 +65,14 @@ ChannelType = Literal[
     "mattermost",
     "teams",
     "google_chat",
+    "feishu",
     "sms",
     "email",
     "discord",
     "imessage",
     "matrix",
     "whatsapp",
+    "zalo",
 ]
 
 # Default access policy applied to new channel bots.  Imported by models and
@@ -224,9 +226,11 @@ PLATFORM_NAMES: dict[str, str] = {
     "mattermost": "Mattermost",
     "teams": "Microsoft Teams",
     "google_chat": "Google Chat",
+    "feishu": "Feishu / Lark",
     "discord": "Discord",
     "matrix": "Matrix",
     "whatsapp": "WhatsApp",
+    "zalo": "Zalo",
     "sms": "SMS",
     "imessage": "iMessage",
     "email": "Email",
@@ -518,6 +522,7 @@ class ChannelChoice:
     value: str
     style: str | None = None
     """`primary` or `danger` where a platform colours buttons, `None` for neither."""
+    url: str | None = None
 
 
 @dataclass

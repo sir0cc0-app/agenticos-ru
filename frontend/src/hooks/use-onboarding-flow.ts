@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useIsMutating } from "@tanstack/react-query";
+import { skipToken, useIsMutating, useQuery } from "@tanstack/react-query";
+import type { Project } from "@/types/projects";
 import { qk } from "@/lib/query-keys";
 
 import { isAtAgentLimit } from "@/components/agents/agent-limit-notice";
@@ -15,7 +16,7 @@ import { useModelProviders } from "@/hooks/use-model-providers";
 import { useOrgMcpConnections } from "@/hooks/use-org-mcp-connections";
 import { useOrgTriggers } from "@/hooks/use-org-triggers";
 import { useGroups } from "@/hooks/use-groups";
-import { useOrganizationList } from "@/hooks/use-organizations";
+import { useOrganizationList, useRoomsEnabled } from "@/hooks/use-organizations";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSkills } from "@/hooks/use-skills";
 import { useTables } from "@/hooks/use-tables";
@@ -120,7 +121,7 @@ function useOrgSnapshot(): {
   const agents = useAgents();
   const { can } = usePermissions();
   // The ceiling route needs `agents:edit`; without it there is no create to gate.
-  const agentCeiling = useAgentCeiling({ enabled: can(Perm.agentsEdit) });
+  const agentCeiling = useAgentCeiling({ enabled: can(Perm.agentsCreate) });
   const models = useModelProviders();
   const skills = useSkills();
   const kb = useKnowledgeBases();
@@ -128,6 +129,7 @@ function useOrgSnapshot(): {
   const mcp = useOrgMcpConnections();
   const personalMcp = useMcpConnections();
   const orgs = useOrganizationList();
+  const roomsEnabled = useRoomsEnabled();
   // The active organization's, which is the one in the groups page's URL: the
   // page adopts the organization it names before its own requests go out.
   const groups = useGroups(useOrgStore((state) => state.activeOrgId) ?? "");
@@ -202,6 +204,7 @@ function useOrgSnapshot(): {
           hasPublishedAgent: agents.agents.some((agent) => agent.status === "published"),
           hasRunnableAgent: anyRunnable.canCreate,
           hasRoomForAgent: !isAtAgentLimit(agentCeiling.ceiling),
+          roomsEnabled,
         }
       : null,
   };
@@ -296,7 +299,22 @@ export function useOnboardingFlow(): OnboardingFlowState {
   // moment the lists settle. `isActive` waits for `stateReady`, so the coach
   // renders nothing until the state it will freeze on has landed.
   const stateReady = frozen?.flowId === flowId;
-  const orgState = frozen?.flowId === flowId ? frozen.state : DEFAULT_STATE;
+  const snapshot = frozen?.flowId === flowId ? frozen.state : DEFAULT_STATE;
+  // A grant can change while the coach is open. Follow the project page's
+  // cache without freezing it in the organization snapshot or fetching it again.
+  const tracking = flowId === "create-project-tracker";
+  const projectId = tracking ? (stripLocale(pathname).split("/")[2] ?? "") : "";
+  const { data: project } = useQuery<Project>({
+    queryKey: qk.projects.detail(projectId),
+    queryFn: skipToken,
+  });
+  const orgState = useMemo(
+    () =>
+      tracking
+        ? { ...snapshot, canEditTaskBoard: project?.can_use && project.can_edit_task_board }
+        : snapshot,
+    [tracking, snapshot, project],
+  );
 
   const flow = mode === "flow" && flowId ? FLOWS[flowId] : null;
   const steps = useMemo(

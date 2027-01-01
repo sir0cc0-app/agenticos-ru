@@ -17,8 +17,10 @@ from uuid import uuid4
 
 import pytest
 
+from app.agents.failures import ASK_ALL_OWNER_LOST_CONFIGURATION
 from app.core.exceptions import ExportTooLargeError, ValidationError
 from app.core.permissions import AuthContext, Scope
+from app.db.models.agent_run import RunRating, RunSource
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, ApprovalRow, ChatAsker, RunFilters
 from app.services import run_export
@@ -34,18 +36,24 @@ def _ctx(scope: Scope, *, user_id=None, org_id=None) -> MagicMock:
 
     A mock because no built-in role holds `runs:view` below `ALL` yet - the
     member/viewer scope decision (#45 §4) is what lands that - and the floor has
-    to be correct the day it does. The real derivation is `permissions.py`'s to
-    test; here it is only the input to `_own_floor`.
+    to be correct the day it does. Scope comes from PrincipalService (M6).
     """
+    uid = user_id or uuid4()
     ctx = MagicMock(spec=AuthContext)
-    ctx.scope_for.return_value = scope
-    ctx.subject_id = user_id or uuid4()
+    ctx.user_id = uid
+    ctx.subject_id = uid
     ctx.organization_id = org_id or uuid4()
+    ctx._test_runs_view_scope = scope
     return ctx
 
 
 def _service(monkeypatch) -> RunExportService:
     monkeypatch.setattr(run_export, "record_audit", AsyncMock())
+
+    def scope_for(ctx, perm, **_kwargs):
+        return getattr(ctx, "_test_runs_view_scope", Scope.ALL)
+
+    monkeypatch.setattr(run_export.PrincipalService, "scope_for", staticmethod(scope_for))
     return RunExportService(MagicMock())
 
 
@@ -62,6 +70,8 @@ def _run(**overrides) -> SimpleNamespace:
         "subagent_task_id": None,
         "user_id": uuid4(),
         "surface": "web",
+        "surface_name": "web",
+        "found_nothing": False,
         "status": "completed",
         "model_label": "GPT-4.1",
         "provider": "openai",
@@ -201,9 +211,28 @@ class TestRunsExport:
         )
 
         header, *rows = _parsed(result.content)
-        assert header[-1] == "partial_reason"
         column = header.index("partial_reason")
         assert [row[column] for row in rows] == ["request_limit", ""]
+
+    async def test_a_run_still_waiting_exports_no_failure(self, monkeypatch):
+        service = _service(monkeypatch)
+        runs = [
+            _run(status="awaiting_approval", error=ASK_ALL_OWNER_LOST_CONFIGURATION),
+            _run(status="failed", error="The model failed"),
+        ]
+        monkeypatch.setattr(agent_run_repo, "list_runs", AsyncMock(return_value=(runs, 2)))
+
+        result = await service.export_runs(
+            _ctx(Scope.ALL),
+            agent_id=None,
+            parent_run_id=None,
+            include_delegations=False,
+            filters=RunFilters(started_from=_WINDOW[0], started_to=_WINDOW[1]),
+        )
+
+        header, *rows = _parsed(result.content)
+        column = header.index("error")
+        assert [row[column] for row in rows] == ["", "The model failed"]
 
     async def test_a_negative_cost_exports_as_a_plain_summable_number(self, monkeypatch):
         """A credit or adjustment exports as `-1.50`, not the quoted `'-1.50` a
@@ -326,6 +355,74 @@ class TestRunsExport:
         # Named, not valued: the fields that narrowed it, not what they were set to.
         # `user_id` is among them because the OWN floor pinned it.
         assert entry["details"]["filters"] == ["agent_id", "statuses", "surface", "user_id"]
+
+    async def test_the_audit_entry_names_every_filter_there_is(self, monkeypatch):
+        service = _service(monkeypatch)
+        monkeypatch.setattr(agent_run_repo, "list_runs", AsyncMock(return_value=([], 0)))
+        narrowed = {
+            "statuses": ["failed"],
+            "partial": False,
+            "surface": "slack",
+            "exclude_surface": "eval",
+            "include_background": False,
+            "user_id": uuid4(),
+            "model_label": "GPT-4.1",
+            "environment_id": uuid4(),
+            "exposure_id": uuid4(),
+            "agent_version_id": uuid4(),
+            "rated": RunRating.DOWN,
+            "modality": "text",
+            "is_test": False,
+            "source": RunSource.CONVERSATION,
+        }
+
+        await service.export_runs(
+            _ctx(Scope.ALL),
+            agent_id=uuid4(),
+            parent_run_id=uuid4(),
+            include_delegations=False,
+            filters=RunFilters(started_from=_WINDOW[0], started_to=_WINDOW[1], **narrowed),
+        )
+
+        details = run_export.record_audit.await_args.kwargs["details"]
+        assert details["filters"] == sorted([*narrowed, "agent_id", "parent_run_id"])
+
+    async def test_a_run_keeps_its_surface_and_says_what_it_is_called(self, monkeypatch):
+        """A script that reads `surface` goes on working; `surface_name` is what the list shows."""
+        service = _service(monkeypatch)
+        check = _run(surface="proactive", surface_name="watch_check", found_nothing=True)
+        monkeypatch.setattr(agent_run_repo, "list_runs", AsyncMock(return_value=([check], 1)))
+
+        result = await service.export_runs(
+            _ctx(Scope.ALL),
+            agent_id=None,
+            parent_run_id=None,
+            include_delegations=False,
+            filters=RunFilters(started_from=_WINDOW[0], started_to=_WINDOW[1]),
+        )
+
+        header, row = _parsed(result.content)
+        assert row[header.index("surface")] == "proactive"
+        assert row[header.index("surface_name")] == "watch_check"
+        assert row[header.index("found_nothing")] == "true"
+
+    async def test_a_file_without_platform_work_is_named_after_it(self, monkeypatch):
+        """Its costs add up to less than the bill, and the file has to say why."""
+        service = _service(monkeypatch)
+        monkeypatch.setattr(agent_run_repo, "list_runs", AsyncMock(return_value=([_run()], 1)))
+
+        result = await service.export_runs(
+            _ctx(Scope.ALL),
+            agent_id=None,
+            parent_run_id=None,
+            include_delegations=False,
+            filters=RunFilters(
+                started_from=_WINDOW[0], started_to=_WINDOW[1], include_background=False
+            ),
+        )
+
+        assert result.filename.startswith("runs_without_platform_work_export_")
+        assert result.filename.endswith(".csv")
 
 
 # -- the approvals export -----------------------------------------------------
@@ -489,22 +586,35 @@ class TestSpendExport:
             "cost_usd": Decimal("1.50"),
             "run_count": 40,
             "partial_run_count": 3,
+            "background_usd": Decimal("0.25"),
+            "background_run_count": 7,
+            "background_partial_run_count": 1,
             "month_to_date_usd": Decimal("2.00"),
             "monthly_cap_usd": None,
         }
         row.update(overrides)
         return SimpleNamespace(**row)
 
-    async def test_one_row_per_agent_with_the_partial_count(self, monkeypatch):
+    async def test_one_row_per_agent_with_its_window_figures(self, monkeypatch):
         service = _service(monkeypatch)
         by_agent = AsyncMock(return_value=[self._agent_row()])
         monkeypatch.setattr(agent_run_repo, "spend_by_agent", by_agent)
 
         result = await service.export_spend(_ctx(Scope.ALL), since=_WINDOW[0], until=_WINDOW[1])
 
-        rows = _parsed(result.content)
-        assert rows[0] == run_export._SPEND_HEADER
-        assert rows[1][run_export._SPEND_HEADER.index("partial_run_count")] == "3"
+        header, row = _parsed(result.content)
+        # Read by position by the spreadsheets built on it, so a new column goes last.
+        assert header == [
+            "agent_id",
+            "agent_name",
+            "cost_usd",
+            "run_count",
+            "partial_run_count",
+            "background_usd",
+            "background_run_count",
+            "background_partial_run_count",
+        ]
+        assert row[1:] == ["Clerk", "1.50", "40", "3", "0.25", "7", "1"]
         # An org-wide caller is not pinned to a user.
         assert by_agent.await_args.kwargs["user_id"] is None
         assert result.filename.startswith("spend_export_")

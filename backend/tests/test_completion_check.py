@@ -8,6 +8,8 @@ attached there, by the surface the run came from, and not by the agent build.
 
 import logging
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -61,6 +63,12 @@ OVER = "app.services.agent_registry"
 CRITERIA = "Name the customer and quote the total in euros."
 SECRET = "sk-live-tool-result-4711"
 PROFILE = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+
+
+@asynccontextmanager
+async def _refused_admission(*_args: object, **_kwargs: object) -> AsyncGenerator[bool]:
+    """An ambient admission the budget refuses."""
+    yield False
 
 
 def _call(tool: str, argument: str) -> dict[str, Any]:
@@ -337,8 +345,7 @@ class TestTheJudgesVerdict:
         judge = Judge(["never asked"])
 
         with patch(
-            "app.agents.capabilities._ambient.can_afford_ambient_call",
-            new=AsyncMock(return_value=False),
+            "app.agents.capabilities._ambient.ambient_call_admission", new=_refused_admission
         ):
             segment = await _segment(_agent_spec(_config()), Script([]), judge)
 
@@ -861,13 +868,12 @@ class TestTheCapability:
 
 def test_the_harness_field_refine_rounds_are_carried_in_still_has_its_shape() -> None:
     """Pinned to the harness release: a change in what it holds fails here, loudly."""
-    from dataclasses import fields
-
     from pydantic_ai_harness.refine_output import RefineOutput
+    from pydantic_ai_harness.refine_output._capability import _Rounds
 
-    assert "_rounds_started" in {each.name for each in fields(RefineOutput)}
-    refine = RefineOutput(instructions="x")
-    assert refine._rounds_started == 0 and isinstance(refine._rounds_started, int)
+    assert RefineOutput._rounds.factory is _Rounds
+    rounds = _Rounds()
+    assert rounds.started == 0 and isinstance(rounds.started, int)
 
 
 class TestTheCauseAStandDownRecords:

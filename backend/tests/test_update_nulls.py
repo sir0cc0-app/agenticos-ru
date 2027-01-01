@@ -45,6 +45,7 @@ from app.db.models.context import ContextFile
 from app.db.models.conversation import Conversation
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.credential import ModelProfile
+from app.db.models.custom_role import CustomRole
 from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dataset import Dataset, DatasetCase
 from app.db.models.deployment_settings import DeploymentSettings
@@ -54,11 +55,13 @@ from app.db.models.group import Group, GroupMember
 from app.db.models.knowledge_base import KnowledgeBase
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
+from app.db.models.memory_claim import MemoryInboxRule, MemorySourceAuthority
 from app.db.models.notification_route import NotificationRoute
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_assistant import OrganizationAssistant
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.project import Project
+from app.db.models.record_comment import RecordComment
 from app.db.models.sandbox_connection import SandboxConnection
 from app.db.models.service_connection import ServiceConnection
 from app.db.models.session import Session
@@ -69,6 +72,7 @@ from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.table_view import TableView
 from app.db.models.user import User
 from app.db.models.user_slash_command import UserSlashCommand
+from app.db.models.user_status import UserStatus
 from app.db.models.virtual_table import VirtualTable
 from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.models.watch import Watch
@@ -82,6 +86,7 @@ from app.schemas.agent_environment import EnvironmentUpdate
 from app.schemas.agent_exposure import ExposureUpdate
 from app.schemas.agent_presence import AgentPinUpdate
 from app.schemas.agent_trigger import TriggerUpdate
+from app.schemas.app_task import ProjectFilingUpdate
 from app.schemas.artifact import (
     ArtifactAutoConsentUpdate,
     ArtifactOwnerUpdate,
@@ -97,6 +102,7 @@ from app.schemas.console_presentation import RoleConsoleUpdate
 from app.schemas.context import ContextFileUpdate
 from app.schemas.conversation import ConversationUpdate
 from app.schemas.conversation_share import ConversationShareUpdate
+from app.schemas.custom_role import CustomRoleUpdate
 from app.schemas.dashboard_layout import DashboardLayoutUpdate
 from app.schemas.dataset import DatasetCaseUpdate, DatasetUpdate
 from app.schemas.deployment_settings import DeploymentSettingsUpdate
@@ -109,17 +115,27 @@ from app.schemas.mcp_connection import (
     OrgMcpConnectionUpdate,
     PortalPollIntervalUpdate,
 )
-from app.schemas.memory import MemoryNoteUpdate
+from app.schemas.memory import (
+    MemoryInboxRuleUpdate,
+    MemoryNoteAutoUpdate,
+    MemoryNoteUpdate,
+    MemorySourceAuthorityUpdate,
+)
 from app.schemas.model_profile import ModelProfileUpdate
-from app.schemas.notification import NotificationPreferenceUpdate
+from app.schemas.notification import (
+    NotificationPreferenceBatchUpdate,
+    NotificationPreferenceUpdate,
+)
 from app.schemas.notification_route import NotificationRouteUpdate
 from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
 from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
+from app.schemas.presence import StatusUpdate
 from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
 from app.schemas.retention import RetentionUpdate
+from app.schemas.room import RoomUpdate
 from app.schemas.routine_access import RoutineAccessUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
@@ -127,14 +143,20 @@ from app.schemas.secret import SecretUpdate
 from app.schemas.service_connection import ServiceConnectionUpdate
 from app.schemas.session import SessionAppUpdate
 from app.schemas.skill import SkillResourceUpdate, SkillUpdate
+from app.schemas.skill_github import GitHubUpdate
 from app.schemas.skill_version import SkillForkUpdate
 from app.schemas.sync_source import SyncSourceUpdate
 from app.schemas.system_agent import SystemAgentUpdate
 from app.schemas.table_view import TableViewUpdate
 from app.schemas.task import TaskUpdate
-from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
+from app.schemas.user import AdminAddressConfirmationUpdate, CurrentUserUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
-from app.schemas.virtual_table import RecordUpdate, SchemaUpdate, TableUpdate
+from app.schemas.virtual_table import (
+    RecordCommentUpdate,
+    RecordUpdate,
+    SchemaUpdate,
+    TableUpdate,
+)
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
 from app.schemas.watch import WatchUpdate
 from app.schemas.workflow import WorkflowActiveUpdate, WorkflowDraftUpdate, WorkflowUpdate
@@ -169,6 +191,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     OrganizationDashboardUpdate: None,
     RoleConsoleUpdate: None,
     TaskUpdate: None,
+    # `name` is written to the room's `title`; a null for any field is refused by name.
+    RoomUpdate: Conversation,
     NotificationRouteUpdate: NotificationRoute,
     # Sets `auto_consent` from `enabled`; `confirmed` is checked and audited, never stored.
     ArtifactAutoConsentUpdate: Artifact,
@@ -179,6 +203,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     # The organization's assistant row; the agent itself is edited in the Builder.
     AssistantUpdate: OrganizationAssistant,
     ArtifactUpdate: Artifact,
+    # Sets or removes a workflow key inside Artifact.task_destinations JSONB.
+    ProjectFilingUpdate: None,
     ChannelBotUpdate: ChannelBot,
     ContextFileUpdate: ContextFile,
     DatasetCaseUpdate: DatasetCase,
@@ -203,8 +229,14 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     SystemAgentUpdate: SystemAgentProfile,
     McpConnectionUpdate: McpConnection,
     MemoryNoteUpdate: AgentMemoryFile,
+    MemoryNoteAutoUpdate: AgentMemoryFile,
+    MemoryInboxRuleUpdate: MemoryInboxRule,
+    # A null workflow ID deletes the authority row rather than patching its foreign key.
+    MemorySourceAuthorityUpdate: MemorySourceAuthority,
     ModelProfileUpdate: ModelProfile,
     NotificationPreferenceUpdate: None,
+    # Several of those pairs at once, each written as the single update does.
+    NotificationPreferenceBatchUpdate: None,
     OrgMcpConnectionUpdate: McpConnection,
     OrganizationMemberUpdate: OrganizationMember,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
@@ -212,11 +244,14 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     # A scoped command maps completion to timestamps on deployment, organization,
     # or member rows; it has no single column-patch target.
     OnboardingScopeUpdate: None,
+    CustomRoleUpdate: CustomRole,
     OrganizationUpdate: Organization,
     PortalPollIntervalUpdate: McpConnection,
     ProjectUpdate: Project,
     # Selects or clears a flag across the project's workflow membership rows.
     ProjectEntrypointUpdate: None,
+    # Both fields are required: an edit replaces the body and resolves the mentions.
+    RecordCommentUpdate: RecordComment,
     RecordUpdate: None,
     # Both patch keys within Session.push_preferences JSONB, not columns by name.
     PushFocusUpdate: None,
@@ -230,9 +265,13 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     SecretUpdate: OrganizationSecret,
     # The caller's own session row, labelled with the app it runs in (#2305).
     SessionAppUpdate: Session,
+    # GitHubUpdate describes a pending diff in the read response and writes no row.
+    GitHubUpdate: None,
     SkillForkUpdate: SkillFork,
     SkillResourceUpdate: SkillResource,
     SkillUpdate: Skill,
+    # Replaces the caller's whole Focus or Away row in the active organization (#3902).
+    StatusUpdate: UserStatus,
     SyncSourceUpdate: SyncSource,
     TableUpdate: VirtualTable,
     TableTriggerUpdate: VirtualTableTrigger,
@@ -240,6 +279,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     TriggerUpdate: AgentTrigger,
     UserSlashCommandUpdate: UserSlashCommand,
     UserUpdate: User,
+    CurrentUserUpdate: User,
     # Sets or clears `email_verified_at` from `confirmed`.
     AdminAddressConfirmationUpdate: User,
     VisibilityUpdate: None,
@@ -346,12 +386,14 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "AgentDraftUpdate",
             "AgentPinUpdate",
             "ShippedAgentUpdate",
+            "GitHubUpdate",
             "ApplyShippedAgentUpdate",
             "DatasetScoringUpdate",
             "JudgeScorerUpdate",
             "CodingAccountUpdate",
             "TaskUpdate",
             "NotificationPreferenceUpdate",
+            "NotificationPreferenceBatchUpdate",
             "OnboardingScopeUpdate",
             "RecordUpdate",
             "SchemaUpdate",
@@ -361,6 +403,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "WorkflowDraftUpdate",
             "WorkflowActiveUpdate",
             "ProjectEntrypointUpdate",
+            "ProjectFilingUpdate",
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
             "RoutineAccessUpdate",

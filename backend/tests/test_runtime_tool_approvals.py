@@ -18,6 +18,7 @@ from app.core.exceptions import AuthorizationError
 from app.core.permissions import AuthContext
 from app.services import runtime_tool_approvals as approvals
 from app.services.agent_runner import ApprovalChannel
+from app.services.authz import PrincipalService
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
@@ -45,7 +46,12 @@ def live(
     service = AsyncMock()
     service.hidden_fields.return_value = frozenset()
     monkeypatch.setattr(approvals, "get_db_context", sessions)
-    monkeypatch.setattr(approvals, "member_context", member)
+    monkeypatch.setattr(PrincipalService, "for_member", member)
+    monkeypatch.setattr(
+        approvals.agent_run_repo,
+        "get_run",
+        AsyncMock(return_value=MagicMock(user_id=member.return_value.user_id)),
+    )
     monkeypatch.setattr(approvals, "ApprovalService", MagicMock(return_value=service))
     return channel, member, service, events
 
@@ -268,3 +274,29 @@ def test_the_live_approval_window_ends_before_desktops_bridge_gives_up() -> None
     assert timer is not None
     abandon_ms = int(timer.group(1))
     assert 60 <= LIVE_APPROVAL_SECONDS < abandon_ms / 1000
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_a_member_answers_a_live_call_through_their_own_account_where_allowed(
+    live: LiveFixture, allowed: bool
+) -> None:
+    channel, member, service, _events = live
+    member.return_value = AuthContext(
+        user_id=member.return_value.user_id,
+        organization_id=channel.organization_id,
+        role="member",
+    )
+    service.own_accounts_answerable.return_value = allowed
+    answer = AsyncMock(
+        return_value=RuntimeQuestionResponse(answers=[RuntimeAnswer(selected=["Yes"])])
+    )
+
+    if not allowed:
+        with pytest.raises(AuthorizationError):
+            await channel.live(request(own_account=True), user_id=uuid4(), questions=answer)
+        answer.assert_not_awaited()
+        return
+    result = await channel.live(request(own_account=True), user_id=uuid4(), questions=answer)
+    assert isinstance(result, ApprovalGranted)
+    assert service.request.await_args.kwargs["own_account"] is True

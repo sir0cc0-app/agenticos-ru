@@ -64,6 +64,7 @@ pytestmark = pytest.mark.anyio
                 "region": None,
                 "params": {"temperature": 0.2},
                 "fallback_profile_ids": [],
+                "member_assertion": None,
             },
             ModelContent,
         ),
@@ -118,6 +119,12 @@ pytestmark = pytest.mark.anyio
             },
             KnowledgeBaseContent,
         ),
+        (
+            "app",
+            "ArtifactService.get",
+            {"title": "App", "public_key": "POISON", "agent_id": None},
+            type(None),
+        ),
         ("sandbox_connection", "SandboxConnectionService.get", {"name": "Sandbox"}, type(None)),
         (
             "local_service",
@@ -156,6 +163,7 @@ async def test_source_adapters_use_scoped_services_and_never_serialize_storage_r
     if kind == "connected_account":
         assert result.name == (fields["label"] or fields["name"])
         assert not result.copyable
+    assert read.await_args is not None
     if kind == "model_profile":
         assert read.await_args.args[0] == ctx.organization_id
         assert read.await_args.kwargs["profile_id"] == identity
@@ -191,7 +199,7 @@ async def test_configuration_permissions_are_checked_before_the_resource_read(
         ("skill_version", True, "bad"),
         ("agent_version", False, None),
         ("skill_fork", False, None),
-        ("app", False, None),
+        ("channel_bot", False, None),
     ],
 )
 async def test_missing_version_owners_or_unsupported_kinds_are_explicit_refusals(
@@ -277,6 +285,7 @@ async def test_skill_copy_reads_the_exact_snapshot_and_its_file_descriptions(
         assert isinstance(result.content, SkillSnapshotContent)
         assert result.content.skill_id == skill_id
         assert result.parent_id == skill_id
+    assert snapshot.await_args is not None
     assert snapshot.await_args.kwargs["number"] == (3 if kind == "skill_version" else None)
     assert snapshot.await_args.kwargs["fork_id"] == (fork_id if kind == "skill_fork" else None)
 
@@ -434,6 +443,7 @@ async def test_nonfinite_stored_configuration_is_refused_without_exposing_values
             "region": None,
             "params": {"temperature": float("nan")},
             "fallback_profile_ids": [],
+            "member_assertion": None,
         }
     else:
         method = (
@@ -481,6 +491,7 @@ async def test_workflow_source_removes_only_run_data_and_unsafe_column_bindings(
         config={"message": "Keep"},
         layout=NodePosition(x=0, y=0),
         pinned_output={"text": "Run data"},
+        pin_digest="1f2e3d4c",
     )
     graph = WorkflowGraph(
         entry_node_id=node.id,
@@ -529,6 +540,7 @@ async def test_workflow_source_removes_only_run_data_and_unsafe_column_bindings(
     source = await BundleSources(mock_db_session).read(ctx, resource)
     assert isinstance(source.content, WorkflowContent) and source.content.graph is not None
     assert source.content.graph.nodes[0].pinned_output is None
+    assert source.content.graph.nodes[0].pin_digest is None
     assert source.content.graph.nodes[0].config == {"message": "Keep"}
     assert source.content.graph.bindings == graph.bindings[2:]
     assert len(source.content.omitted) == 2
@@ -553,6 +565,7 @@ async def test_a_reused_table_reports_its_current_schema_version(
         BundleResource(
             key=f"table/{identity}", kind=BundleResourceKind.TABLE, source_id=identity, name="Table"
         ),
+        with_content=False,
     )
     assert source.version_number == 7 and not source.copyable and source.definition is None
 
@@ -590,3 +603,89 @@ async def test_workflow_without_a_draft_exports_metadata_without_a_graph(
     assert isinstance(source.content, WorkflowContent)
     assert source.content.graph is None
     assert source.content.omitted == ()
+
+
+@pytest.mark.security
+async def test_a_member_assertion_is_exported_with_its_key_as_a_vault_reference(
+    mock_db_session: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.schemas.model_profile import MemberAssertion
+    from app.services.portability.contracts import references_for
+
+    identity, provider_key, signing_key = uuid4(), uuid4(), uuid4()
+    stored = MemberAssertion(
+        secret_id=signing_key,
+        audience="gateway.example",
+        include_email=True,
+        when_no_member="agent_owner",
+    ).model_dump(mode="json")
+    row = SimpleNamespace(
+        id=identity,
+        label="Gateway",
+        provider="openai_compatible",
+        model="team-model",
+        secret_id=provider_key,
+        base_url="https://gateway.example/v1",
+        api="chat",
+        region=None,
+        params={},
+        fallback_profile_ids=[],
+        member_assertion=stored,
+    )
+    monkeypatch.setattr(
+        "app.services.portability.sources.ModelProfileService.profile_for_organization",
+        AsyncMock(return_value=row),
+    )
+    result = await BundleSources(mock_db_session).read(
+        AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner"),
+        BundleResource(
+            key=f"model_profile/{identity}",
+            kind=BundleResourceKind.MODEL_PROFILE,
+            source_id=identity,
+            name="Source",
+        ),
+    )
+    assert result.copyable
+    assert result.definition is not None
+    assert result.definition["member_assertion"] == stored
+    assert stored["include_email"] is True, "the fixture must carry a non-default choice"
+    assert result.content is not None
+    assert {ref.path: ref.target for ref, _ in references_for(result.content)} == {
+        ("secret_id",): f"secret/{provider_key}",
+        ("member_assertion", "secret_id"): f"secret/{signing_key}",
+    }
+
+
+async def test_a_profile_without_a_member_assertion_exports_no_assertion_field(
+    mock_db_session: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bundle from a profile without one reads as it did before assertions travelled."""
+    identity = uuid4()
+    row = SimpleNamespace(
+        id=identity,
+        label="Gateway",
+        provider="openai_compatible",
+        model="team-model",
+        secret_id=None,
+        base_url="https://gateway.example/v1",
+        api="chat",
+        region=None,
+        params={},
+        fallback_profile_ids=[],
+        member_assertion=None,
+    )
+    monkeypatch.setattr(
+        "app.services.portability.sources.ModelProfileService.profile_for_organization",
+        AsyncMock(return_value=row),
+    )
+    result = await BundleSources(mock_db_session).read(
+        AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner"),
+        BundleResource(
+            key=f"model_profile/{identity}",
+            kind=BundleResourceKind.MODEL_PROFILE,
+            source_id=identity,
+            name="Source",
+        ),
+    )
+    assert result.definition is not None
+    assert "member_assertion" not in result.definition

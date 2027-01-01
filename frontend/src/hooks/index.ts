@@ -28,7 +28,7 @@ export { useActiveOrganizationRecovery } from "./use-active-organization";
 export { useMembers } from "./use-members";
 export { useMounted } from "./use-mounted";
 export { useReducedMotion } from "./use-reduced-motion";
-export { useUrlList, useUrlState } from "./use-url-state";
+export { useUrlList, useUrlState, useUrlValue } from "./use-url-state";
 export { useInvitations } from "./use-invitations";
 export { useKnowledgeBaseFor, useKnowledgeBases, useKBDetail } from "./use-knowledge-bases";
 export { useSlashCommands, isBuiltinEnabled, BUILTIN_COMMAND_LIST } from "./use-slash-commands";
@@ -44,8 +44,20 @@ export { useOrgMcpConnections, useOrgMcpToolCalls } from "./use-org-mcp-connecti
 export { useUsableMcpConnections } from "./use-usable-mcp-connections";
 export { useMcpToolServers } from "./use-mcp-tool-servers";
 export { useMyMemory } from "./use-my-memory";
+export {
+  useMemoryObjectMerges,
+  useMemoryObjectBackfill,
+  useMemoryInboxRule,
+  useMemoryInboxDecisions,
+} from "./use-memory-operations";
 export { useMyClaims } from "./use-my-claims";
-export { usePermissions, useRoleCatalog, useAssignableRoles } from "./use-permissions";
+export {
+  usePermissions,
+  useRoleCatalog,
+  useAssignableRoles,
+  useRoleLabel,
+} from "./use-permissions";
+export { useCustomRoleMutations } from "./use-custom-roles";
 export { useRetention } from "./use-retention";
 export {
   useAddDepartments,
@@ -58,6 +70,7 @@ export {
   useGroupsQuality,
 } from "./use-groups";
 export { useDirectoryMappings } from "./use-directory-mappings";
+export { useRoomActions, useRoomMembers, useRooms } from "./use-rooms";
 export { useDiscordRoleMappings, useDiscordServers } from "./use-discord-role-mappings";
 export { useCanCreateTrigger } from "./use-can-create-trigger";
 export { useOnboardingTour, type OnboardingTourState } from "./use-onboarding";
@@ -101,7 +114,7 @@ export {
 } from "./use-model-providers";
 export { useDeploymentSettings } from "./use-deployment-settings";
 export { useBrandingNotice } from "./use-branding-notice";
-export { useTables, useTable, useAllTables, useTableRecord } from "./use-tables";
+export { useTables, useTable, useAllTables, useTableRecord, useTableTemplates } from "./use-tables";
 export { useTableRecords } from "./use-table-records";
 export { useTableRecordCount, useTableRecordPages } from "./use-table-record-pages";
 export { useTableViews, useTableDefaultView } from "./use-table-views";
@@ -151,7 +164,7 @@ export {
 } from "./use-dashboard-data";
 export { useAllWorkspaceFiles, useWorkspaceFiles } from "./use-sandbox-workspaces";
 export { useFileActions, useFileBytes, useFileText } from "./use-file-content";
-export { useSkillChanges } from "./use-skill-changes";
+export { useSkillChangeScan, useSkillChanges } from "./use-skill-changes";
 export { useSkill, useSkillResource, useSkills } from "./use-skills";
 export { useSkillSections } from "./use-skill-sections";
 export {
@@ -181,7 +194,14 @@ export {
 export { useWorkflowActions } from "./use-workflow-actions";
 export { useWorkflowTables, useWorkflowTable } from "./use-workflow-tables";
 export { useWorkflowTableDrift } from "./use-workflow-table-drift";
-export { useCausingRun, useRunHistory, useWorkflowRun, useWorkflowRuns } from "./use-workflow-runs";
+export {
+  useCancelWorkflowRun,
+  useCausingRun,
+  useReusedOrigins,
+  useRunHistory,
+  useWorkflowRun,
+  useWorkflowRuns,
+} from "./use-workflow-runs";
 export { useWaitingWorkflowQuestions } from "./use-waiting-workflow-questions";
 export { useWorkflowChatRun, useWorkflowRunQuestions } from "./use-workflow-questions";
 export { useWorkflowApprovalHistory, useWorkflowApprovals } from "./use-workflow-approvals";

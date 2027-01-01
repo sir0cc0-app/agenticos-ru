@@ -25,7 +25,7 @@ must not make the run inside it unaccountable.
 import json
 import logging
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -33,9 +33,11 @@ from uuid import UUID
 from pydantic_ai.messages import (
     ERROR_OUTCOMES,
     ModelMessage,
+    ModelResponse,
     ToolCallPart,
     ToolReturnPart,
 )
+from pydantic_ai.tools import ToolUIVisibility
 from pydantic_core import to_jsonable_python
 
 from app.agents.ask_user import parked_status
@@ -50,6 +52,7 @@ from app.repositories import chat_file as chat_file_repo
 from app.repositories import conversation as conversation_repo
 
 if TYPE_CHECKING:
+    from pydantic_ai import AgentRunResult
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from app.db.models.agent_run import AgentRun
@@ -92,6 +95,8 @@ class RecordedToolCall:
             failure text is replaced with a notice (:func:`_result_text`).
             `None` for a call that never returned - the
             run was parked on it, stopped, or broke before it completed.
+        ui_visibility: How the agent's author hid the call from the people using it
+            (:mod:`app.services.tool_visibility`); `None` for a public call.
         mcp_app: The MCP Apps page record its toolset kept (#3450), for web chat
             to draw the page from; `None` for a call with no page shown.
         script_calls: For a `run_code` call, what its script called
@@ -105,6 +110,7 @@ class RecordedToolCall:
     result: str | None = None
     tool_id: str | None = None
     presentation_kind: PresentationKind | None = None
+    ui_visibility: ToolUIVisibility | None = None
     mcp_app: McpAppRecord | None = None
     script_calls: ScriptCalls | None = None
 
@@ -204,6 +210,8 @@ def script_calls_record(
             "result": _result_text(script.returned),
             "outcome": script.returned.outcome,
         }
+        if script.call.ui_visibility in ("redacted", "private"):
+            entry["ui_visibility"] = script.call.ui_visibility
         grown = _size(entry)
         if (
             omitted
@@ -224,6 +232,49 @@ def _size(entry: ScriptCallEntry) -> int:
     return len(json.dumps(entry, ensure_ascii=False).encode())
 
 
+def run_messages(result: AgentRunResult[Any]) -> list[ModelMessage]:
+    """This run's messages, including the ones a compaction during it took away.
+
+    `result.new_messages()` reads the history the run ended with. A compaction
+    partway through replaces the start of that history with a summary or drops
+    it, so the run's own earlier tool calls are no longer there to record. Each
+    kept compaction holds what it replaced, and the run's part of it is put back
+    in front, oldest first. A message from an earlier run - another execution of
+    a parked run, or a stored history, which may carry no run id at all - is left
+    out: it was recorded by the run that made it.
+
+    Clearing tool results rewrites a message rather than removing it, so the
+    original and its cleared copy can both be here, in that order. A message is
+    listed where it first appears, which keeps each call ahead of its returns.
+    :func:`tool_calls_in` and :func:`settled_calls_in` keep the first return of
+    each call for that reason. Clearing a call's inputs rewrites the response that
+    made it, and only the original of that is listed: the copy would read as the
+    same call made again with no arguments.
+    """
+    compacted = [
+        message
+        for record in result.compactions
+        for message in record.summarized or ()
+        if message.run_id == result.run_id
+    ]
+    seen: set[int] = set()
+    answered: set[tuple[datetime, tuple[str, ...]]] = set()
+    listed: list[ModelMessage] = []
+    for message in [*compacted, *result.new_messages()]:
+        if id(message) in seen:
+            continue
+        seen.add(id(message))
+        if isinstance(message, ModelResponse):
+            called = tuple(
+                part.tool_call_id for part in message.parts if isinstance(part, ToolCallPart)
+            )
+            if called and (message.timestamp, called) in answered:
+                continue
+            answered.add((message.timestamp, called))
+        listed.append(message)
+    return listed
+
+
 def tool_calls_in(
     messages: Sequence[ModelMessage],
     *,
@@ -234,7 +285,7 @@ def tool_calls_in(
 ) -> list[RecordedToolCall]:
     """Every tool call in these messages, each paired with what it returned.
 
-    Pass `result.new_messages()`, never `all_messages()`. A resumed run is handed
+    Pass :func:`run_messages`, never `all_messages()`. A resumed run is handed
     everything up to the park as history, so the wider list would write the first
     attempt's calls a second time under the same run - and a transcript that
     shows one `send_email` twice is one nobody can use to decide whether the
@@ -251,45 +302,42 @@ def tool_calls_in(
     call's `ModelResponse`, so the call - when it is in these messages at all -
     has always been seen first.
 
+    A result belongs to the latest call before it with its id that has none yet,
+    so two calls sharing an id, which some providers reuse, stay two calls. A
+    result whose call already has one, such as a cleared copy, is skipped.
+
     `scripts` holds what each `run_code` script called, by the script's call id
     (`CodeContinuations.script_calls`); the model's messages hold only the script.
     """
-    calls: dict[str, RecordedToolCall] = {}
-    results: dict[str, str] = {}
-    apps: dict[str, McpAppRecord] = {}
+    calls: list[RecordedToolCall] = []
+    awaiting: dict[str, int] = {}
     for message in messages:
         for part in message.parts:
             if isinstance(part, ToolCallPart):
                 identity = (identities or {}).get(
                     part.tool_call_id, (definitions or {}).get(part.tool_name, ToolIdentity())
                 )
-                calls[part.tool_call_id] = RecordedToolCall(
-                    tool_call_id=part.tool_call_id,
-                    tool_name=part.tool_name,
-                    args=part.args_as_dict(raise_if_invalid=False),
-                    tool_id=identity.tool_id,
-                    presentation_kind=identity.presentation_kind,
+                awaiting[part.tool_call_id] = len(calls)
+                calls.append(
+                    RecordedToolCall(
+                        tool_call_id=part.tool_call_id,
+                        tool_name=part.tool_name,
+                        args=part.args_as_dict(raise_if_invalid=False),
+                        tool_id=identity.tool_id,
+                        presentation_kind=identity.presentation_kind,
+                        ui_visibility=identity.ui_visibility,
+                        script_calls=script_calls_record(
+                            (scripts or {}).get(part.tool_call_id, ()),
+                            omitted=(omitted_scripts or {}).get(part.tool_call_id, 0),
+                        ),
+                    )
                 )
-            elif isinstance(part, ToolReturnPart) and part.tool_call_id in calls:
-                results[part.tool_call_id] = _result_text(part)
-                if (app := app_record(part.metadata)) is not None:
-                    apps[part.tool_call_id] = app
-    return [
-        RecordedToolCall(
-            tool_call_id=call.tool_call_id,
-            tool_name=call.tool_name,
-            args=call.args,
-            result=results.get(call.tool_call_id),
-            tool_id=call.tool_id,
-            presentation_kind=call.presentation_kind,
-            mcp_app=apps.get(call.tool_call_id),
-            script_calls=script_calls_record(
-                (scripts or {}).get(call.tool_call_id, ()),
-                omitted=(omitted_scripts or {}).get(call.tool_call_id, 0),
-            ),
-        )
-        for call in calls.values()
-    ]
+            elif isinstance(part, ToolReturnPart) and part.tool_call_id in awaiting:
+                index = awaiting.pop(part.tool_call_id)
+                calls[index] = replace(
+                    calls[index], result=_result_text(part), mcp_app=app_record(part.metadata)
+                )
+    return calls
 
 
 def settled_calls_in(messages: Sequence[ModelMessage]) -> dict[str, str]:
@@ -311,12 +359,12 @@ def settled_calls_in(messages: Sequence[ModelMessage]) -> dict[str, str]:
         for part in message.parts
         if isinstance(part, ToolCallPart)
     }
-    return {
-        part.tool_call_id: _result_text(part)
-        for message in messages
-        for part in message.parts
-        if isinstance(part, ToolReturnPart) and part.tool_call_id not in called
-    }
+    settled: dict[str, str] = {}
+    for message in messages:
+        for part in message.parts:
+            if isinstance(part, ToolReturnPart) and part.tool_call_id not in called:
+                settled.setdefault(part.tool_call_id, _result_text(part))
+    return settled
 
 
 def settled_apps_in(messages: Sequence[ModelMessage]) -> dict[str, McpAppRecord]:
@@ -331,14 +379,17 @@ def settled_apps_in(messages: Sequence[ModelMessage]) -> dict[str, McpAppRecord]
         for part in message.parts
         if isinstance(part, ToolCallPart)
     }
-    return {
-        part.tool_call_id: app
-        for message in messages
-        for part in message.parts
-        if isinstance(part, ToolReturnPart)
-        and part.tool_call_id not in called
-        and (app := app_record(part.metadata)) is not None
-    }
+    apps: dict[str, McpAppRecord] = {}
+    for message in messages:
+        for part in message.parts:
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.tool_call_id not in called
+                and part.tool_call_id not in apps
+                and (app := app_record(part.metadata)) is not None
+            ):
+                apps[part.tool_call_id] = app
+    return apps
 
 
 def what_arrived(attachments: Sequence[ChatFile]) -> str:
@@ -364,19 +415,23 @@ def _steered_parts(
     steers: Mapping[str | None, list[str]],
     calls: Sequence[RecordedToolCall],
     answer: str,
+    author: UUID | None,
 ) -> list[dict[str, object]]:
     """Keep corrections in their model-step order alongside visible tool calls."""
     call_ids = {call.tool_call_id for call in calls}
+    steer: dict[str, object] = {"type": "steer"}
+    if author is not None:
+        steer["author_user_id"] = str(author)
     # An anchor in an earlier turn is before all the calls in this segment.
     parts: list[dict[str, object]] = [
-        {"type": "steer", "text": text}
+        {**steer, "text": text}
         for after, texts in steers.items()
         if after not in call_ids
         for text in texts
     ]
     for call in calls:
         parts.append({"type": "tool", "tool_call_id": call.tool_call_id})
-        parts.extend({"type": "steer", "text": text} for text in steers.get(call.tool_call_id, []))
+        parts.extend({**steer, "text": text} for text in steers.get(call.tool_call_id, []))
     if answer:
         parts.append({"type": "text", "text": answer})
     return parts
@@ -409,6 +464,8 @@ class TranscriptService:
         context_used_tokens: int | None = None,
         mcp_origins: Mapping[str, UUID] | None = None,
         draft_tools: Collection[str] = (),
+        impersonated: bool = False,
+        public_origin: bool = False,
     ) -> UUID | None:
         """Write whatever this run produced, and never fail the run for it.
 
@@ -457,6 +514,9 @@ class TranscriptService:
         script's call id. A script resumed from a park adds to the row the parked
         segment wrote, whether or not it has finished.
 
+        `impersonated` and `public_origin` are the run's own terms, for the
+        suggestions made after its answer (:func:`follow_ups.queue_next_steps`).
+
         `mcp_origins` maps a tool the run was given by an organization MCP
         connection to that connection, and each call to one is stored against it
         - what the server's call log reads (#2072).
@@ -488,6 +548,10 @@ class TranscriptService:
         """
         if run.conversation_id is None:
             return None
+        # Whoever started the run typed it, unless it ran as a surface's publisher
+        # for a visitor. A question from a channel names its chat account instead.
+        writer = None if run.initiated_by_publisher_fallback else run.user_id
+        author = None if run.channel_identity_id is not None else writer
         try:
             async with self.db.begin_nested():
                 if prompt or attachments:
@@ -503,17 +567,9 @@ class TranscriptService:
                         # records which chat account asked, and a second route to
                         # the same fact is a second route to getting it wrong.
                         channel_identity_id=run.channel_identity_id,
-                        # Whoever started the run typed it - unless it ran as a
-                        # surface's publisher for a visitor, or a chat account
-                        # says who instead.
-                        author_user_id=(
-                            None
-                            if run.initiated_by_publisher_fallback
-                            or run.channel_identity_id is not None
-                            else run.user_id
-                        ),
+                        author_user_id=author,
                     )
-                    await self._attach(asked.id, attachments)
+                    await self._attach(asked.id, attachments, briefing=attachment_context)
                 written = {call.tool_call_id for call in tool_calls}
                 for tool_call_id in (settled or {}).keys() | (
                     ((scripts or {}).keys() | (omitted_scripts or {}).keys()) - written
@@ -532,13 +588,17 @@ class TranscriptService:
                         run,
                         answer=answer,
                         tool_calls=tool_calls,
-                        parts=_steered_parts(steers, tool_calls, answer) if steers else None,
+                        parts=_steered_parts(steers, tool_calls, answer, writer)
+                        if steers
+                        else None,
                         parked=parked,
                         question_tool_call_ids=question_tool_call_ids,
                         model_label=model_label,
                         context_used_tokens=context_used_tokens,
                         mcp_origins=mcp_origins or {},
                         draft_tools=draft_tools,
+                        impersonated=impersonated,
+                        public_origin=public_origin,
                     )
         except Exception:
             # `exception`, not `warning`: this is the only place in this file that
@@ -551,7 +611,9 @@ class TranscriptService:
                 extra={"run_id": str(run.id), "conversation_id": str(run.conversation_id)},
             )
 
-    async def _attach(self, message_id: UUID, attachments: Sequence[ChatFile]) -> None:
+    async def _attach(
+        self, message_id: UUID, attachments: Sequence[ChatFile], *, briefing: str | None
+    ) -> None:
         """Link the turn's files to its user message, at no risk to the rest.
 
         In a SAVEPOINT of its own inside the transcript's, because this is the
@@ -569,14 +631,26 @@ class TranscriptService:
         `ChannelAttachmentService.receive` for the turn's sender, so grouping by
         owner is one UPDATE in practice - it only splits if a caller ever hands
         it rows from more than one uploader.
+
+        A briefing that said a file was still being read moves the conversation's
+        history revision: the read may have settled while the model answered, when
+        no message held the file yet, and the checkpoint this run would store keeps
+        "still being read" for good (Codex on #3991). Without one, later turns read
+        the transcript, which adds what the read came to.
         """
         if not attachments:
             return
+        # Function-local: `attachments` reaches this module through `file_upload`.
+        from app.services.attachments import STILL_BEING_READ
+        from app.services.file_limits import check_chat_files
+
+        waited = briefing is not None and STILL_BEING_READ in briefing
         by_owner: dict[UUID, list[UUID]] = {}
         for attachment in attachments:
             by_owner.setdefault(attachment.user_id, []).append(attachment.id)
         try:
             async with self.db.begin_nested():
+                await check_chat_files(self.db, attachments, message_id=message_id)
                 for owner_id, ids in by_owner.items():
                     await chat_file_repo.link_to_message(
                         self.db,
@@ -584,6 +658,8 @@ class TranscriptService:
                         file_ids=ids,
                         user_id=owner_id,
                     )
+                if waited:
+                    await conversation_repo.forget_history_from_message(self.db, message_id)
         except Exception:
             logger.exception("transcript_file_link_failed", extra={"message_id": str(message_id)})
 
@@ -644,6 +720,8 @@ class TranscriptService:
         context_used_tokens: int | None,
         mcp_origins: Mapping[str, UUID],
         draft_tools: Collection[str],
+        impersonated: bool,
+        public_origin: bool,
     ) -> UUID:
         """The assistant turn and the calls it made, attributed to the version.
 
@@ -659,6 +737,9 @@ class TranscriptService:
         # resumed writes two assistant turns and the row is cumulative, so
         # stamping both with it would count the parked half twice.
         spent = await conversation_repo.attributed_to_run(self.db, run.id)
+        # A continuation goes on where its run's first half was written: a run
+        # asked in a room's thread answers there, not in the room's main line.
+        thread = await conversation_repo.thread_of_run(self.db, run.id)
         message = await conversation_repo.create_message(
             self.db,
             conversation_id=conversation_id,
@@ -688,6 +769,7 @@ class TranscriptService:
             agent_id=run.agent_id,
             agent_version_id=run.agent_version_id,
             run_id=run.id,
+            reply_to_message_id=thread,
         )
         now = datetime.now(UTC)
         for call in tool_calls:
@@ -709,6 +791,7 @@ class TranscriptService:
                 tool_id=call.tool_id,
                 presentation_kind=call.presentation_kind
                 or ("draft" if call.tool_name in draft_tools else None),
+                ui_visibility=call.ui_visibility,
                 mcp_app=call.mcp_app,
                 script_calls=call.script_calls,
             )
@@ -723,6 +806,12 @@ class TranscriptService:
         if answer.strip():
             from app.services.follow_ups import queue_next_steps
 
-            queue_next_steps(self.db, message.id, run.organization_id)
+            queue_next_steps(
+                self.db,
+                message.id,
+                run.organization_id,
+                impersonated=impersonated,
+                public_origin=public_origin,
+            )
 
         return message.id

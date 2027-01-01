@@ -1,13 +1,18 @@
 import type { McpAppData } from "./mcp-apps-api";
+import { settleText } from "./turn-timeline";
 import { storedUsage } from "./message-usage";
 import type { MentionKind, Mentionable } from "@/types/mention";
 import type {
+  ChannelAccount,
   ChatMessage,
   ChatMessageFile,
   ChatPerson,
   MessagePart,
   MessageReply,
+  ReactionGroup,
+  SteerSender,
   ToolCall,
+  ToolUIVisibilityStamp,
   TurnFileSource,
 } from "@/types";
 
@@ -20,10 +25,29 @@ export interface RawToolCall {
   tool_name: string;
   tool_id?: string | null;
   presentation_kind?: "draft" | "generic" | "platform" | null;
+  ui_visibility?: ToolUIVisibilityStamp | null;
   args: Record<string, unknown>;
   result?: unknown;
   status: string;
   mcp_app?: McpAppData | null;
+  approval_id?: string | null;
+  decided_via?: ToolCall["decided_via"];
+  plan_approval_id?: string | null;
+}
+
+/** The chat account a message came from - see `MessageAuthor` in the backend schemas. */
+export interface RawMessageAuthor {
+  platform: string;
+  display_name?: string | null;
+  username?: string | null;
+  user_id?: string | null;
+}
+
+/** Who wrote a `steer` entry - see `SteerSender` in the backend schemas. */
+export interface RawSteerSender {
+  sender?: ChatPerson | null;
+  sender_gone?: boolean;
+  author?: RawMessageAuthor | null;
 }
 
 /** One entry of a stored timeline - see `MessagePart` in the backend schemas. */
@@ -38,7 +62,8 @@ export interface RawMessagePart {
     | "mention"
     | "workflow_run"
     | "phone_call"
-    | "model_setup";
+    | "model_setup"
+    | "room_event";
   file_source?: TurnFileSource | null;
   text?: string | null;
   /** For a `mention` entry on a user turn (#2189). */
@@ -57,6 +82,7 @@ export interface RawMessagePart {
 }
 
 export interface RawMessage {
+  room_removed?: boolean;
   client_message_id?: string | null;
   id: string;
   conversation_id: string;
@@ -67,8 +93,10 @@ export interface RawMessage {
   agent_id?: string | null;
   /** The run that produced this turn. Null for a turn written outside one. */
   run_id?: string | null;
+  run_step_names?: string[];
   run_status?: string | null;
   run_error?: string | null;
+  run_waiting_reason?: string | null;
   run_duration_ms?: number | null;
   run_started_at?: string | null;
   /** The version number of the frozen spec that produced it. */
@@ -83,11 +111,15 @@ export interface RawMessage {
    * `buildAssistantParts` is still here for.
    */
   parts?: RawMessagePart[] | null;
+  /** Who wrote each `steer` entry of `parts`, in their order. */
+  steered_by?: RawSteerSender[] | null;
   user_rating?: number | null;
   rating_count?: { likes: number; dislikes: number } | null;
+  reactions?: ReactionGroup[] | null;
   files?: ChatMessageFile[] | null;
   sender?: ChatPerson | null;
   sender_gone?: boolean;
+  author?: RawMessageAuthor | null;
   reply_to?: WireReply | null;
   /** What the turn cost. Absent on a message written before it was recorded. */
   input_tokens?: number | null;
@@ -116,8 +148,10 @@ export function replayStoredParts(
   stored: RawMessagePart[],
   toolCalls: ToolCall[],
   msgId: string,
+  steeredBy: RawSteerSender[] = [],
 ): MessagePart[] {
   const byId = new Map(toolCalls.map((tc) => [tc.id, tc]));
+  const steers = stored.filter((entry) => entry.type === "steer");
   const parts: MessagePart[] = [];
   stored.forEach((entry, index) => {
     if (entry.type === "tool") {
@@ -168,11 +202,18 @@ export function replayStoredParts(
       return;
     }
     // A user turn's mention is its own chip, never a block of the timeline.
-    if (!entry.text || entry.type === "mention") return;
+    if (!entry.text || entry.type === "mention" || entry.type === "room_event") return;
     // Indexed, because a turn has more than one block of each kind - that is the
     // whole point of storing the order - and `${msgId}-text` twice is one React
     // key for two rows.
-    parts.push({ id: `${msgId}-${entry.type}-${index}`, type: entry.type, content: entry.text });
+    parts.push({
+      id: `${msgId}-${entry.type}-${index}`,
+      type: entry.type,
+      content: entry.text,
+      ...(entry.type === "steer" && {
+        steeredBy: steerSenderFromWire(steeredBy[steers.indexOf(entry)]),
+      }),
+    });
   });
   return parts;
 }
@@ -208,12 +249,8 @@ export function buildAssistantParts(
  *
  * `failed` is this repository's word for the state the chat calls `error`.
  *
- * A call still marked *running* is the interesting one. Nothing on this screen can
- * finish it: the frames that would have are long gone, and some rows never get an
- * outcome at all - a run that broke while a tool was in flight. Left as `running`
- * the step pulsed forever under a conversation that ended days ago, in the present
- * tense, promising a result that was never coming. So a replayed call in flight is
- * `unfinished`: not an error, not a success, just the outcome nobody wrote down.
+ * Only an explicitly live run can still finish a running step. A missing
+ * result on a historical row does not establish that the call was stopped.
  *
  * A stored *awaiting_approval* passes through unchanged, and must (#601): the run
  * parked on that call and a person can still decide it, so it is a present-tense
@@ -221,10 +258,27 @@ export function buildAssistantParts(
  * a resume settles the row with what the call returned, an expiry settles it with
  * the timeout notice.
  */
-function replayedStatus(stored: string): ToolCall["status"] {
+function replayedStatus(stored: string, runStatus: RawMessage["run_status"]): ToolCall["status"] {
   if (stored === "failed") return "error";
-  if (stored === "running" || stored === "pending") return "unfinished";
+  if (stored === "running" || stored === "pending")
+    return runStatus === "running" ? stored : "unfinished";
   return stored as ToolCall["status"];
+}
+
+function accountFromWire(author: RawMessageAuthor | null | undefined): ChannelAccount | undefined {
+  return author
+    ? {
+        platform: author.platform,
+        name: author.display_name || (author.username ? `@${author.username}` : undefined),
+        userId: author.user_id ?? undefined,
+      }
+    : undefined;
+}
+
+function steerSenderFromWire(by: RawSteerSender | undefined): SteerSender | undefined {
+  return (
+    by && { sender: by.sender, sender_gone: by.sender_gone, account: accountFromWire(by.author) }
+  );
 }
 
 export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
@@ -233,17 +287,21 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     name: tc.tool_name,
     tool_id: tc.tool_id,
     presentation_kind: tc.presentation_kind,
+    ui_visibility: tc.ui_visibility ?? null,
     args: tc.args,
     result: tc.result,
-    status: replayedStatus(tc.status),
+    status: replayedStatus(tc.status, msg.run_status),
     mcp_app: tc.mcp_app ?? null,
+    approval_id: tc.approval_id ?? null,
+    decided_via: tc.decided_via ?? null,
+    plan_approval_id: tc.plan_approval_id ?? null,
   }));
 
   const parts: MessagePart[] | undefined =
     msg.role !== "assistant"
       ? undefined
       : msg.parts && msg.parts.length > 0
-        ? replayStoredParts(msg.parts, toolCalls ?? [], msg.id)
+        ? replayStoredParts(msg.parts, toolCalls ?? [], msg.id, msg.steered_by ?? [])
         : buildAssistantParts(toolCalls ?? [], msg.content, msg.id, msg.thinking);
 
   const files = Array.isArray(msg.files) ? msg.files : undefined;
@@ -253,9 +311,14 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
       : [],
   );
 
+  const said = msg.parts?.find((part) => part.type === "room_event")?.status;
+  const event = said === "joined" || said === "left" ? said : undefined;
+
   return {
     id: msg.id,
     clientMessageId: msg.client_message_id ?? undefined,
+    ...(msg.room_removed && { roomRemoved: true }),
+    ...(event && { roomEvent: event }),
     role: msg.role,
     content: msg.content,
     thinking: msg.thinking ?? undefined,
@@ -264,10 +327,19 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     fileSource: msg.parts?.find((part) => part.file_source != null)?.file_source ?? undefined,
     sender: msg.sender ?? undefined,
     senderGone: msg.sender_gone === true || undefined,
+    account: accountFromWire(msg.author),
     replyTo: replyFromWire(msg.reply_to),
     agentId: msg.agent_id ?? undefined,
     agentVersion: msg.agent_version ?? undefined,
     runId: msg.run_id ?? undefined,
+    runFinished: [
+      "completed",
+      "failed",
+      "cancelled",
+      "guardrail_blocked",
+      "budget_exceeded",
+      "loop_stopped",
+    ].includes(msg.run_status ?? ""),
     runStartedAt: msg.run_started_at ? new Date(msg.run_started_at) : undefined,
     runWaitingFor:
       msg.run_status === "awaiting_approval"
@@ -281,15 +353,22 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     runFailed: ["failed", "budget_exceeded", "guardrail_blocked", "loop_stopped"].includes(
       msg.run_status ?? "",
     ),
+    runStepNames: msg.run_step_names?.length ? msg.run_step_names : undefined,
     runError: msg.run_status === "failed" ? (msg.run_error ?? undefined) : undefined,
+    runWaitingReason:
+      msg.run_status === "awaiting_approval" ? (msg.run_waiting_reason ?? undefined) : undefined,
     turnId: msg.turn_id ?? undefined,
     interrupted: msg.interrupted === true || undefined,
     runDurationMs: msg.run_duration_ms ?? undefined,
     usage: storedUsage(msg) ?? undefined,
     toolCalls,
-    parts,
+    parts:
+      parts && msg.run_status === "completed" && !msg.interrupted
+        ? settleText(parts, msg.content, "completed", msg.id)
+        : parts,
     user_rating: msg.user_rating ?? undefined,
     rating_count: msg.rating_count ?? undefined,
+    reactions: msg.reactions?.length ? msg.reactions : undefined,
     files,
     fileIds: files?.map((f) => f.id),
     mentions: mentions.length > 0 ? mentions : undefined,
@@ -306,7 +385,9 @@ export interface WireReply {
   role: ChatMessage["role"];
   excerpt: string;
   sender?: ChatPerson | null;
+  author?: RawMessageAuthor | null;
   agent_id?: string | null;
+  quoted?: WireReply | null;
 }
 
 /** The quote a turn carries, or nothing for a turn that answers no message. */
@@ -317,7 +398,9 @@ export function replyFromWire(reply: WireReply | null | undefined): MessageReply
         role: reply.role,
         excerpt: reply.excerpt,
         sender: reply.sender ?? undefined,
+        account: accountFromWire(reply.author),
         agentId: reply.agent_id ?? undefined,
+        quoted: replyFromWire(reply.quoted),
       }
     : undefined;
 }

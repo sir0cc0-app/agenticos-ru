@@ -11,7 +11,9 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -23,12 +25,14 @@ from pydantic import ValidationError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelHTTPError, ModelRetry
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.usage import RequestUsage, RunUsage
 
 from app.agents.capabilities.budget import BudgetScope, SpendLimit
+from app.agents.member_assertion import MemberSource
 from app.core.exceptions import BadRequestError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.agent_run import RunStatus, RunSurface
@@ -37,6 +41,7 @@ from app.repositories.conversation import PersonRequest
 from app.repositories.member import SweepCandidate
 from app.schemas.user import WorkingHours
 from app.services.memory import extraction
+from app.services.model_member import RunModelMember
 from app.services.proactive import _role_pack, _thinker, _welcome
 from app.services.proactive._nightly import (
     NightlyLook,
@@ -47,7 +52,7 @@ from app.services.proactive._nightly import (
     select_repeats,
 )
 from app.services.proactive._thinker import ProactiveThinker
-from app.services.proactive.facade import _STARTER_SLUG, ProactiveService, _its_time
+from app.services.proactive.facade import ProactiveService, _its_time
 from app.services.role_packs import PACKS, pack, routines_of
 from app.worker.jobs import BRIEF_PERSON, INSTALL_ROLE_PACK, THINK_FOR_PERSON, WELCOME_MEMBER
 
@@ -89,6 +94,28 @@ def _organization(
     )
 
 
+@dataclass
+class _Request:
+    """What the thinker reads of a resolved `ModelRequestSpec`, building `model_client`.
+
+    A dataclass, as the spec is, so the thinker can hand it the run's member;
+    `built_for` is shared by its copies and lists the member of each build.
+    """
+
+    model_client: Callable[[], Model]
+    label: str = "Sonnet"
+    provider: str = "anthropic"
+    model: str = "claude"
+    secret_id: uuid.UUID | None = None
+    params: dict[str, object] = field(default_factory=dict)
+    member: MemberSource | None = None
+    built_for: list[MemberSource | None] = field(default_factory=list)
+
+    def build(self) -> Model:
+        self.built_for.append(self.member)
+        return self.model_client()
+
+
 _LIMITS_MIDWAY = ProactiveThinker._limits
 
 
@@ -102,10 +129,6 @@ def _nobody_erased(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_limits_midway(monkeypatch: pytest.MonkeyPatch) -> None:
     """`TestTheLimitsMidway` covers the limits; every other run here is under none."""
     monkeypatch.setattr(ProactiveThinker, "_limits", AsyncMock(return_value=[]))
-
-
-def test_the_facade_and_the_thinker_name_the_same_starter_agent():
-    assert _STARTER_SLUG == _thinker.STARTER_SLUG
 
 
 class TestTheLimits:
@@ -511,14 +534,7 @@ class TestThinking:
 
     @staticmethod
     def _patches(model, *, version=True, resolve_error=None):
-        request = SimpleNamespace(
-            build=lambda: model,
-            label="Sonnet",
-            provider="anthropic",
-            model="claude",
-            secret_id=None,
-            params={},
-        )
+        request = _Request(lambda: model)
         resolve = (
             AsyncMock(side_effect=resolve_error)
             if resolve_error
@@ -606,6 +622,48 @@ class TestThinking:
         responses = [message for message in payload["transcript"] if message["kind"] == "response"]
         assert responses[-1]["parts"][0]["tool_name"] == "final_result"
         assert payload["requests"][0]["input_tokens"] > 0
+
+    async def test_a_gateway_that_asks_is_told_the_person_the_run_is_for(self):
+        """A profile asserting its members names the run row's person, not nobody."""
+        get_slug, limits, version, profiles, create, finish = self._patches(TestModel())
+        with get_slug, limits, version, profiles as service, create as create_run, finish:
+            await ProactiveThinker(_session()).think(
+                _ctx(), feature="nightly", output_type=str, instructions="Read.", prompt="Read."
+            )
+
+        request = service.return_value.resolve.return_value
+        [member] = request.built_for
+        assert isinstance(member, RunModelMember)
+        assert (member.organization_id, member.run_id, member.agent_id, member.person_id) == (
+            ORG,
+            create_run.return_value.id,
+            create_run.await_args.kwargs["agent_id"],
+            USER,
+        )
+        assert not member.impersonated
+        # The resolved request is not changed for anyone else holding it.
+        assert request.member is None
+
+    async def test_a_run_told_not_to_keep_its_messages_keeps_only_its_cost(self, recorded_manifest):
+        """Material that must not outlive its job - a person's edited draft - leaves no
+        copy in the run's manifest, which still says what the run cost."""
+        get_slug, limits, version, profiles, create, finish = self._patches(TestModel())
+        with get_slug, limits, version, profiles, create, finish as finish_run:
+            await ProactiveThinker(_session()).think(
+                _ctx(),
+                feature="nightly",
+                output_type=NightlyReading,
+                instructions="Read.",
+                prompt='{"edited": "Hi Anna"}',
+                keep_messages=False,
+            )
+
+        assert finish_run.await_args.kwargs["status"] == RunStatus.COMPLETED.value
+        kwargs = recorded_manifest.await_args.kwargs
+        assert kwargs["truncated"] is True
+        assert "Hi Anna" not in json.dumps(kwargs["payload"])
+        assert "transcript" not in kwargs["payload"]
+        assert "messages" not in kwargs["payload"]
 
     async def test_a_watch_reads_through_the_tools_it_is_given_before_answering(self):
         from pydantic_ai.toolsets import FunctionToolset
@@ -829,6 +887,7 @@ def _user(**overrides):
     values = {
         "id": USER,
         "is_active": True,
+        "is_app_admin": False,
         "locale": "pl",
         "time_zone": "Europe/Warsaw",
         "job_title": None,
@@ -872,6 +931,52 @@ def test_memory_extraction_requires_one_verbatim_user_quote(evidence: str) -> No
     else:
         with pytest.raises(ModelRetry, match="Copy evidence exactly"):
             extraction.require_grounded_claims(found, utterances)
+
+
+@pytest.mark.parametrize(
+    ("value", "effective_date", "quote", "error"),
+    [
+        (38, "2026-01-01", "Atlas had 38 employees from 2026-01-01.", None),
+        (38, None, "Atlas had 138 employees.", "exact scalar"),
+        (38, None, "Atlas reported 38.5 FTEs.", "exact scalar"),
+        (True, None, "The normalized flag is true.", None),
+        (False, None, "The normalized flag is true.", "exact scalar"),
+        ("Atlas", None, "This project belongs to Atlas.", None),
+        (38, "2026-01-02", "Atlas had 38 employees from 2026-01-01.", "explicit ISO date"),
+    ],
+)
+def test_memory_extraction_checks_typed_annotations_against_the_evidence(
+    value: str | int | bool,
+    effective_date: str | None,
+    quote: str,
+    error: str | None,
+) -> None:
+    found = extraction._Extraction.model_validate(
+        {
+            "claims": [
+                {
+                    "statement": quote,
+                    "evidence": quote,
+                    "value": value,
+                    "effective_date": effective_date,
+                }
+            ]
+        }
+    )
+    if error is None:
+        assert extraction.require_grounded_claims(found, [quote]) is found
+    else:
+        with pytest.raises(ModelRetry, match=error):
+            extraction.require_grounded_claims(found, [quote])
+
+
+def test_automatic_note_rejects_a_patch_without_an_exact_anchor_or_quote() -> None:
+    note = {"action": "update", "name": "handoff", "content": "New steps", "evidence": "True quote"}
+    with pytest.raises(ValidationError, match="exact previous block"):
+        extraction._Extraction.model_validate({"note": note})
+    patch = extraction._Extraction.model_validate({"note": {**note, "before": "Old steps"}})
+    with pytest.raises(ModelRetry, match="note evidence"):
+        extraction.require_grounded_claims(patch, ["Different source text"])
 
 
 def test_memory_extraction_accepts_an_empty_result() -> None:
@@ -1001,6 +1106,15 @@ class TestTheNightlyLook:
             "replace",
         ]
         return made, setup["thinker"], dict(zip(names, started, strict=True))
+
+    async def test_lost_membership_before_the_nightly_model_call_skips_the_reading(self) -> None:
+        with patch(
+            f"{NIGHTLY}.PrincipalService.for_deferred_member", new=AsyncMock(return_value=None)
+        ) as refresh:
+            made, thinker, _ = await self._look(requests=[_request("Plan my week")])
+        refresh.assert_awaited_once_with(organization_id=ORG, user_id=USER)
+        assert made == 0
+        thinker.think.assert_not_awaited()
 
     async def test_a_quiet_week_with_first_messages_written_costs_nothing(self):
         made, thinker, _ = await self._look(starters=["a"], requests=())
@@ -1560,7 +1674,11 @@ class TestRolePacks:
         create = AsyncMock()
         with (
             patch(
-                f"{PACK}.member_repo.get_active",
+                "app.services.authz.principals.user_repo.get_by_id",
+                new=AsyncMock(return_value=_user()),
+            ),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
                 new=AsyncMock(return_value=MagicMock(role="member")),
             ),
             patch.object(ProactiveThinker, "starter_agent", new=AsyncMock(return_value=_agent())),
@@ -1582,7 +1700,11 @@ class TestRolePacks:
     async def test_nothing_is_installed_for_an_unknown_pack_a_leaver_or_no_starter(self, missing):
         with (
             patch(
-                f"{PACK}.member_repo.get_active",
+                "app.services.authz.principals.user_repo.get_by_id",
+                new=AsyncMock(return_value=_user()),
+            ),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
                 new=AsyncMock(
                     return_value=None if missing == "member" else MagicMock(role="member")
                 ),
@@ -2018,6 +2140,10 @@ class TestMemoryMaintenanceAllowance:
         ("tr", "Watch'larınızdan 7 yeni bulgu:", "…ve 2 bulgu daha."),
         ("ru", "Новое из ваших наблюдений (7):", "…и ещё 2."),
         ("uk", "Нові результати ваших спостережень (7):", "…і ще 2."),  # noqa: RUF001 - Ukrainian Cyrillic
+        ("zh-hans", "你的监视有 7 条新发现：", "…还有 2 条。"),  # noqa: RUF001 - Chinese full-width punctuation
+        ("zh-hant", "你的監視有 7 條新發現：", "…還有 2 條。"),  # noqa: RUF001 - Chinese full-width punctuation
+        ("it", "Novità dai tuoi monitoraggi (7):", "…e altre 2."),
+        ("ro", "Noutăți din monitorizările tale (7):", "…și încă 2."),
     ],
 )
 def test_localized_briefing_keeps_the_count_and_console_link(

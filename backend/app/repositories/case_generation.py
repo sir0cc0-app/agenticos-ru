@@ -11,10 +11,11 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.case_generation import CaseGeneration, CaseProposal
+from app.repositories.conversation_member import sources_visible
 
 
 async def create_generation(
@@ -106,11 +107,17 @@ async def add_proposals(db: AsyncSession, proposals: Sequence[CaseProposal]) -> 
     await db.flush()
 
 
+def _readable_proposal(organization_id: UUID, reader_id: UUID | None) -> ColumnElement[bool]:
+    """A mixed generation can quote any of its sources, even in an uncited draft."""
+    return sources_visible(CaseProposal.source_room_ids, organization_id, reader_id)
+
+
 async def list_proposals(
     db: AsyncSession,
     dataset_id: UUID,
     *,
     organization_id: UUID,
+    reader_id: UUID | None = None,
     generation_id: UUID | None = None,
     ids: Sequence[UUID] | None = None,
     without_origin: str | None = None,
@@ -125,6 +132,7 @@ async def list_proposals(
     where = [
         CaseProposal.dataset_id == dataset_id,
         CaseProposal.organization_id == organization_id,
+        _readable_proposal(organization_id, reader_id),
     ]
     if without_origin is not None:
         where.append(CaseProposal.origin != without_origin)
@@ -153,6 +161,7 @@ async def count_pending(
     dataset_ids: Sequence[UUID],
     *,
     organization_id: UUID,
+    reader_id: UUID | None = None,
     without_origin: str | None = None,
     only_origin: str | None = None,
     generation_id: UUID | None = None,
@@ -168,6 +177,7 @@ async def count_pending(
     where = [
         CaseProposal.dataset_id.in_(dataset_ids),
         CaseProposal.organization_id == organization_id,
+        _readable_proposal(organization_id, reader_id),
     ]
     if without_origin is not None:
         where.append(CaseProposal.origin != without_origin)
@@ -189,6 +199,7 @@ async def take_proposals(
     ids: Sequence[UUID],
     *,
     organization_id: UUID,
+    reader_id: UUID | None = None,
     without_origin: str | None = None,
 ) -> list[CaseProposal]:
     """Remove these proposals from the queue and return what they held.
@@ -206,6 +217,7 @@ async def take_proposals(
         CaseProposal.id.in_(ids),
         CaseProposal.dataset_id == dataset_id,
         CaseProposal.organization_id == organization_id,
+        _readable_proposal(organization_id, reader_id),
     ]
     if without_origin is not None:
         where.append(CaseProposal.origin != without_origin)

@@ -90,7 +90,9 @@ and content. YAML and JSON carry small configurations; ZIP moves Context text
 and Skill files into verified archive assets. **Import agent** on the catalog
 reviews the dependencies before creating a new draft. Choose **Create a copy**,
 **Use an existing resource**, or **Skip** for each dependency. Existing resources
-are never overwritten. Skipping a dependency removes its bindings from the draft.
+are never overwritten. Skipping a dependency removes its bindings from the draft,
+except the signing key of a model profile's
+[member assertion](models.md#member-assertions): skipping that refuses the import.
 
 Copies currently include Context, exact Skill snapshots and forks, model profiles
 and private disabled MCP configurations. Knowledge bases, sandbox connections and
@@ -422,6 +424,10 @@ the thread by iterating its runs' transcripts. The detail read also carries
 `prev_run_id` / `next_run_id`, the runs either side *in the same conversation*, so
 stepping through a thread is two arrows rather than trips back to the list.
 
+The arrows step over [platform work](governance.md#what-the-dashboards-aggregates-show),
+such as the run that suggested follow-up questions, unless it waits for a person's
+decision.
+
 !!! warning "The link is a column, not a time window — and that is deliberate"
 
     Two runs started in one conversation interleave. Windowing messages between
@@ -500,6 +506,14 @@ What survives whatever happens is the settings and the request waterfall.
 A request that **failed** is an entry in that waterfall like any other, streamed or
 not. It carries the exception's class and never its message, since a provider SDK
 puts the failing URL — and therefore a key in its query string — in that string.
+
+A response whose stream **ended before the provider's final event** is marked
+`incomplete`. The run acts on it as if it were whole, and its status says
+completed, so this mark is where a cut-short answer shows. Each entry also names
+the request step it answered and which attempt it was. When a fallback or a retry
+tried the step first, the entry lists those attempts — the model, whether it raised
+or its response was rejected, and the exception's class — and a response a later
+attempt replaced is marked `replaced`.
 
 ---
 
@@ -592,6 +606,10 @@ A third kind sits below the inline one: a **dynamic specialist**, invented by th
 model at run time under
 [`allow_dynamic`](reference/capabilities.md#delegation).
 
+The brief the model writes for it reaches the specialist as the user's request,
+below the platform's own instructions, never as its system prompt
+([instruction authority](security.md#instruction-authority)).
+
 It is a specialist that is not even written down in a parent's spec, and it is
 persisted nowhere — keeping one would mean publishing an agent, and publishing is a
 person's action.
@@ -662,7 +680,7 @@ delegate to what.
 
 Evaluation uses code-defined helpers for grading, generating cases and proposing improvements. They are configured with the dataset, and do not appear as agents to create or edit in the agent catalog. Architect and AgenticOS assistants remain ordinary product agents.
 
-A dataset's **Grading** tab chooses the grading model, instructions, criteria and pass mark. **Settings** chooses the model and instructions for case generation and agent improvement, using the same model picker and Markdown editor as Agent Builder. Instructions initially come from the code-defined defaults. Changes require `datasets:edit`; adding a model also requires `connections:manage`.
+A dataset's **Grading** tab chooses the grading model, instructions, criteria and pass mark. **Settings** chooses the model and instructions for case generation and agent improvement, using the same model picker and Markdown editor as Agent Builder. Instructions initially come from the code-defined defaults. Changes require `datasets:edit`; adding a model also requires `models:manage`.
 
 Queued generations, authoring requests and improvement sessions keep their admitted model and instructions. Editing settings affects later work. Historical helper identities and published versions remain in storage for run attribution, budgets and old pins; they do not consume the deployment's user-agent allowance.
 

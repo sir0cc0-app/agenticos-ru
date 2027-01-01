@@ -68,6 +68,28 @@ class TestWhichTiles:
 
 
 class TestFetching:
+    @pytest.mark.security
+    async def test_source_change_never_reuses_a_different_servers_tile(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked = _server(monkeypatch, httpx.Response(200, content=PNG))
+        await tile_proxy.tile(3, 4, 5)
+        monkeypatch.setattr(
+            tile_proxy.settings, "VISUAL_MAP_TILES", "https://maps.example:8443/t?z={z}&x={x}&y={y}"
+        )
+        await tile_proxy.tile(3, 4, 5)
+        assert len(asked) == 2
+        assert str(asked[1].url) == "https://maps.example:8443/t?z=3&x=4&y=5"
+
+    @pytest.mark.security
+    async def test_redirect_is_not_followed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        asked = _server(
+            monkeypatch, httpx.Response(302, headers={"Location": "https://other.example/"})
+        )
+        with pytest.raises(ExternalServiceError):
+            await tile_proxy.tile(3, 4, 5)
+        assert len(asked) == 1
+
     async def test_a_tile_is_fetched_once_and_then_kept(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

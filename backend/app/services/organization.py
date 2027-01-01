@@ -1,8 +1,10 @@
 import contextlib
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import current_impersonator, record_audit
@@ -18,19 +20,22 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, OrgRoleName, Perm, role_has
-from app.db.locks import LockScope, hold_name, hold_subject, try_hold_name
+from app.core.permissions import AuthContext, Perm
+from app.db.locks import LOCK_NOT_AVAILABLE, LockScope, hold_name, hold_subject, try_hold_name
 from app.db.models.agent import AgentKind, AgentStatus
 from app.db.models.knowledge_base import KnowledgeBase
 from app.db.models.organization import Organization, OrganizationMember, OrgRole
 from app.db.models.resource_grant import Visibility
+from app.db.models.service_connection import ServiceConnection, ServiceConnectionKind
 from app.repositories import (
     agent_repo,
+    agent_run_repo,
     credential_repo,
     invitation_repo,
     knowledge_base_repo,
     member_repo,
     organization_repo,
+    service_connection_repo,
 )
 from app.repositories.monetary import set_terms as set_monetary_terms
 from app.schemas.console_experience import ChatHomeOverrides, OnboardingReminderOverrides
@@ -44,15 +49,19 @@ from app.schemas.organization import (
     OrganizationUpdate,
 )
 from app.services import skill_library, speech_to_text
+from app.services.attachment_reading import reader_kind
+from app.services.authz import PrincipalService
 from app.services.currency import CurrencyService
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.file_storage import avatar_filename, get_file_storage
+from app.services.ingestion_config import IngestionConfigService
 from app.services.invitation_admission import admits
 from app.services.mfa import require_policy_editor, require_policy_session
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.model_profile import choosable_for_others
 from app.services.monetary import MonetaryService
 from app.services.proactive import ProactiveService
+from app.services.room import RoomService
 from app.services.signup_policy import admitted_by_policy
 from app.services.skills import SkillService
 from app.services.speech_to_text_settings import SpeechToTextSettingsService
@@ -83,6 +92,7 @@ _SPEECH_FIELDS = frozenset(
         "speech_to_text_provider",
         "speech_to_text_model",
         "speech_to_text_secret_id",
+        "speech_to_text_service_id",
         "speech_to_text_language",
         "dictation_max_seconds",
     }
@@ -111,6 +121,8 @@ def _org_read(
         console_role_defaults=stored_role_defaults(org.console_role_defaults),
         console_notices=ConsoleNotices.model_validate(org.console_notices or {}),
         chat_cost_visibility=chat_cost_policy(org.chat_cost_visibility),
+        attachment_reader=reader_kind(org.attachment_reader),
+        attachment_reader_connection_id=org.attachment_reader_connection_id,
         chat_home_defaults=ChatHomeOverrides.model_validate(org.chat_home_defaults)
         if org.chat_home_defaults is not None
         else None,
@@ -138,12 +150,15 @@ def _org_read(
         welcome_dm_text=org.welcome_dm_text,
         chat_may_waive_approvals=org.chat_may_waive_approvals,
         routines_may_trust_agent=org.routines_may_trust_agent,
+        members_approve_own_accounts=org.members_approve_own_accounts,
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
+        rooms_enabled=org.rooms_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
         speech_to_text_secret_id=org.speech_to_text_secret_id,
+        speech_to_text_service_id=org.speech_to_text_service_id,
         speech_to_text_language=org.speech_to_text_language,
         dictation_max_seconds=org.dictation_max_seconds,
         max_agents_per_chat=org.max_agents_per_chat,
@@ -268,6 +283,7 @@ class OrganizationService:
             user_id=owner_id,
             role=OrgRole.OWNER.value,
         )
+        await RoomService(self.db).join_global(org.id)
         await self._seed_bundled_skills(org.id, owner_id)
         await self._seed_system_agents(org.id, owner_id)
         return org
@@ -279,8 +295,8 @@ class OrganizationService:
         from app.services.system_agents import SystemAgentService
 
         await SystemAgentService(self.db).seed(organization_id=organization_id, owner_id=owner_id)
-        # Every organization opens with the Architect and AgenticOS, rather than
-        # waiting for somebody to open the console before it has either.
+        # Every organization opens with AgenticOS, rather than waiting for somebody
+        # to open the console before it has it. The Architect is off by default.
         await AssistantService(self.db).seed(organization_id)
 
     async def _seed_bundled_skills(self, organization_id: UUID, owner_id: UUID) -> None:
@@ -295,10 +311,8 @@ class OrganizationService:
         does not want one deletes it, and nothing puts it back.
         """
         service = SkillService(self.db)
-        ctx = AuthContext(
-            user_id=owner_id,
-            organization_id=organization_id,
-            role=OrgRoleName.OWNER,
+        ctx = PrincipalService(self.db).for_provisioning_owner(
+            organization_id=organization_id, owner_id=owner_id
         )
         for bundled in skill_library.library():
             try:
@@ -310,7 +324,7 @@ class OrganizationService:
                 # the seed-skills command tolerates the same collision.
                 logger.warning("Bundled skill %r shares a name with another; skipped", bundled.key)
 
-    async def refuse_past_the_ceiling(self, owner_id: UUID) -> None:
+    async def refuse_past_the_ceiling(self, owner_id: UUID, *, transfer: bool = False) -> None:
         """Refuse a transition that would put this account over the deployment's limit.
 
         Checked here rather than at the route, because the route is not the only
@@ -340,11 +354,14 @@ class OrganizationService:
         if owned >= limit:
             raise BadRequestError(
                 message=(
-                    f"This deployment allows {limit} organizations per account, and you own "
+                    "The new owner already owns as many organizations as this deployment allows"
+                    if transfer
+                    else f"This deployment allows {limit} organizations per account, and you own "
                     f"{owned}. Ask an administrator to raise the limit, or leave one you no "
                     "longer need."
                 ),
-                details={"limit": limit, "owned": owned},
+                # Only a caller checking their own limit may see the account-wide count.
+                details={"limit": limit} if transfer else {"limit": limit, "owned": owned},
             )
 
     async def _default_organization_id(self) -> UUID | None:
@@ -395,6 +412,7 @@ class OrganizationService:
             email,
             placement.default_organization_id,
             role=placement.role,
+            custom_role_id=placement.custom_role_id,
             invitation_token=invitation_token,
         )
         return False
@@ -420,6 +438,7 @@ class OrganizationService:
             email,
             organization_id,
             role=placement.role,
+            custom_role_id=placement.custom_role_id,
             invitation_token=None,
             pending_invitation_id=pending_invitation_id,
         )
@@ -431,6 +450,7 @@ class OrganizationService:
         organization_id: UUID,
         *,
         role: str,
+        custom_role_id: UUID | None = None,
         invitation_token: str | None,
         pending_invitation_id: UUID | None = None,
     ) -> None:
@@ -450,8 +470,13 @@ class OrganizationService:
         ):
             return
         await member_repo.create(
-            self.db, organization_id=organization_id, user_id=user_id, role=role
+            self.db,
+            organization_id=organization_id,
+            user_id=user_id,
+            role=role,
+            custom_role_id=custom_role_id,
         )
+        await RoomService(self.db).join_global(organization_id, user_id)
         await ProactiveService(self.db).queue_welcome(organization_id, user_id)
 
     async def _invitation_stands_in(
@@ -538,6 +563,45 @@ class OrganizationService:
         await self._seed_system_agents(org.id, user_id)
         return org
 
+    async def _authority(
+        self,
+        *,
+        org_id: UUID,
+        requester_id: UUID,
+        membership: OrganizationMember,
+        key_scopes: frozenset[Perm] | None = None,
+        authority: AuthContext | None = None,
+    ) -> AuthContext:
+        """Request authority for nested org gates (aligned with route `holds`)."""
+        if authority is not None:
+            bag = replace(
+                authority,
+                role=membership.role,
+                role_perms=membership.role_perms,
+                custom_role_id=membership.custom_role_id,
+                organization_id=org_id,
+            )
+            if key_scopes is not None:
+                bag = replace(bag, key_scopes=key_scopes)
+            return bag
+        # No request bag: role (+ optional key ceiling) only. Routes pass
+        # authority= so app-admin bypass stays aligned with admission.
+        bag = PrincipalService(self.db).for_membership_role(
+            user_id=requester_id,
+            organization_id=org_id,
+            role=membership.role,
+            role_perms=membership.role_perms,
+            custom_role_id=membership.custom_role_id,
+        )
+        if key_scopes is not None:
+            bag = replace(
+                bag,
+                key_scopes=key_scopes,
+                api_key_id=requester_id,
+                deployment_admin_granted=False,
+            )
+        return bag
+
     async def update(
         self,
         org_id: UUID,
@@ -545,6 +609,8 @@ class OrganizationService:
         requester_id: UUID,
         key_scopes: frozenset[Perm] | None = None,
         mfa_verified: bool = False,
+        *,
+        authority: AuthContext | None = None,
     ) -> Organization:
         """Update org metadata and settings.
 
@@ -569,7 +635,11 @@ class OrganizationService:
 
         The speech-to-text default falls under `org:settings` with the metadata,
         and is validated only when one of its fields is named - so a rename never
-        trips over a default that went stale (#1797). Calls and dictation are
+        trips over a default that went stale (#1797). Choosing, changing or
+        clearing the transcription server decides where every recording goes, so
+        it is audited `organization.speech_server_changed` with the connection
+        ids before and after; the servers it reads are locked before anything is
+        written (`_hold_speech_servers`). Calls and dictation are
         switched on per agent. Text-to-speech defaults are a separate group,
         inherited only by agents that explicitly choose them.
 
@@ -579,9 +649,16 @@ class OrganizationService:
         waiver through its issuer's whole role.
         """
         org, membership = await self.get_for_user(org_id, requester_id)
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            key_scopes=key_scopes,
+            authority=authority,
+        )
 
         def holds(perm: Perm) -> bool:
-            return role_has(membership.role, perm) and (key_scopes is None or perm in key_scopes)
+            return PrincipalService.holds(bag, perm)
 
         wants_budget = "monthly_budget_usd" in data.model_fields_set
         wants_proactive = data.proactive_limit_usd is not None or bool(
@@ -590,6 +667,7 @@ class OrganizationService:
         wants_color = "avatar_color" in data.model_fields_set
         wants_waiver = "chat_may_waive_approvals" in data.model_fields_set
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
+        wants_own_approvals = "members_approve_own_accounts" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
@@ -599,6 +677,7 @@ class OrganizationService:
                 "monetary_inputs",
                 "chat_may_waive_approvals",
                 "routines_may_trust_agent",
+                "members_approve_own_accounts",
                 "public_live_data",
             }
             - _PROACTIVE_FIELDS
@@ -614,6 +693,13 @@ class OrganizationService:
         if wants_trust and not holds(Perm.APPROVALS_DECIDE):
             raise AuthorizationError(
                 message="Changing whether routines may trust their agent requires 'approvals:decide'"
+            )
+        if wants_own_approvals and not holds(Perm.APPROVALS_DECIDE):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether members may approve calls through their own accounts "
+                    "requires 'approvals:decide'"
+                )
             )
 
         if wants_public_data and not holds(Perm.ORG_SETTINGS):
@@ -631,6 +717,9 @@ class OrganizationService:
                     "impersonating another account."
                 )
             )
+
+        if data.model_fields_set & _SPEECH_FIELDS:
+            await self._hold_speech_servers(org, data)
 
         if data.require_mfa is not None and data.require_mfa != org.require_mfa:
             require_policy_editor(
@@ -718,6 +807,14 @@ class OrganizationService:
                     details={"from": before_visibility, "to": org.chat_cost_visibility},
                 )
 
+        if data.model_fields_set & {"attachment_reader", "attachment_reader_connection_id"}:
+            org = await self._set_attachment_reader(
+                org,
+                data,
+                requester_id=requester_id,
+                may_view_connections=holds(Perm.CONNECTIONS_VIEW),
+            )
+
         if "chat_home_defaults" in data.model_fields_set:
             org = await organization_repo.set_chat_home_defaults(
                 self.db,
@@ -788,6 +885,27 @@ class OrganizationService:
             )
 
         if (
+            wants_own_approvals
+            and data.members_approve_own_accounts is not None
+            and data.members_approve_own_accounts != org.members_approve_own_accounts
+        ):
+            before = org.members_approve_own_accounts
+            org = await organization_repo.set_own_account_approvals(
+                self.db, org, allowed=data.members_approve_own_accounts
+            )
+            if not org.members_approve_own_accounts:
+                await agent_run_repo.reserve_own_account_approvals(self.db, organization_id=org.id)
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.own_account_approvals_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.members_approve_own_accounts},
+            )
+
+        if (
             wants_trust
             and data.routines_may_trust_agent is not None
             and data.routines_may_trust_agent != org.routines_may_trust_agent
@@ -824,12 +942,46 @@ class OrganizationService:
                 target_id=str(org.id),
                 details={"from": before, "to": org.public_live_data},
             )
+        if data.rooms_enabled is not None and data.rooms_enabled != org.rooms_enabled:
+            before = org.rooms_enabled
+            org = await organization_repo.set_rooms_enabled(
+                self.db, org, enabled=data.rooms_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.rooms_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.rooms_enabled},
+            )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(
                 self.db, org, enabled=data.public_agenticos_attribution
             )
         if data.model_fields_set & _SPEECH_FIELDS:
-            org = await self._apply_speech_settings(org, data)
+            server_before = org.speech_to_text_service_id
+            org = await self._apply_speech_settings(
+                org, data, may_view_connections=holds(Perm.CONNECTIONS_VIEW)
+            )
+            if org.speech_to_text_service_id != server_before:
+                await record_audit(
+                    self.db,
+                    actor_user_id=requester_id,
+                    organization_id=org.id,
+                    action="organization.speech_server_changed",
+                    target_type="organization",
+                    target_id=str(org.id),
+                    details={
+                        "from": str(server_before) if server_before else None,
+                        "to": (
+                            str(org.speech_to_text_service_id)
+                            if org.speech_to_text_service_id
+                            else None
+                        ),
+                    },
+                )
 
         if "text_to_speech" in data.model_fields_set:
             await TextToSpeechSettingsService(self.db).validate_defaults(
@@ -849,6 +1001,61 @@ class OrganizationService:
             name=data.name,
             avatar_url=data.avatar_url,
         )
+
+    async def _set_attachment_reader(
+        self,
+        org: Organization,
+        data: OrganizationUpdate,
+        *,
+        requester_id: UUID,
+        may_view_connections: bool,
+    ) -> Organization:
+        """Choose what reads documents attached to the organization's chats (#3986).
+
+        A connection is checked as a collection's parser is: a document parser of
+        this organization's, switched on, and one that carries a key is named only
+        with `connections:view` (Codex on #3991), unless it already is the default.
+        Files already uploaded keep their text; a turn reads one again only for an
+        agent whose reader differs from it.
+        """
+        kind = reader_kind(data.attachment_reader or org.attachment_reader)
+        connection_id = data.attachment_reader_connection_id if kind == "connection" else None
+        if kind == "connection":
+            if connection_id is None:
+                raise refused_field(
+                    "attachment_reader_connection_id",
+                    "Choose the document parser connection that reads attachments.",
+                )
+            connection = await IngestionConfigService(self.db).document_parser_service(
+                org.id, connection_id, field="attachment_reader_connection_id"
+            )
+            if (
+                connection.secret_id is not None
+                and not may_view_connections
+                and connection.id != org.attachment_reader_connection_id
+            ):
+                raise AuthorizationError(
+                    message="Naming a keyed document parser connection requires 'connections:view'"
+                )
+        before = (org.attachment_reader, org.attachment_reader_connection_id)
+        org = await organization_repo.set_attachment_reader(
+            self.db, org, reader=kind, connection_id=connection_id
+        )
+        if before != (kind, connection_id):
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.attachment_reader_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={
+                    "from": before[0],
+                    "to": kind,
+                    "connection_id": str(connection_id) if connection_id else None,
+                },
+            )
+        return org
 
     async def _set_member_setup(
         self, org: Organization, policy: MemberSetupPolicy | None
@@ -884,9 +1091,10 @@ class OrganizationService:
         """Merge the named proactivity fields over the stored ones, check, and write.
 
         The model is chosen, never defaulted (#2301): the work spends money nobody
-        asked for in the moment, so turning it on without one - or clearing the
-        one it runs on while it is on - is refused, naming the model field. A
-        profile named must be one of this organization's.
+        asked for in the moment. It may be on without one (#3959): nothing that
+        calls a model runs until a model is chosen, and the morning briefing says
+        so to whoever may choose it. A profile named must be one of this
+        organization's.
         """
         named = data.model_fields_set
         enabled = (
@@ -914,11 +1122,6 @@ class OrganizationService:
                     "proactive_model_profile_id",
                     not_chat_refusal(profile.label, profile.model, outputs),
                 )
-        if enabled and profile_id is None:
-            raise refused_field(
-                "proactive_model_profile_id",
-                "Choose the model the proactive work runs on before turning it on",
-            )
         org = await organization_repo.set_proactivity(
             self.db,
             org,
@@ -939,8 +1142,61 @@ class OrganizationService:
             ),
         )
 
+    async def _hold_speech_servers(self, org: Organization, data: OrganizationUpdate) -> None:
+        """Lock the transcription servers this PATCH reads, then the organization's row.
+
+        Before `update` writes or audits anything, in the order a move or a
+        deletion of a server takes the same locks (`ServiceConnectionService`):
+        the server, then the organizations naming it, then their audit chains.
+        Locked after a write or an audit, the server closed a cycle with that
+        edit, which Postgres broke by aborting one of the two.
+
+        The server named and the one stored are both held, sorted, so two PATCHes
+        swapping servers take them in one order. The organization's speech
+        settings are then re-read under its row lock: a move or a deletion
+        committed since the request read them unnamed the server, and the PATCH
+        sees that rather than the session's copy. A server another PATCH named
+        in that gap is not held, and taking it now would invert the order, so
+        the request is refused and retried.
+
+        The servers are held `FOR NO KEY UPDATE`, which excludes an edit of the
+        server (a move among them), its deletion, another PATCH and the
+        organization's purge as `FOR UPDATE` did, but not the `FOR KEY SHARE` of
+        a transcription's usage row naming the server. That lock lasts until the
+        transcription commits - a channel turn's, after its last voice note - and
+        a deployment's server is shared: under `FOR UPDATE` one organization's
+        PATCH waited for another organization's turns, and for good under a stream
+        of them overlapping, which Postgres lets past a `FOR UPDATE` already
+        waiting.
+
+        Raises:
+            ConcurrentChangeError: If the stored server changed to one not held.
+            NotFoundError: If the organization was deleted while this waited.
+        """
+        stored = org.speech_to_text_service_id
+        named = (
+            data.speech_to_text_service_id
+            if "speech_to_text_service_id" in data.model_fields_set
+            else None
+        )
+        held = sorted({service_id for service_id in (stored, named) if service_id is not None})
+        for service_id in held:
+            await service_connection_repo.get_visible(
+                self.db, service_id, organization_id=org.id, for_no_key_update=True
+            )
+        if await organization_repo.hold_speech_settings(self.db, org) is None:
+            raise NotFoundError(message="Organization not found", details={"org_id": str(org.id)})
+        if org.speech_to_text_service_id is not None and org.speech_to_text_service_id not in held:
+            raise ConcurrentChangeError(
+                message=(
+                    "The organization's transcription server changed while saving. "
+                    "Nothing was saved; try again."
+                ),
+                details={"service_id": org.speech_to_text_service_id},
+            )
+
     async def _apply_speech_settings(
-        self, org: Organization, data: OrganizationUpdate
+        self, org: Organization, data: OrganizationUpdate, *, may_view_connections: bool
     ) -> Organization:
         """Merge the named speech fields over the stored ones, check the result, write it.
 
@@ -950,6 +1206,12 @@ class OrganizationService:
         (`SpeechToTextSettingsService.key_problem`), since the platform spends
         it for everybody. No pair here is allowed: an agent may carry its own
         (`SpeechToTextSpec`), and one that has none dictates in the browser.
+
+        A pair on a provider reached through a connection (`openai_compatible`)
+        names a `speech` service connection instead of a key (`_speech_server`):
+        the server's address, and its key if it wants one, are the connection's.
+        Switching between the two clears whichever of the key and the server the
+        new pair does not take; naming the wrong one is refused.
 
         Only what the request changes is checked: the pair and its key when it
         names the provider, the model or the key. A rename never trips over a
@@ -976,6 +1238,11 @@ class OrganizationService:
             if "speech_to_text_secret_id" in named
             else org.speech_to_text_secret_id
         )
+        service_id = (
+            data.speech_to_text_service_id
+            if "speech_to_text_service_id" in named
+            else org.speech_to_text_service_id
+        )
         language = (
             data.speech_to_text_language
             if "speech_to_text_language" in named
@@ -990,9 +1257,13 @@ class OrganizationService:
             else None
         )
         key_named = "speech_to_text_secret_id" in named
-        if pair_field is not None or key_named:
-            field = pair_field or "speech_to_text_secret_id"
+        server_named = "speech_to_text_service_id" in named
+        if pair_field is not None or key_named or server_named:
+            field = pair_field or (
+                "speech_to_text_secret_id" if key_named else "speech_to_text_service_id"
+            )
             key_field = "speech_to_text_secret_id" if key_named else field
+            server_field = "speech_to_text_service_id" if server_named else field
             if provider is None or model is None:
                 if provider is not None or model is not None:
                     raise refused_field(
@@ -1002,10 +1273,49 @@ class OrganizationService:
                     raise refused_field(
                         key_field, "A key goes with a provider and a model - choose those first."
                     )
+                if server_named and service_id is not None:
+                    raise refused_field(
+                        server_field,
+                        "A server goes with a provider and a model - choose those first.",
+                    )
                 secret_id = None
+                service_id = None
             elif not speech_to_text.is_offered(provider, model):
                 raise refused_field(
                     field, "That provider does not offer this model for transcription."
+                )
+            elif speech_to_text.via_connection(provider):
+                if key_named and secret_id is not None:
+                    raise refused_field(
+                        key_field,
+                        "A self-hosted server is named instead of a key; its key, if it "
+                        "wants one, is chosen on its connection.",
+                    )
+                secret_id = None
+                if service_id is None:
+                    raise refused_field(
+                        server_field, "Choose the transcription server to send recordings to."
+                    )
+                server = await self._speech_server(
+                    org.id,
+                    service_id,
+                    provider=provider,
+                    field=server_field,
+                    may_view=may_view_connections,
+                )
+                if (
+                    server.requires_key
+                    and not may_view_connections
+                    and server.id != org.speech_to_text_service_id
+                ):
+                    raise AuthorizationError(
+                        message="Naming a keyed transcription server requires 'connections:view'"
+                    )
+            elif server_named and service_id is not None:
+                raise refused_field(
+                    server_field,
+                    f"{provider} is reached at its own address with a key; a server is "
+                    "named only for a self-hosted provider.",
                 )
             elif secret_id is None:
                 raise refused_field(key_field, f"Choose a key for {provider} to transcribe with.")
@@ -1015,6 +1325,8 @@ class OrganizationService:
                 )
                 if problem is not None:
                     raise refused_field(key_field, problem)
+            if not speech_to_text.via_connection(provider):
+                service_id = None
         if (
             "speech_to_text_language" in named
             and language is not None
@@ -1029,23 +1341,80 @@ class OrganizationService:
             provider=provider,
             model=model,
             secret_id=secret_id,
+            service_id=service_id,
             language=language,
             max_seconds=max_seconds,
         )
 
-    async def delete(self, org_id: UUID, requester_id: UUID, *, mfa_verified: bool = False) -> None:
+    async def _speech_server(
+        self,
+        organization_id: UUID,
+        service_id: UUID,
+        *,
+        provider: str,
+        field: str,
+        may_view: bool,
+    ) -> ServiceConnection:
+        """The `speech` connection a pair on `provider` may be sent to, refused on `field`.
+
+        The organization's own or the deployment's, of that provider, and switched
+        on - the rules a collection's OCR or parser connection is held to. A
+        refusal names the connection only to a caller holding `connections:view`
+        (`may_view`), as the ML API's does: the list of connections is theirs.
+
+        Already locked by `_hold_speech_servers`, before the PATCH wrote or
+        audited anything, and held until the settings commit: moving a server
+        unnames it (`ServiceConnectionService.update`, which locks it first
+        too), so a choice and a move of the same server take turns. Otherwise a
+        move committed between this read and the settings write would leave the
+        organization naming a server at an address nobody holding `org:settings`
+        chose. Read under the same `FOR NO KEY UPDATE` again here, which waits for
+        nothing, so the row checked is the one under the lock; `FOR UPDATE` would
+        wait for the usage rows that lock lets through.
+        """
+        row = await service_connection_repo.get_visible(
+            self.db, service_id, organization_id=organization_id, for_no_key_update=True
+        )
+        if row is None:
+            raise refused_field(field, "That service connection is not one this may name.")
+        named = f"'{row.name}'" if may_view else "That connection"
+        if row.kind != ServiceConnectionKind.SPEECH.value or row.provider != provider:
+            raise refused_field(field, f"{named} is not a transcription server for {provider}.")
+        if not row.is_active:
+            raise refused_field(field, f"{named} is turned off. Turn it on, or choose another.")
+        return row
+
+    async def delete(
+        self,
+        org_id: UUID,
+        requester_id: UUID,
+        *,
+        mfa_verified: bool = False,
+        authority: AuthContext | None = None,
+    ) -> None:
         """Delete org. Requires OWNER role. Personal orgs cannot be deleted."""
         org, membership = await self.get_for_user(org_id, requester_id)
 
         if org.is_personal:
             raise BadRequestError(message="Personal organization cannot be deleted")
-        if not role_has(membership.role, Perm.ORG_DELETE):
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            authority=authority,
+        )
+        if not PrincipalService.holds(bag, Perm.ORG_DELETE):
             raise AuthorizationError(message="Only the Owner can delete the organization")
 
         if org.require_mfa is True:
             require_policy_session(verified=mfa_verified, organization_id=org.id)
-        # Written before the purge and kept after it: the trail is not one of the
-        # organization's rows, so the deletion stays on record once nothing else is.
+        details = {"name": org.name, "slug": org.slug}
+        await self.purge(org)
+        # After the purge's row locks, as `record_audit` asks. Written before them,
+        # it held the chain while the purge went on to lock the organization and its
+        # connections, and a settings change or a connection's edit takes those
+        # first and this chain last. The trail is not one of the organization's
+        # rows, so the deletion stays on record once nothing else is.
         await record_audit(
             self.db,
             actor_user_id=requester_id,
@@ -1053,9 +1422,31 @@ class OrganizationService:
             action="organization.deleted",
             target_type="organization",
             target_id=str(org.id),
-            details={"name": org.name, "slug": org.slug},
+            details=details,
         )
-        await self.purge(org)
+
+    async def _lock_connections_to_delete(self, org_id: UUID) -> None:
+        """Lock the organization's connections for its cascade, or refuse the deletion.
+
+        In a savepoint, so the failed `NOWAIT` leaves the transaction usable for
+        the refusal.
+
+        Raises:
+            ConcurrentChangeError: Another transaction holds one of them.
+        """
+        try:
+            async with self.db.begin_nested():
+                await service_connection_repo.lock_owned_nowait(self.db, [org_id])
+        except DBAPIError as failed:
+            if getattr(failed.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+                raise
+            raise ConcurrentChangeError(
+                message=(
+                    "The organization's service connections are being changed. "
+                    "Nothing was deleted; try again."
+                ),
+                details={"org_id": org_id},
+            ) from failed
 
     async def purge(self, org: Organization) -> None:
         """Remove an organization and its org-scoped collections, no guards.
@@ -1072,17 +1463,32 @@ class OrganizationService:
         filed under their base, matching the `None` read scope again rather than
         stranding them (#1684, #2537).
 
-        Two locks, in one order. Each doomed collection's `COLLECTION_TEARDOWN`
-        lock is taken first, from a snapshot read without the row lock, and only
-        then the org row `FOR UPDATE`: a claim takes the teardown lock and then the
-        org FK, so a purge that took the org row first would cross it into an ABBA
-        deadlock (#1387). The `FOR UPDATE` still comes before the authoritative
-        list-and-delete, so an org-scoped collection inserted concurrently (it
-        takes FOR KEY SHARE on this row) cannot slip between the list and the
-        DELETE, be nulled by the `SET NULL`, and violate the same CHECK - a fresh
-        read under READ COMMITTED (#1115). A collection created in the gap between
-        the snapshot and that `FOR UPDATE` is found by the authoritative list and
-        has no lock held for it, so it is taken here with `try_hold_name`: waiting
+        Three locks, in one order. Each doomed collection's
+        `COLLECTION_TEARDOWN` lock is taken first, from a snapshot read without
+        the row lock, then the organization's service connections, sorted, and
+        only then the org row `FOR UPDATE`. A claim takes the teardown lock and
+        then the org FK, so a purge that took the org row first would cross it
+        into an ABBA deadlock (#1387); a settings PATCH naming a speech server,
+        and a move or a deletion of a connection, lock the connection and then
+        the org row, which the cascade would otherwise reach the other way
+        round. A caller already holding the org row took the connections before
+        it too (`UserService._lock_account`).
+
+        The connections are held `FOR NO KEY UPDATE` first, which orders the
+        purge against those edits without excluding a write that only references
+        a connection (`service_connection_repo.hold_owned` says why). Once the org
+        row is held they are locked `FOR UPDATE NOWAIT`, before the cascade would
+        wait for them while holding the row: a connection created since the first
+        lock, or one a write references through its foreign key before it
+        references the organization, is held by a transaction that may be waiting
+        for this row. Where that lock cannot be taken the deletion refuses and is
+        retried, as for a collection name below. The `FOR UPDATE` still comes
+        before the authoritative list-and-delete, so an org-scoped collection inserted
+        concurrently (it takes FOR KEY SHARE on this row) cannot slip between the list
+        and the DELETE, be nulled by the `SET NULL`, and violate the same CHECK - a
+        fresh read under READ COMMITTED (#1115). A collection created in the gap
+        between the snapshot and that `FOR UPDATE` is found by the authoritative list
+        and has no lock held for it, so it is taken here with `try_hold_name`: waiting
         would be the deadlock the order exists to avoid, and a name this purge
         drops without reserving is a name another organization can claim in the
         commit-to-drop window - adopting a table still holding the deleted
@@ -1123,7 +1529,9 @@ class OrganizationService:
             await hold_name(self.db, LockScope.COLLECTION_TEARDOWN, collection)
             held.add(collection)
 
+        await service_connection_repo.hold_owned(self.db, [org.id])
         await organization_repo.get_by_id_for_update(self.db, org.id)
+        await self._lock_connections_to_delete(org.id)
         from app.repositories import telephony as phone_repo
 
         # The org row lock fences new call intents through their foreign key.
@@ -1208,6 +1616,7 @@ class OrganizationService:
         content_type: str | None,
         *,
         mfa_verified: bool = False,
+        authority: AuthContext | None = None,
     ) -> Organization:
         """Replace the organization avatar. Requires ADMIN or OWNER role.
 
@@ -1221,7 +1630,13 @@ class OrganizationService:
             raise BadRequestError(message="Avatar image too large. Maximum 2MB.")
 
         org, membership = await self.get_for_user(org_id, requester_id)
-        if not role_has(membership.role, Perm.ORG_SETTINGS):
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            authority=authority,
+        )
+        if not PrincipalService.holds(bag, Perm.ORG_SETTINGS):
             raise AuthorizationError(message="Only Owner or Admin can update the org")
 
         if org.require_mfa is True:

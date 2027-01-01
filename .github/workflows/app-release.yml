@@ -215,7 +215,7 @@ jobs:
             echo '::warning::This release predates the Linux build wrapper; building directly with Tauri without pre-upload AppImage validation.'
             echo 'command=bunx tauri' >> "$GITHUB_OUTPUT"
           fi
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
@@ -230,6 +230,37 @@ jobs:
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json ${{ runner.os == 'Windows' && '--config src-tauri/tauri.windows.release.conf.json' || '' }} -- --locked
           uploadUpdaterJson: false
           uploadUpdaterSignatures: true
+      - name: Notarize and staple the macOS disk image
+        if: runner.os == 'macOS' && vars.AGENTICOS_MACOS_SIGNING_ENABLED == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          # Tauri notarizes the app but only signs the disk image around it, so
+          # Gatekeeper rejects the downloaded image until Apple has notarized it too.
+          shopt -s nullglob
+          dmgs=(desktop/src-tauri/target/"$TARGET"/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "::error::Expected one disk image for $TARGET, found ${#dmgs[@]}"
+            exit 1
+          fi
+          dmg="${dmgs[0]}"
+          credentials=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          result=$(xcrun notarytool submit "$dmg" "${credentials[@]}" --wait --timeout 20m --output-format json) || true
+          status=$(jq -r '.status // empty' <<< "$result" 2> /dev/null || true)
+          if [ "$status" != Accepted ]; then
+            echo "::error::Apple notarization of $(basename "$dmg") ended ${status:-without a result}"
+            submission=$(jq -r '.id // empty' <<< "$result" 2> /dev/null || true)
+            [ -z "$submission" ] || xcrun notarytool log "$submission" "${credentials[@]}" || true
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature -vv "$dmg"
+          gh release upload "$TAG" "$dmg" --clobber
 
   arch:
     needs: resolve
@@ -548,6 +579,50 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/apps.keychain-db" || true
           rm -f "$RUNNER_TEMP/ios.p12" "$RUNNER_TEMP/ios-export-options.plist"
           rm -rf "$HOME/.appstoreconnect/private_keys" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+  # Turns the TestFlight build into an App Store version and submits it for review
+  # when the app changed since the store's version; waits for Apple's processing.
+  app-store:
+    needs: [resolve, ios]
+    if: vars.AGENTICOS_APP_STORE_SUBMISSION_ENABLED == 'true'
+    environment: apps-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ github.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Verify the release target before App Store authentication
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          target=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [ "$target" = "$COMMIT" ]
+          # The trusted submitter reads its local bundle ID; the iOS build used the release tree.
+          python3 -I - "$COMMIT" <<'PY'
+          import json, pathlib, subprocess, sys
+
+          path = 'mobile/src-tauri/tauri.conf.json'
+          trusted = json.loads(pathlib.Path(path).read_text())['identifier']
+          release = json.loads(subprocess.check_output(['git', 'show', f'{sys.argv[1]}:{path}']))
+          if not isinstance(trusted, str) or not trusted.strip() or release['identifier'] != trusted:
+              raise SystemExit('Release bundle ID does not match the trusted App Store configuration')
+          PY
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Submit to App Store review
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          uv run --script scripts/app_store_submit.py --tag "$TAG" --commit "$COMMIT" \
+            --build-number "$BUILD_NUMBER" | tee -a "$GITHUB_STEP_SUMMARY"
 
   homebrew:
     timeout-minutes: 10

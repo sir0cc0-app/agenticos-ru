@@ -11,7 +11,7 @@ import hashlib
 import logging
 import secrets
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -30,12 +30,13 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, Perm, assignable_roles
+from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import endpoint_origin
 from app.core.vault import SealedSecret, VaultScope, seal, unseal
 from app.db.models.agent import AgentStatus
 from app.db.models.agent_exposure import AgentExposure
 from app.db.models.channel_bot import ChannelBot
+from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.updates import cleared, writable
 from app.repositories import (
@@ -43,8 +44,10 @@ from app.repositories import (
     agent_exposure_repo,
     agent_repo,
     channel_bot_repo,
+    channel_identity_repo,
     channel_session_repo,
     discord_role_mapping_repo,
+    mcp_connection_repo,
     member_repo,
     organization_assistant_repo,
     teams_conversation_repo,
@@ -65,6 +68,7 @@ from app.schemas.channel_bot import (
     WhatsAppCustomerRead,
     WhatsAppLateTemplateChoice,
 )
+from app.services.authz import PrincipalService
 from app.services.channels import (
     INBOUND_PATHS,
     SECRET_MINTED_BY_US,
@@ -72,10 +76,18 @@ from app.services.channels import (
     connection_state,
     get_adapter,
     inbound_webhook_url,
+    prepare_adapter,
 )
 from app.services.channels.base import IncomingMessage
 from app.services.channels.email import is_address
 from app.services.channels.exceptions import ChannelNotConfigured
+from app.services.channels.feishu_auth import (
+    FeishuCredentials,
+    FeishuRegion,
+    FeishuSecrets,
+    room_scope,
+)
+from app.services.channels.feishu_auth import user_key as feishu_user_key
 from app.services.channels.google_chat_auth import GoogleChatCredentials
 from app.services.channels.identity_scope import canonical_matrix_server
 from app.services.channels.imessage import TAPBACK_REACTIONS
@@ -110,7 +122,11 @@ from app.services.channels.whatsapp_graph import (
     WhatsAppTokenRefused,
 )
 from app.services.channels.whatsapp_templates import LateTemplate, to_stored, usable_templates
+from app.services.channels.zalo_format import TOKEN_PATTERN as ZALO_TOKEN_PATTERN
+from app.services.custom_role import choice_of, ctx_role_perms, may_assign
+from app.services.speech_to_text import SELF_HOSTED_IS_THE_ORGANIZATIONS
 from app.services.speech_to_text import is_offered as stt_is_offered
+from app.services.speech_to_text import via_connection as stt_via_connection
 from app.services.speech_to_text_settings import SpeechToTextSettingsService
 from app.services.transcription import TranscriptionService
 
@@ -150,6 +166,19 @@ def unseal_bot_token(bot: ChannelBot) -> str:
         return GoogleChatCredentials.decode(token).encode(
             cache_scope=f"{bot.organization_id}:{bot.id}:{bot.authorization_generation}"
         )
+    if bot.platform == "feishu":
+        return FeishuCredentials(
+            region=cast(FeishuRegion, bot.feishu_region or ""),
+            app_id=bot.feishu_app_id or "",
+            app_secret=FeishuSecrets.decode(token).app_secret,
+            room_scope=room_scope(
+                bot.organization_id,
+                bot.feishu_region or "",
+                bot.feishu_app_id or "",
+                bot.feishu_tenant_key or "",
+            ),
+            cache_scope=f"{bot.organization_id}:{bot.id}:{bot.authorization_generation}",
+        ).encode()
     if bot.platform == "imessage":
         secret = unseal_webhook_secret(bot)
         return BridgeCredentials(
@@ -183,6 +212,21 @@ def unseal_webhook_secret(bot: ChannelBot) -> str | None:
         bot.webhook_secret_encrypted,
         scope=VaultScope.organization(bot.organization_id),
         key_version=bot.secret_key_version,
+    )
+
+
+def unseal_feishu_secrets(bot: ChannelBot) -> FeishuSecrets:
+    """A Feishu bot's App Secret and Verification Token, for an inbound check or a call.
+
+    Raises:
+        ValueError: If the sealed envelope is not one this build reads.
+    """
+    return FeishuSecrets.decode(
+        unseal(
+            bot.token_encrypted,
+            scope=VaultScope.organization(bot.organization_id),
+            key_version=bot.secret_key_version,
+        )
     )
 
 
@@ -421,7 +465,11 @@ class ChannelBotService:
         self._check_sms(data)
         self._check_email(data)
         self._check_imessage_reaction(data.platform, data.ack_reaction)
-        token = self._checked_token(data.platform, data.token)
+        token = (
+            self._feishu_secrets(data)
+            if data.platform == "feishu"
+            else self._checked_token(data.platform, data.token)
+        )
         sealed = seal_bot_token(token, organization_id=self._org_id)
         webhook_secret = self._initial_webhook_secret(data)
         bot = await channel_bot_repo.create(
@@ -450,6 +498,9 @@ class ChannelBotService:
             teams_tenant_id=data.teams_tenant_id,
             whatsapp_phone_number_id=data.whatsapp_phone_number_id,
             whatsapp_account_id=data.whatsapp_account_id,
+            feishu_region=data.feishu_region,
+            feishu_app_id=data.feishu_app_id,
+            feishu_tenant_key=data.feishu_tenant_key,
             whatsapp_verify_token_encrypted=self._seal_at(
                 data.whatsapp_verify_token, key_version=sealed.key_version
             ),
@@ -574,7 +625,14 @@ class ChannelBotService:
         A bot's voice notes are paid for on behalf of whoever writes to it, so
         its key is held to the organization's rule - organization-visible, an
         API key for this provider (`SpeechToTextSettingsService.key_problem`).
+        A self-hosted server is the organization's choice alone; a bot reaches
+        it by inheriting.
         """
+        if stt_via_connection(provider):
+            raise refused_field(
+                "speech_to_text_provider",
+                SELF_HOSTED_IS_THE_ORGANIZATIONS.format(subject="A channel bot"),
+            )
         if secret_id is None:
             raise refused_field(
                 "speech_to_text_secret_id", f"Choose a key for {provider} to transcribe with"
@@ -658,6 +716,63 @@ class ChannelBotService:
             )
 
     @staticmethod
+    def _feishu_secrets(data: ChannelBotCreate) -> str:
+        """Seal the App Secret and, for webhooks only, the Verification Token."""
+        secret = ChannelBotService._checked_token("feishu", data.token)
+        verification = data.feishu_verification_token
+        return FeishuSecrets(
+            app_secret=SecretStr(secret),
+            verification_token=SecretStr(verification.get_secret_value().strip())
+            if verification
+            else None,
+        ).encode()
+
+    @staticmethod
+    def _feishu_update(bot: ChannelBot, update_data: dict[str, object]) -> None:
+        """A mode switch invalidates the old subscription and never reuses stale webhook keys."""
+        if update_data.get("webhook_url") is not None:
+            raise refused_field("webhook_url", "Use the endpoint displayed in the bot settings")
+        if update_data.get("api_base_url") is not None:
+            raise refused_field("api_base_url", "A Feishu bot's address follows from its region")
+        webhook = update_data.get("webhook_mode", bot.webhook_mode)
+        if webhook is None:
+            update_data.pop("webhook_mode")
+            webhook = bot.webhook_mode
+        switching = webhook != bot.webhook_mode
+        verification = update_data.pop("feishu_verification_token", None)
+        rotated = (
+            verification.get_secret_value().strip() if isinstance(verification, SecretStr) else None
+        )
+        key = update_data.get("webhook_secret")
+        if not webhook:
+            if verification is not None or key is not None:
+                raise refused_field(
+                    "webhook_mode", "A Feishu WebSocket bot takes no webhook credentials"
+                )
+            if switching:
+                update_data["webhook_secret"] = None
+        else:
+            if (switching or "webhook_secret" in update_data) and not key:
+                raise refused_field("webhook_secret", "Feishu webhooks require an Encrypt Key")
+            if (switching and rotated is None) or (rotated is not None and len(rotated) < 8):
+                raise refused_field(
+                    "feishu_verification_token",
+                    "A Verification Token must contain at least eight characters",
+                )
+        app_secret = update_data.get("token")
+        if not switching and rotated is None and app_secret is None:
+            return
+        credentials = unseal_feishu_secrets(bot).with_changes(
+            app_secret=ChannelBotService._checked_token("feishu", app_secret)
+            if isinstance(app_secret, str)
+            else None,
+            verification_token=rotated,
+        )
+        if not webhook:
+            credentials = FeishuSecrets(credentials.app_secret, None)
+        update_data["token"] = credentials.encode()
+
+    @staticmethod
     def _checked_token(platform: str, token: str) -> str:
         """The token to seal: a Google Chat key reduced to what signing needs, others as given.
 
@@ -668,6 +783,10 @@ class ChannelBotService:
         if platform != "google_chat":
             if len(token) > 500:
                 raise refused_field("token", "A bot token is at most 500 characters")
+            if platform == "zalo" and ZALO_TOKEN_PATTERN.fullmatch(token) is None:
+                raise refused_field(
+                    "token", "A Zalo bot token looks like 12345689:abc-xyz - copy it whole"
+                )
             return token
         try:
             return GoogleChatCredentials.decode(token).encode()
@@ -862,10 +981,28 @@ class ChannelBotService:
             return None
         return AgentSpec.model_validate(version.spec)
 
+    @staticmethod
+    def _matches_identity(bot: ChannelBot, identity: ChannelIdentity) -> bool:
+        if identity.platform != bot.platform:
+            return False
+        if bot.platform != "feishu":
+            return True
+        # Rebuild the inbound key from this app's scope, not the stored account's prefix.
+        return (
+            identity.is_active
+            and identity.server_url == ""
+            and identity.platform_user_id
+            == feishu_user_key(
+                organization_id=bot.organization_id,
+                region=bot.feishu_region or "",
+                app_id=bot.feishu_app_id or "",
+                tenant_key=bot.feishu_tenant_key or "",
+                open_id=identity.platform_user_id.rpartition(":")[2],
+            )
+        )
+
     async def diagnostics(self, bot_id: UUID, ctx: AuthContext) -> ChannelDiagnosticsRead:
         """Inspect configuration without invoking a model or refreshing credentials."""
-        from app.repositories import channel_identity_repo, mcp_connection_repo
-
         bot = await self.get(bot_id)
         checks = [
             ChannelDiagnosticCheck(code="active", status="ok" if bot.is_active else "blocked")
@@ -879,7 +1016,7 @@ class ChannelBotService:
                 and not bot.slack_signing_secret_encrypted
             )
             or (
-                bot.platform in {"mattermost", "telegram"}
+                bot.platform in {"mattermost", "telegram", "feishu"}
                 and bot.webhook_mode
                 and not bot.webhook_secret_encrypted
             )
@@ -907,7 +1044,7 @@ class ChannelBotService:
             if ctx.user_id is not None
             else []
         )
-        linked = any(identity.platform == bot.platform for identity in identities)
+        linked = any(self._matches_identity(bot, identity) for identity in identities)
         checks.append(ChannelDiagnosticCheck(code="identity", status="ok" if linked else "warning"))
         if binding is not None and binding.is_active:
             spec = await self._diagnostic_spec(binding)
@@ -996,6 +1133,7 @@ class ChannelBotService:
                     provider=resolved.provider,
                     secret_id=resolved.secret_id,
                     shared_key=resolved.shared_key,
+                    service_id=resolved.service_id,
                 ),
                 language=resolved.language,
                 pair_source=resolved.pair_source,
@@ -1292,6 +1430,7 @@ class ChannelBotService:
                             name=agent.name,
                             slug=agent.slug,
                             has_avatar=agent.has_avatar,
+                            avatar_color=agent.avatar_color,
                         )
                         for exposure, agent in bound.get(bot.id, [])
                     ],
@@ -1388,9 +1527,23 @@ class ChannelBotService:
                 )
             if update_data.get("webhook_url") is not None:
                 raise refused_field("webhook_url", "Use the endpoint displayed in the bot settings")
+        if bot.platform == "feishu":
+            self._feishu_update(bot, update_data)
+        elif "feishu_verification_token" in update_data:
+            raise refused_field(
+                "feishu_verification_token", "A Verification Token is for a Feishu bot"
+            )
         if bot.platform == "imessage" and "webhook_secret" in update_data:
             raise refused_field(
                 "webhook_secret", "The iMessage callback credential is generated by AgenticOS"
+            )
+        if bot.platform == "zalo" and (
+            update_data.get("webhook_mode") is False
+            or update_data.get("webhook_url") is not None
+            or "webhook_secret" in update_data
+        ):
+            raise refused_field(
+                "webhook_mode", "A Zalo bot's webhook address and secret are set by AgenticOS"
             )
         connection_fields = (
             "api_base_url",
@@ -1402,15 +1555,20 @@ class ChannelBotService:
         if (
             update_data.get("token") is not None
             or (bot.platform == "whatsapp" and data.webhook_secret is not None)
+            or (
+                bot.platform == "feishu"
+                and (data.webhook_secret is not None or data.feishu_verification_token is not None)
+            )
             or any(
                 field in update_data and update_data[field] != getattr(bot, field)
                 for field in connection_fields
             )
         ):
             update_data["authorization_generation"] = uuid4()
-            if bot.platform == "imessage":
-                # The old Mac knows its callback credential. Replacing the bridge
-                # must revoke that caller too, before the new hook is registered.
+            if bot.platform in {"imessage", "zalo"}:
+                # The old Mac, or the bot the old token belonged to, knows the callback
+                # credential. Replacing the connection must revoke that caller too,
+                # before the new hook is registered.
                 update_data["webhook_secret_encrypted"] = self._seal_at(
                     secrets.token_urlsafe(32), key_version=bot.secret_key_version
                 )
@@ -1452,7 +1610,9 @@ class ChannelBotService:
                 update_data.pop("slack_app_token"), key_version=bot.secret_key_version
             )
         if update_data.get("token") is not None:
-            update_data["token"] = self._checked_token(bot.platform, update_data["token"])
+            # Feishu has already checked the App Secret before combining it with the Verification Token.
+            if bot.platform != "feishu":
+                update_data["token"] = self._checked_token(bot.platform, update_data["token"])
             self._check_sms_token(bot.platform, update_data["token"])
             self._check_email_token(bot.platform, update_data["token"])
 
@@ -1556,10 +1716,13 @@ class ChannelBotService:
         if bot.platform != "discord":
             return
         for mapping in await discord_role_mapping_repo.list_for_bot(self.db, channel_bot_id=bot.id):
-            if not ctx.has(Perm.MEMBERS_MANAGE) or (
+            if not PrincipalService.holds(ctx, Perm.MEMBERS_MANAGE) or (
                 mapping.role is not None
                 and (
-                    not ctx.has(Perm.ROLES_MANAGE) or mapping.role not in assignable_roles(ctx.role)
+                    not PrincipalService.holds(ctx, Perm.ROLES_MANAGE)
+                    or not may_assign(
+                        ctx_role_perms(ctx), choice_of(mapping.role, mapping.custom_role)
+                    )
                 )
             ):
                 raise AuthorizationError(
@@ -1650,6 +1813,7 @@ class ChannelBotService:
                 message=f"A {bot.platform} bot has no webhook to register",
                 details={"platform": bot.platform},
             )
+        await prepare_adapter(bot.platform)
         adapter = get_adapter(bot.platform)
         token = self.get_decrypted_token(bot)
         webhook_url = inbound_webhook_url(bot.platform, bot_id)
@@ -1661,6 +1825,7 @@ class ChannelBotService:
     async def delete_webhook(self, bot_id: UUID) -> dict[str, Any]:
         """Remove the webhook from the bot's platform (switches to polling mode)."""
         bot = await self.get(bot_id)
+        await prepare_adapter(bot.platform)
         adapter = get_adapter(bot.platform)
         token = self.get_decrypted_token(bot)
         success = await adapter.delete_webhook(token)

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useConsoleExperience } from "@/hooks/use-console-experience";
-import { getLocaleFlag, getLocaleLabel } from "@/i18n";
+import { getLocaleChoice, getLocaleFlag, getLocaleLabel } from "@/i18n";
 import { getErrorMessage } from "@/lib/api-error";
 import { locales, type Locale } from "@/lib/locales";
 import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
@@ -43,6 +43,9 @@ const ROLE_ICONS: Record<QuickRole, LucideIcon> = {
 };
 /** How much of a refused answer the thread shows back. */
 const ECHO_LIMIT = 140;
+
+/** The languages the number keys reach: a key is one digit, so 1 to 9 and no further. */
+const KEYED_LOCALES = locales.slice(0, 9);
 
 /** A refused answer, shown back shortened, and the agent's reply to it. */
 interface Attempt {
@@ -257,10 +260,10 @@ export function LanguageStep({
       onDone();
       return;
     }
-    onLeave(`${getLocaleFlag(target)} ${getLocaleLabel(target)}`);
+    onLeave(getLocaleChoice(target));
     chooseLocale(target);
   };
-  useNumberKeys(locales, pick);
+  useNumberKeys(KEYED_LOCALES, pick);
   return (
     <Answers>
       <div className={`panel composer-box ${styles.languagePanel}`}>
@@ -278,7 +281,7 @@ export function LanguageStep({
                   type="button"
                   className={styles.language}
                   aria-pressed={option === locale}
-                  aria-keyshortcuts={String(index + 1)}
+                  aria-keyshortcuts={index < KEYED_LOCALES.length ? String(index + 1) : undefined}
                   onClick={() => pick(option)}
                 >
                   <span className={styles.flag} aria-hidden>
@@ -297,7 +300,7 @@ export function LanguageStep({
           })}
         </ul>
         <p className={styles.keysHint} aria-hidden>
-          {quick("keys", { last: locales.length })}
+          {quick("keys", { last: KEYED_LOCALES.length })}
         </p>
       </div>
     </Answers>

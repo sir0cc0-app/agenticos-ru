@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "d17afa178b73"
 title: "Luki w wiedzy"
 description: "Luki w wiedzy pokazują pytania, dla których agent nie znalazł w bazie wiedzy nic trafnego albo odpowiedział, że nie wie, pogrupowane w tematy, żeby było widać, jakiego dokumentu brakuje."
 ---
@@ -47,6 +47,8 @@ dla pytań zadanych przez ludzi: wyszukiwanie przez `/rag/search` w HTTP API,
 podgląd na stronie bazy wiedzy, wyszukiwanie wykonane przez run ewaluacji ani
 wyszukiwanie z testu wersji roboczej w Builderze nie są zapisywane. Z zapytania zachowywane jest pierwsze 1000 znaków.
 
+Osoby z dostępem do bazy wiedzy mogą nie należeć do pokoju. Dlatego raporty luk pomijają wyszukiwania i rozmowy z pokoi oraz wyniki ewaluacji przypadków skopiowanych z pokoi.
+
 ## Odpowiedzi i komentarze { #answers-and-comments }
 
 Sprawdzenie ostatnich odpowiedzi i napisanie brakującej treści wymagają jawnego działania osoby, dostępu do zasobów, gotowego modelu i budżetu. Wywołania są rozliczane w Aktywności. Grupowanie pytań bez wywołania modelu pozostaje dostępne.
@@ -89,16 +91,16 @@ gdy sprawdza się tę drugą.
 
 Sprawdzenie czyta do 100 odpowiedzi, po 20 na run klasyfikatora. Każdy run jest
 sprawdzany względem budżetu klasyfikatora i organizacji, zanim zostanie
-wywołany model, i jest widoczny w Aktywności pod osobą, która poprosiła:
-wybierz **Każde źródło, z ewaluacjami**, żeby go zobaczyć. Każda
-przeczytana odpowiedź jest zapamiętywana, niezależnie od werdyktu, więc za żadną
+wywołany model, i jest widoczny w Aktywności pod osobą, która poprosiła. Widać go
+tam bez żadnego filtra, a pochodzenie **Agenci systemowi** zawęża listę do takich
+runów. Każda przeczytana odpowiedź jest zapamiętywana, niezależnie od werdyktu, więc za żadną
 nie płaci się dwa razy. Odpowiedź z werdyktem „brak luki” jest czytana ponownie
 dopiero po nowej ocenie łapką w dół z komentarzem. Sprawdzenie zatrzymuje się na
 runie, który kończy się bez odpowiedzi, na przykład odrzuconym przez
 wyczerpany budżet, i zachowuje to, co przeczytało.
 
 Jedna baza wiedzy ma naraz tylko jedno sprawdzenie, uruchamiane jako zadanie w
-tle w Admin → Background jobs: gdy worker przestanie działać w jego trakcie,
+tle w Admin → System → Background jobs: gdy worker przestanie działać w jego trakcie,
 zadanie kończy się w tym miejscu, zamiast zniknąć bez śladu, a to, co
 sprawdzenie przeczytało, pozostaje przeczytane.
 

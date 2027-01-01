@@ -1,5 +1,5 @@
 ---
-source_sha: "d48ca081229d"
+source_sha: "e87fdfe32832"
 ---
 
 # Auf einem Server deployen { #deploy-to-a-server }
@@ -455,7 +455,7 @@ beispielsweise als `/etc/nginx/conf.d/agenticos.conf`, und führen Sie vor dem
 Neuladen `nginx -t` aus.
 
 Der API-Host und die aufgeführten Multipart-Upload-Routen der Konsole setzen
-`client_max_body_size 55m;`: den größten Wert aus
+`client_max_body_size 105m;`: den größten Wert aus
 `MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` und
 `ML_MAX_UPLOAD_SIZE_MB` plus 5 MiB für den Multipart-Rahmen. Erhöhen Sie **beide**
 Proxy-Grenzen, wenn Sie diesen größten Wert erhöhen. Nginx erlaubt sonst nur
@@ -880,6 +880,7 @@ Vorbeigehen niemand liest.
 | **Code** | Das geprüfte `scripts/deploy.sh` mit dem SHA des vorherigen gemergten Commits ausführen. Fehlen `sha-<short>`-Images, werden sie zuerst über den oben beschriebenen vertrauenswürdigen `images-backfill` Repository-Dispatch veröffentlicht |
 | **Schema** | `agenticos db downgrade --revision=-1`, dann den passenden Code deployen |
 | **Daten** | Den Dump per `pg_restore` einspielen, dann die Migration prüfen, die der Code erwartet |
+| **Sandbox-Dienst** | Kommt mit dem Code zurück: Die Compose-Dateien des vorherigen Releases nennen dessen `sandboxd`, also von diesem Tag deployen, wie es `scripts/deploy.sh` tut. Aufbewahrte Workspaces und Browser-Profile bleiben in `SANDBOX_WORKSPACE_ROOT`. Ein Host mit dem Updater folgt dessen [Betriebsanleitung](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater#returning-to-the-previous-sandboxd) |
 
 Code **über eine Migration hinweg** zurückzurollen **ist eine Entscheidung, kein
 Kommando**. Der alte Code trifft auf ein Schema, das er nie gesehen hat; ob das

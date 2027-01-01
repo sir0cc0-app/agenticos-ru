@@ -92,7 +92,7 @@ async def test_an_upload_not_to_be_indexed_is_stored_and_queues_nothing(
     monkeypatch.setattr(
         "app.repositories.collection_teardown_repo.is_reserved", AsyncMock(return_value=False)
     )
-    storage = SimpleNamespace(save=AsyncMock(return_value="rag/handbooks/policy.txt"))
+    storage = SimpleNamespace(save_stream=AsyncMock(return_value="rag/handbooks/policy.txt"))
     monkeypatch.setattr("app.services.rag_document.get_file_storage", lambda: storage)
     collection = SimpleNamespace(
         collection_name="handbooks",
@@ -103,6 +103,7 @@ async def test_an_upload_not_to_be_indexed_is_stored_and_queues_nothing(
         ingestion_config=IngestionConfig().model_dump(mode="json"),
     )
 
+    monkeypatch.setattr(session, "scalar", AsyncMock(return_value=None))
     accepted = await RAGDocumentService(session).dispatch_upload(
         ctx=AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner"),
         collection=collection,
@@ -294,6 +295,8 @@ async def test_a_preview_settles_on_the_row_through_the_repository(session, monk
                 "page_size": [595.0, 842.0],
                 "description": "A wiring diagram.",
                 "scan": False,
+                "reason": None,
+                "refers_to": None,
             }
         ],
     }
@@ -498,7 +501,7 @@ async def test_an_index_after_a_preview_asks_the_model(monkeypatch, tmp_path: Pa
     assert "defer_model" not in worker.build.await_args.kwargs
 
 
-def test_a_polled_document_reports_its_preview_parse(session) -> None:
+async def test_a_polled_document_reports_its_preview_parse(session) -> None:
     document = _stored(
         parse_state=ParseState.PARSED,
         parsed_content_path="rag/handbooks/_parsed/policy.jsonl",
@@ -513,7 +516,7 @@ def test_a_polled_document_reports_its_preview_parse(session) -> None:
         embedding_model=None,
     )
 
-    item = RAGDocumentService(session).tracked(document)
+    item = await RAGDocumentService(session).tracked(document)
 
     assert (item.parse_state, item.has_parsed_content) == ("parsed", True)
 

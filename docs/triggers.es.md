@@ -1,5 +1,5 @@
 ---
-source_sha: "6f569f108f8c"
+source_sha: "e147a4c780da"
 ---
 
 # Configurar un trigger de evento { #setting-up-an-event-trigger }
@@ -89,7 +89,7 @@ Todo lo de abajo es para el caso de los eventos.
 Cada ejecución queda registrada en el registro de ejecuciones del trigger. `answer_to` dice adónde va
 además la respuesta, para la persona que lo creó (#2575): `primary`, el valor por defecto, es su propia
 conversación con el agente, así que todo lo que le dice está en un solo lugar; `conversation` es uno de
-sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat; `run_log` no la publica
+sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat, o una [sala](console.md#room-work) en la que está; `run_log` no la publica
 en ningún otro sitio.
 
 Cuando una rutina creada en un chat privado de una aplicación de chat abre un chat nuevo
@@ -130,7 +130,7 @@ Cuatro superficies, una lista:
 
 | Dónde | Para qué sirve |
 |---|---|
-| **Routines** (`/routines`) | Todas las rutinas de la organización, y las dos maneras de empezar una |
+| **Routines** (`/routines`) | Todas las rutinas de la organización, los [seguimientos](console.md#routines-and-watches) que puedes ver y las maneras de empezar una |
 | La pestaña **Availability** de un agent | Solo las de ese agent, al lado de donde se configura su exposición |
 | La sección Routines de la barra lateral del **chat** | Lo que hace por su cuenta el agent con el que estás hablando |
 | La tarjeta **Routines** del dashboard | Lo más próximo primero, con cómo fue el último disparo - una rutina que falla cada hora es invisible en cualquier otro sitio de esa página |
@@ -356,6 +356,8 @@ fuente es un trigger nuevo: borra este, crea aquel.
 
 ## Gmail (~1 minuto, y sin ningún secreto) { #gmail-1-minute-and-no-secret-anywhere }
 
+Ajusta `event_config.body_limit` entre 1 y 20 000 caracteres. El mensaje que activa la rutina aporta 2000 caracteres de forma predeterminada. Más texto consume más presupuesto. Los campos insertados conservan sus propios límites. Como el remitente es externo, las ejecuciones por eventos no pueden usar cuentas personales, aunque se ejecuten como el creador.
+
 Gmail se sondea, así que el montaje es una pantalla de consentimiento y nada más.
 
 1. **Conecta la cuenta.** *Routines → New event trigger → Gmail → Connect
@@ -420,8 +422,12 @@ que el montaje vuelve a ser una pantalla de consentimiento.
 1. **Registra una aplicación** en el centro de administración de Microsoft Entra:
    un URI de redirección web `{FRONTEND_URL}/api/me/mcp-connections/oauth/callback`,
    un secreto de cliente y los permisos delegados de Microsoft Graph `Mail.Read`,
-   `Mail.Read.Shared` y `offline_access`. Ninguno necesita el consentimiento de un
-   administrador.
+   `Mail.Read.Shared`, `Mail.ReadWrite`, `Mail.ReadWrite.Shared` y
+   `offline_access`. Ninguno necesita el consentimiento de un administrador. Los
+   dos permisos `ReadWrite` son para el paso de workflow [Marcar un
+   mensaje](reference/workflow-nodes.md#outlook-message-mark). Una conexión hecha
+   antes de que se pidieran sigue leyendo, y se vuelve a conectar para permitir la
+   escritura.
 2. **Guárdala en Vault** como secreto **Microsoft OAuth app**
    (`microsoft_oauth_app`): el id o dominio del inquilino, el client id y el valor
    del secreto. Usa `organizations` como inquilino solo para una aplicación

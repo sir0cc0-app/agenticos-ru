@@ -68,6 +68,7 @@ export type ToolRenderer =
   | "document-picture"
   | "web-search"
   | "rag"
+  | "document-text"
   | "run-python"
   | "coding-agent"
   | "loaded-skill"
@@ -496,6 +497,22 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     verbs: { now: "writing", done: "wrote" },
   },
 
+  download_project_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  download_project_files: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  upload_project_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+    approvalSummary: { key: "approveUploadFile", needs: ["file", "destination"] },
+  },
   google_drive_read_file: {
     kind: "read",
     render: "generic",
@@ -1173,6 +1190,12 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "searchingDocuments",
     displayNameKey: "knowledgeBaseSearch",
   },
+  read_document: {
+    kind: "knowledge",
+    render: "document-text",
+    captionKey: "readingDocument",
+    displayNameKey: "documentText",
+  },
   // A picture from a document, opened to look at and to show: the picture is the answer.
   view_picture: {
     kind: "image",
@@ -1191,49 +1214,9 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   run_workflow: { kind: "write", render: "generic", captionKey: "workflowRunning" },
   get_workflow_run: { kind: "read", render: "generic", captionKey: "workflowRunReading" },
 
-  // Projects return scoped metadata/text, not sandbox command output.
-  search_projects: {
-    kind: "search",
-    render: "generic",
-    verbs: { now: "lookingFor", done: "lookedFor" },
-  },
-  select_project_context: {
-    kind: "knowledge",
-    render: "generic",
-    captionKey: "selectingProjectContext",
-    displayNameKey: "selectedProjectContext",
-  },
-  list_project_files: {
-    kind: "list",
-    render: "generic",
-    verbs: { now: "listing", done: "listed" },
-  },
-  read_project_file: {
-    kind: "read",
-    render: "generic",
-    verbs: { now: "reading", done: "read" },
-  },
-  write_project_file: {
-    kind: "write",
-    render: "generic",
-    verbs: { now: "writing", done: "wrote" },
-  },
-  transfer_project_file: {
-    kind: "write",
-    render: "generic",
-    captionKey: "transferringProjectFile",
-    displayNameKey: "transferredProjectFile",
-  },
   // #3686 - an existing file shown as a card under the answer; the step stays a
   // line, the card is drawn with the turn's produced outputs.
   present_file: {
-    kind: "read",
-    render: "generic",
-    captionKey: "presentingFile",
-    displayNameKey: "presentedFile",
-    staysClosed: true,
-  },
-  present_project_file: {
     kind: "read",
     render: "generic",
     captionKey: "presentingFile",
@@ -1259,6 +1242,13 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   },
 
   // follow_ups - next steps, drawn as buttons under the answer (#2301).
+  offer_buttons: {
+    kind: "tool",
+    render: "generic",
+    captionKey: "suggestingNextSteps",
+    displayNameKey: "nextSteps",
+    hidden: true,
+  },
   suggest_next_steps: {
     kind: "tool",
     render: "generic",
@@ -1504,6 +1494,15 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "readingToolResult",
     displayNameKey: "toolResult",
   },
+
+  // history_shelf - reads back an earlier tool call that was set aside from the
+  // history, its arguments and its result, a page at a time.
+  recall_tool_call: {
+    kind: "read",
+    render: "generic",
+    captionKey: "recallingToolCall",
+    displayNameKey: "earlierStep",
+  },
 };
 
 /**
@@ -1572,6 +1571,24 @@ export const CHAT_TOOLS: Record<string, ToolEntry> = {
     captionKey: "passingTheTurn",
     displayNameKey: "passedTheTurn",
   },
+  start_poll: {
+    kind: "chart",
+    render: "generic",
+    captionKey: "startingPoll",
+    displayNameKey: "startedPoll",
+  },
+  read_room: {
+    kind: "read",
+    render: "generic",
+    captionKey: "readingRoom",
+    displayNameKey: "readRoom",
+  },
+  open_room_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "openingRoomFile",
+    displayNameKey: "openedRoomFile",
+  },
 };
 
 /**
@@ -1588,6 +1605,51 @@ export const CHAT_TOOLS: Record<string, ToolEntry> = {
  * registers.
  */
 export const LEGACY_TOOLS: Record<string, ToolEntry> = {
+  // Saved transcripts from before project tools moved to AgenticOS MCP.
+  search_projects: {
+    kind: "search",
+    render: "generic",
+    verbs: { now: "lookingFor", done: "lookedFor" },
+  },
+  select_project_context: {
+    kind: "knowledge",
+    render: "generic",
+    captionKey: "selectingProjectContext",
+    displayNameKey: "selectedProjectContext",
+  },
+  list_project_files: {
+    kind: "list",
+    render: "generic",
+    verbs: { now: "listing", done: "listed" },
+  },
+  inspect_current_project_csv: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  read_project_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  write_project_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  transfer_project_file: {
+    kind: "write",
+    render: "generic",
+    captionKey: "transferringProjectFile",
+    displayNameKey: "transferredProjectFile",
+  },
+  present_project_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "presentingFile",
+    displayNameKey: "presentedFile",
+    staysClosed: true,
+  },
   // Retired Tables capability: saved approvals and transcripts still name these tools.
   // Reads are lookups, writes are edits; `delete_record` is `edit`
   // because `StepKind` has no delete, the same choice `delete_memory` makes.

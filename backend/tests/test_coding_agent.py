@@ -13,6 +13,7 @@ import json
 import re
 import shlex
 from collections.abc import Mapping
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -40,11 +41,20 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from app.agents.audience import RunAudience
 from app.agents.capabilities import get
 from app.agents.capabilities._registry import CapabilityBinding, CapabilityBuildContext
-from app.agents.capabilities.budget import SpendLedger, metered_by
+from app.agents.capabilities.budget import (
+    BudgetGuard,
+    BudgetScope,
+    SpendEntry,
+    SpendLedger,
+    SpendLimit,
+    guarded_by,
+    metered_by,
+)
 from app.agents.capabilities.coding_agent import (
     CodingAgent,
     CodingAgentConfig,
     _changes,
+    _narration,
     _task,
     _toolset,
 )
@@ -69,6 +79,7 @@ from app.agents.capabilities.coding_agent._toolset import (
     CODEX_HOMES,
     DISCARD_ENV,
     HOME_ENV,
+    NEAR_THE_CAP,
     READ_AUTH,
     SESSIONS_ENV,
     UNREPORTED,
@@ -76,13 +87,16 @@ from app.agents.capabilities.coding_agent._toolset import (
     build_coding_toolset,
 )
 from app.agents.capabilities.subagents import _journal
+from app.agents.capabilities.subagents._journal import ActingDelegate
 from app.agents.deps import AgentDeps
 from app.agents.spec import AgentSpec
 from app.agents.subagent_events import SubagentEvent
 from app.core.exceptions import BadRequestError
 from app.core.secret_kinds import ApiKeySecret, OpenAICodexSecret, SecretKind
+from app.core.tool_identity import ToolIdentity
 from app.schemas.coding_task_change import ChangeSet
 from app.services.agent_registry import _coding_agent_problems
+from app.services.tool_visibility import delegation_stamp
 from tests.workspaces import ShellFailing, document_workspace
 
 pytestmark = pytest.mark.anyio
@@ -761,6 +775,43 @@ class TestSpendOfATaskThatDidNotFinish:
         assert ledger.input_tokens == 105
 
 
+class TestNearABudgetCap:
+    @staticmethod
+    def _guard() -> BudgetGuard:
+        request = SpendEntry(
+            model_name="m", input_tokens=0, output_tokens=0, cost_usd=Decimal("2.00"), priced=True
+        )
+        return BudgetGuard(
+            ledger=SpendLedger(entries=[request]),
+            limits=[SpendLimit(scope=BudgetScope.RUN, limit_usd=Decimal("3.00"))],
+        )
+
+    @pytest.mark.security
+    async def test_a_session_is_not_started_while_other_calls_hold_the_room_left(self) -> None:
+        """A session's cost is unknown and runs for minutes: it is refused, not queued."""
+        guard = self._guard()
+        shell = _Shell(events=_lines(_claude_stream(result=_CLAUDE_DONE)))
+        with guarded_by(guard):
+            async with guard.ambient_admission(wait_seconds=0) as holding:
+                assert holding
+                answer = await _call(shell)
+
+        assert answer == NEAR_THE_CAP.format(label="Claude Code")
+        assert shell.started == []
+        assert guard.run_state.in_flight == 0
+
+    async def test_a_session_alone_under_the_cap_runs_and_gives_its_place_back(self) -> None:
+        guard = self._guard()
+        shell = _Shell(events=_lines(_claude_stream(result=_CLAUDE_DONE)))
+        with guarded_by(guard), metered_by(guard.ledger):
+            raw = await _call(shell)
+
+        assert CodingReport.model_validate_json(raw).outcome == "completed"
+        assert len(shell.started) == 1
+        assert guard.run_state.in_flight == 0
+        assert guard.run_state.reserved == 0
+
+
 class TestRunningATask:
     async def test_a_task_runs_detached_books_its_spend_keeps_its_session_and_tidies_up(
         self,
@@ -859,6 +910,41 @@ class TestRunningATask:
         assert results == {"t1": True, "t2": False, "t3": False, "t5": False}
         assert any(f.kind == "subagent_text_delta" and f.delta == "Looking.\n\n" for f in frames)
         assert frames[-1].kind == "subagent_complete" and frames[-1].status == "completed"
+
+    @pytest.mark.parametrize("visibility", ["redacted", "private"])
+    async def test_a_hidden_call_stamps_every_frame_of_its_panel(self, visibility: str) -> None:
+        frames: list[SubagentEvent] = []
+        shell = _Shell(events=_lines(_claude_stream(result=_CLAUDE_DONE)))
+        ctx = _ctx(shell, frames=frames)
+        ctx.deps.agent_id = uuid4()
+        ctx.deps.tool_identities["call-1"] = ToolIdentity(ui_visibility=visibility)  # ty: ignore[invalid-argument-type]
+        await _tools()["run_coding_agent"].function(ctx, task="Fix it", fresh_session=False)
+        assert "subagent_text_delta" in [frame.kind for frame in frames]
+        assert {(f.delegation_visibility, f.delegation_agent_id) for f in frames} == {
+            (visibility, str(ctx.deps.agent_id))
+        }
+
+    async def test_a_worker_inside_a_hidden_delegation_is_private_to_its_author(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outer = uuid4()
+        monkeypatch.setattr(
+            _narration,
+            "acting_delegate",
+            lambda: ActingDelegate(
+                name="writer",
+                task_id="delegate-A",
+                agent_id=None,
+                depth=0,
+                hidden=delegation_stamp("redacted", outer),
+            ),
+        )
+        frames: list[SubagentEvent] = []
+        shell = _Shell(events=_lines(_claude_stream(result=_CLAUDE_DONE)))
+        await _call(shell, "Fix it", frames=frames)
+        assert {(f.delegation_visibility, f.delegation_agent_id) for f in frames} == {
+            ("private", str(outer))
+        }
 
     async def test_a_long_stream_is_read_in_chunks_and_a_split_line_is_joined(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1311,9 +1397,11 @@ class TestWatchingItWork:
 
     async def test_a_task_handed_on_by_a_delegate_streams_inside_its_panel(self) -> None:
         frames: list[SubagentEvent] = []
-        # Only the four fields `acting_delegate` reads; a whole `Delegation` is a
+        # Only the fields `acting_delegate` reads; a whole `Delegation` is a
         # running delegation's bookkeeping, none of which this is about.
-        enclosing = SimpleNamespace(name="tech-lead", public_id="task-9", agent_id=None, depth=0)
+        enclosing = SimpleNamespace(
+            name="tech-lead", public_id="task-9", agent_id=None, depth=0, hidden={}
+        )
         token = _journal._CURRENT.set(enclosing)  # ty: ignore[invalid-argument-type]
         try:
             await _call(_Shell(events=_lines(_claude_stream(result=_CLAUDE_DONE))), frames=frames)

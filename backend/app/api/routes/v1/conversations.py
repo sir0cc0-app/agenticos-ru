@@ -15,13 +15,16 @@ from app.api.deps import (
     ConversationSvc,
     ConversationTaskSvc,
     CurrentUser,
+    DraftCorrectionSvc,
     McpAppSvc,
     MessageRatingSvc,
+    MessageReactionSvc,
     ProjectSvc,
     VisualSvc,
     WorkspaceSvc,
     key_needs,
     limit_coding_revert,
+    limit_draft_correction,
     limit_fork,
     limit_mcp_app_relay,
     require,
@@ -29,7 +32,7 @@ from app.api.deps import (
 from app.api.public_api import INTERNAL, PUBLIC
 from app.api.responses import content_disposition
 from app.api.routes.v1._artifact_bytes import visual_image_response
-from app.api.routes.v1._workspace_bytes import file_response
+from app.api.routes.v1._workspace_bytes import UploadPart, file_response
 from app.core.exceptions import NotFoundError
 from app.core.permissions import Perm
 from app.schemas.coding_task_change import CodingTaskChangeRead
@@ -41,10 +44,12 @@ from app.schemas.conversation import (
     ConversationRead,
     ConversationReadWithMessages,
     ConversationSearchList,
+    ConversationSeen,
     ConversationUpdate,
     MessageCreate,
     MessageList,
     MessageRead,
+    UnreadChats,
     WaitingChatQuestionList,
     WorkStatusFilter,
 )
@@ -56,6 +61,7 @@ from app.schemas.conversation_share import (
     SharedConversationRead,
 )
 from app.schemas.conversation_task import ConversationTaskRead
+from app.schemas.draft_correction import DraftCorrectionCreate, DraftCorrectionRead
 from app.schemas.mcp_app import (
     McpAppApprovalRead,
     McpAppFrameRead,
@@ -67,12 +73,14 @@ from app.schemas.message_rating import (
     MessageRatingCreate,
     MessageRatingRead,
 )
+from app.schemas.message_reaction import ReactionGroupList
 from app.schemas.visual import VisualPublish, VisualPublished
 from app.schemas.workspace import (
     ConversationWorkspaceOrigins,
     WorkspaceFileContent,
     WorkspaceFileRead,
     WorkspaceListing,
+    WorkspaceUploadProgress,
 )
 from app.services import conversation_search
 from app.services.sandbox_workspace import owner_label, stored_ceiling
@@ -102,6 +110,12 @@ async def search_conversation_messages(
             query=query, organization_id=active_org.id, user_id=current_user.id, limit=limit
         )
     }
+
+
+@router.get("/unread-count", response_model=UnreadChats, openapi_extra=INTERNAL)
+async def count_unread_chats(service: ConversationSvc, ctx: Auth) -> Any:
+    """How many of your own chats hold an answer you have not seen."""
+    return await service.unread_chats(ctx)
 
 
 @router.get("/waiting-questions", response_model=WaitingChatQuestionList, openapi_extra=INTERNAL)
@@ -357,7 +371,7 @@ async def get_conversation(
 
     if not include_messages:
         return ConversationRead.model_validate(conversation)
-    return await costs.conversation(ctx, ConversationReadWithMessages.model_validate(conversation))
+    return await costs.conversation(ctx, await conversation_service.as_read(conversation, ctx))
 
 
 @router.post(
@@ -434,7 +448,6 @@ async def get_conversation_metadata(
     "/{conversation_id}/visuals/{visual_id}/publish",
     response_model=VisualPublished,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))],
 )
 async def publish_visual(
     conversation_id: UUID, visual_id: str, data: VisualPublish, service: VisualSvc, ctx: Auth
@@ -442,7 +455,8 @@ async def publish_visual(
     """Save a visual from this conversation as an app, or as a new version of one.
 
     The visual is rebuilt from the transcript - revisions applied - and published
-    under the agent whose turn drew it, owned by the caller.
+    under the agent whose turn drew it. The locked target determines whether
+    this needs permission to create an app or edit an existing one.
     """
     return await service.publish(ctx, conversation_id, visual_id, data)
 
@@ -556,8 +570,11 @@ async def mark_conversation_read(
     current_user: CurrentUser,
     active_org: ActiveOrg,
     ctx: Auth,
+    data: ConversationSeen | None = None,
 ) -> None:
     """Record that the caller has the conversation open, which clears its unread mark.
+
+    With `through`, only up to the newest message named there.
 
     The caller's own: a shared thread opened by one reader stays unread for the
     others. Authorized as a read, as a favourite is.
@@ -567,6 +584,7 @@ async def mark_conversation_read(
         organization_id=active_org.id,
         user_id=current_user.id,
         ctx=ctx,
+        through=data.through if data else (),
     )
 
 
@@ -744,7 +762,7 @@ async def list_messages(
     returned any conversation in the deployment, transcript and tool
     arguments included.
     """
-    items, total, cost = await conversation_service.transcript(
+    items, total, cost, requires_rooms = await conversation_service.transcript(
         conversation_id,
         skip=skip,
         limit=limit,
@@ -758,7 +776,10 @@ async def list_messages(
     return await costs.transcript(
         ctx,
         MessageList(
-            items=[MessageRead.model_validate(item) for item in items], total=total, cost=cost
+            items=[MessageRead.model_validate(item) for item in items],
+            total=total,
+            cost=cost,
+            requires_rooms=requires_rooms,
         ),
     )
 
@@ -815,6 +836,32 @@ async def rate_message(
     return rating
 
 
+@router.post(
+    "/{conversation_id}/drafts/{tool_call_id}/corrections",
+    response_model=DraftCorrectionRead,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(limit_draft_correction)],
+)
+async def correct_draft(
+    conversation_id: UUID,
+    tool_call_id: str,
+    data: DraftCorrectionCreate,
+    service: DraftCorrectionSvc,
+    ctx: Auth,
+) -> Any:
+    """Keep your own version of one part of a draft the agent wrote you.
+
+    Only in a conversation of your own. Where the agent keeps personal memory and
+    memory maintenance is on, the edit is read once for a lasting writing
+    preference, which that agent then remembers for you; `lesson_queued` says
+    whether it will be. 404 for a draft part that is not there, 400 for an
+    unchanged text.
+    """
+    return DraftCorrectionRead(
+        lesson_queued=await service.accept(ctx, conversation_id, tool_call_id, data)
+    )
+
+
 @router.delete(
     "/{conversation_id}/messages/{message_id}/rate",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -833,6 +880,63 @@ async def remove_rating(
         message_id=message_id,
         user_id=current_user.id,
         organization_id=active_org.id,
+    )
+
+
+@router.put(
+    "/{conversation_id}/messages/{message_id}/reactions/{emoji}",
+    response_model=ReactionGroupList,
+)
+async def react_to_message(
+    conversation_id: UUID,
+    message_id: UUID,
+    emoji: str,
+    service: MessageReactionSvc,
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    ctx: Auth,
+) -> Any:
+    """Put an emoji on a message you can read: an agent's answer or a person's turn.
+
+    Reacting again with the same emoji changes nothing. Reactions are social and
+    never count as a rating; the agent that wrote an answer reads them on its next
+    turn. 400 for an emoji outside the chat's set, 404 for a message you cannot read.
+    """
+    return ReactionGroupList(
+        items=await service.react(
+            conversation_id=conversation_id,
+            message_id=message_id,
+            user_id=current_user.id,
+            organization_id=active_org.id,
+            emoji=emoji,
+            ctx=ctx,
+        )
+    )
+
+
+@router.delete(
+    "/{conversation_id}/messages/{message_id}/reactions/{emoji}",
+    response_model=ReactionGroupList,
+)
+async def remove_reaction(
+    conversation_id: UUID,
+    message_id: UUID,
+    emoji: str,
+    service: MessageReactionSvc,
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    ctx: Auth,
+) -> Any:
+    """Take your emoji off a message; one that was not there changes nothing."""
+    return ReactionGroupList(
+        items=await service.unreact(
+            conversation_id=conversation_id,
+            message_id=message_id,
+            user_id=current_user.id,
+            organization_id=active_org.id,
+            emoji=emoji,
+            ctx=ctx,
+        )
     )
 
 
@@ -963,6 +1067,14 @@ async def leave_shared_conversation(
     it stay. `404` when it was not shared with you in the active organization.
     """
     await share_service.leave(conversation_id, current_user.id, organization_id=active_org.id)
+
+
+@router.post("/{conversation_id}/workspace/parts", response_model=WorkspaceUploadProgress)
+async def upload_chat_part(
+    conversation_id: UUID, workspaces: WorkspaceSvc, ctx: Auth, part: UploadPart
+) -> Any:
+    """Upload a large original to this chat's attached sandboxd container in ordered 8 MiB slices."""
+    return await workspaces.add_chat_part(ctx, conversation_id, part)
 
 
 @router.get("/{conversation_id}/workspace", response_model=WorkspaceListing)

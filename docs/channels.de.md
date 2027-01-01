@@ -1,5 +1,5 @@
 ---
-source_sha: "e5d9efddd8d8"
+source_sha: "655d733180e5"
 ---
 
 # Einen Agent dorthin bringen, wo die Menschen schon sind { #putting-an-agent-where-people-already-are }
@@ -20,6 +20,8 @@ dieselben Mandantenprüfungen — die Oberfläche wechselt, der Agent nicht.
 | **Telegram** | ein Bot-Token | ein Telegram-Konto, optional verknüpft |
 | **Mattermost** | ein Bot-Token und die URL Ihres Servers | ein Mattermost-Konto, optional verknüpft |
 | **WhatsApp** | eine Meta-App, eine Geschäftsnummer und ein Zugriffs-Token | ein WhatsApp-Konto, per Code aus dem Chat verknüpft |
+| **Zalo** | ein Bot-Token | ein Zalo-Konto, optional verknüpft |
+| **Feishu / Lark** | eine selbst erstellte App mit ausgehendem WebSocket oder öffentlichem HTTPS-Webhook | ein Feishu- oder Lark-Konto, per Link aus dem Chat verknüpft |
 
 Das Dashboard öffnet sich auch als [Desktop-App](desktop.md): ein Fenster um
 dieselbe Konsole, geladen vom selben Server, ohne irgendetwas Mitgeliefertes.
@@ -93,9 +95,11 @@ Seite öffnet, und das wird wie das des Widgets pro Adresse gezählt.
 
 Die Funktion ist für jede Bindung zunächst ausgeschaltet. Ein Mitglied mit **Manage channels** aktiviert sie unter **Availability → Chat apps → Configure** und wählt ein separates Entscheidungsmodell, einen Schwerpunkt, die Beobachtung aller für den Bot zugänglichen Kanäle. Zwei konfigurierbare Intervalle gelten: standardmäßig 20 Minuten vor einer Erwähnung des Agenten im Gespräch und 1 Minute danach. Direkte Erwähnungen werden weiterhin sofort beantwortet. Ohne neue menschliche Nachrichten erfolgt kein Modellaufruf.
 
-Der Worker bündelt höchstens 20 Nachrichten mit jeweils 2.000 Zeichen. Zustellbelege verhindern sieben Tage lang Duplikate; Referenzfenster verfallen nach sieben Tagen ohne Aktivität. Aufgaben überleben Neustarts, bezahlte Analysen und Antworten werden jedoch nicht automatisch wiederholt. Änderungen oder Deaktivierung der Bindung, entzogene Kontorechte sowie eine Antwort auf eine direkte Erwähnung ersetzen wartende Teilnahme. Activity erfasst Entscheidung und Agentenantwort getrennt sowie beide Kosten, auch bei Fehlern.
+Der Worker bündelt höchstens 20 Nachrichten mit jeweils 2.000 Zeichen. Zustellbelege verhindern sieben Tage lang Duplikate; Referenzfenster verfallen nach sieben Tagen ohne Aktivität. Aufgaben überleben Neustarts, bezahlte Analysen und Antworten werden jedoch nicht automatisch wiederholt. Änderungen oder Deaktivierung der Bindung, entzogene Kontorechte sowie eine Antwort auf eine direkte Erwähnung ersetzen wartende Teilnahme. Aktivität erfasst Entscheidung und Agentenantwort getrennt sowie beide Kosten, auch bei Fehlern. Die Entscheidung ist [Arbeit der Plattform](governance.md#what-the-dashboards-aggregates-show), daher fehlt sie in der Liste, bis Sie **Einblenden** wählen.
 
-Automatische Antworten nutzen Hauptmodell und Anweisungen des veröffentlichten Agenten und bewahren Budget, Guardrails und Tool-Suche. Sie dürfen ausschließlich ausdrücklich gebundene MCP-Organisationskonten innerhalb der Tool-Freigaben von Verbindung und Bindung verwenden. Persönliche Verbindungen, Plattform-MCP-Zugangsdaten und andere Aktionsfähigkeiten bleiben unverfügbar. Bestehende MCP-Freigaberegeln gelten weiterhin: Ein freigabepflichtiger Aufruf wird ohne Ausführung oder Parken verweigert. Der Agent erklärt den nächsten Schritt und bittet eine Person um eine Erwähnung im Thread. Der normale Lauf verwendet dann deren Identität und die üblichen Freigabeeinstellungen. Das ausführende Konto gehört dem Mitglied, das die Konfiguration speichert; aktuelle Mitgliedschaft und Kanalverwaltungsrecht werden vor Modellaufrufen und Zustellung erneut geprüft.
+Automatische Antworten nutzen Hauptmodell und Anweisungen des veröffentlichten Agenten und bewahren Budget, Guardrails und Tool-Suche. Eine Antwort ist für alle im Kanal, daher zählt sie nicht zum persönlichen [Limit für Arbeit aus eigener Initiative](governance.md#proactive-work) einer Person: Das Budget des Agenten und das der Organisation halten sie an.
+
+Sie dürfen ausschließlich ausdrücklich gebundene MCP-Organisationskonten innerhalb der Tool-Freigaben von Verbindung und Bindung verwenden. Persönliche Verbindungen, Plattform-MCP-Zugangsdaten und andere Aktionsfähigkeiten bleiben unverfügbar. Bestehende MCP-Freigaberegeln gelten weiterhin: Ein freigabepflichtiger Aufruf wird ohne Ausführung oder Parken verweigert. Der Agent erklärt den nächsten Schritt und bittet eine Person um eine Erwähnung im Thread. Der normale Lauf verwendet dann deren Identität und die üblichen Freigabeeinstellungen. Das ausführende Konto gehört dem Mitglied, das die Konfiguration speichert; aktuelle Mitgliedschaft und Kanalverwaltungsrecht werden vor Modellaufrufen und Zustellung erneut geprüft.
 
 Passive Beobachtung benötigt einen tatsächlichen Gruppen-Nachrichtenstrom: Mattermost-WebSocket oder beobachteten ausgehenden Webhook, vollständige Slack-Nachrichtenereignisse statt nur `app_mention`, Teams-RSC für alle Nachrichten, entsprechende Telegram-Datenschutz-/Administratoreinstellungen oder Discord-Nachrichtenzugriff und Intents. Nur vom Anbieter zugestellte Nachrichten werden beobachtet. SMS, E-Mail und iMessage behalten ihr normales Anfrage-Antwort-Verhalten ohne diesen Kanalmodus.
 
@@ -106,10 +110,10 @@ Sie zwei Zeilen ein.
 
 ### 1. Das Embed anlegen { #1-create-the-embed }
 
-Öffnen Sie im Builder den Agent → **Availability** → *Website widget*. Sie
+Öffnen Sie im Builder den Agent → **Verfügbarkeit** (Availability) → *Website widget*. Sie
 wählen:
 
-- **Allowed sites** — die Seiten, von denen aus dieses Widget geöffnet werden
+- **Erlaubte Sites** (Allowed sites) — die Seiten, von denen aus dieses Widget geöffnet werden
   darf. **Eine leere Liste erlaubt nichts**, deshalb wird ein Veröffentlichen
   ohne eine solche Liste abgelehnt, statt ein Widget zu erzeugen, das nirgends
   antwortet. Der Schlüssel im Script-Tag ist von Natur aus öffentlich, also ist
@@ -133,7 +137,7 @@ wählen:
   nie die eigenen Instruktionen des Agents, die zur veröffentlichten Version
   gehören.
 - **Rate limit** — Nachrichten pro Besucher pro Minute.
-- **Voice input** — `off`, `browser` oder `server`; das entscheidet, wohin die
+- **Spracheingabe** (Voice input) — `off`, `browser` oder `server`; das entscheidet, wohin die
   Stimme eines Besuchers geht. Siehe
   [Diktat im Widget oder auf einer gehosteten Seite](#dictation-on-a-widget-or-a-hosted-page).
 
@@ -242,7 +246,7 @@ wss://your-api.example.com/api/v1/embed/PUBLIC_KEY/ws[?token=SIGNED_JWT]
 ```
 
 **Sie müssen das nicht selbst zusammensetzen.** Veröffentlichen Sie eines aus dem
-Builder — der Agent → **Availability** → *Raw WebSocket* — und seine Zeile druckt
+Builder — der Agent → **Verfügbarkeit** → *Raw WebSocket* — und seine Zeile druckt
 die URL, gebaut aus der eigenen Basis-URL des Deployments, mit einer
 Kopieren-Schaltfläche. Ein **Widget** druckt dasselbe neben seinem Script-Tag,
 denn ein Widget ist ein Client dieses Protokolls: der Wechsel zu einer eigenen
@@ -329,6 +333,7 @@ Jeder Frame trägt `{ "type": …, "data": { … } }`.
 | `call_tools_start` | — | Der Agent ist im Begriff, Tools zu benutzen. |
 | `tool_call` | `tool_call_id`, `tool_name`, `args` | Ein Schritt. `args` nur, wenn der Betreiber Ergebnisse zeigt. |
 | `tool_call_delta` | `index`, `args_delta` | Die Argumente eines Aufrufs, während sie streamen. |
+| `response_replaced` | `attempt` | Ein späterer Versuch hat die gerade streamende Antwort ersetzt, etwa ein Guardrail, der sie angehalten und selbst geantwortet hat. Verwerfen Sie alles, was diese Anfrage seit `model_request_start` gestreamt hat; der Ersatz streamt danach. Wird immer gesendet: Er trägt keinen Inhalt. |
 | `tool_result` | `tool_call_id`, `content` | Was der Schritt zurückgegeben hat. |
 | `sources` | `names` | Die Dokumente, die eine Suche in der Wissensbasis geliefert hat, beim Namen. **Nur bei einem Widget, dessen Betreiber Quellen eingeschaltet hat**, und nie die Passagen. |
 | `final_result_start` | `tool_name` | Die Antwort wird von einem Output-Tool erzeugt. |
@@ -357,7 +362,7 @@ eine verschlechterte Antwort, kein geparkter Run.
 
 **Ein Client ignoriert, was er nicht zeichnet**, und `widget.js` ist das
 durchgearbeitete Beispiel: es liest `model_request_start`, `text_delta`,
-`final_result`, `complete` und `error` für die Antwort, `tool_call` und
+`response_replaced`, `final_result`, `complete` und `error` für die Antwort, `tool_call` und
 `tool_result`, um jeden Schritt als Chip zu zeigen (*Durchsucht die
 Wissensbasis*), und `sources` für die Dokumente, die eine Antwort genannt hat. Das
 Reasoning ignoriert es mit Absicht. Es trägt das Gesicht des Agents, rendert die
@@ -390,8 +395,11 @@ Ein minimaler Client:
 ```js
 const socket = new WebSocket(`${BASE}/api/v1/embed/${KEY}/ws`);
 let answer = "";
+let mark = 0;
 socket.onmessage = (event) => {
   const { type, data } = JSON.parse(event.data);
+  if (type === "model_request_start") mark = answer.length;
+  if (type === "response_replaced") render((answer = answer.slice(0, mark)));
   if (type === "text_delta") render((answer += data.content));
   if (type === "final_result" && data.output) render((answer = data.output));
   if (type === "complete") answer = "";
@@ -420,6 +428,8 @@ Die letzte Spalte ist Teams (#1985), stellvertretend für die Chat-Plattformen d
 WhatsApp (#2076) liest und sendet Dateien und Sprachnachrichten, antwortet in einer
 Nachricht und bietet Freigaben und Fragen als Schaltflächen an: siehe [WhatsApp](#whatsapp).
 
+Jede Oberfläche wendet dieselbe Regel auf einen Tool-Aufruf an, den sein Agent verbirgt, und entscheidet sie pro Leser: siehe [Verborgene Tool-Aufrufe](governance.md#hidden-tool-calls). Am Socket tragen die Frames eines verborgenen Aufrufs zusätzlich `ui_visibility` und `agent_id`.
+
 | | `/chat` (Dashboard) | Rohes WebSocket | Die öffentliche API | Teams |
 |---|---|---|---|---|
 | Streaming | ja | ja, gefiltert nach dem, was der Betreiber zeigt | **nein** — der POST ist der nicht streamende Weg; eine SSE-Variante ist eine eigene Frage | eine Nachricht, die beim Eintreffen der Antwort umgeschrieben wird |
@@ -428,7 +438,7 @@ Nachricht und bietet Freigaben und Fragen als Schaltflächen an: siehe [WhatsApp
 | `environment_id` | ja | **nein, bewusst** — siehe unten | ja | **nein** — die Bindung entscheidet, wie auf jeder Chat-Plattform |
 | Modell-Übersteuerung | ja | **nein, bewusst**: eine öffentliche Oberfläche darf ihren Besucher nicht wählen lassen, was er ausgibt | **nein**: die Anfrage trägt keine `model_profile_id`. Welche Version läuft, bleibt über `environment_id` die Entscheidung des Aufrufers, und eine Umgebung kann eine anheften, die nie die Standardversion war | **nein**, wie auf jeder Chat-Plattform |
 | `ask_user` | ja | **nein, noch nicht** — siehe unten | **nein, zu Recht**: niemand wartet an einem HTTP-Request, um eine Frage zu beantworten | ja, als Adaptive Card |
-| Verdichtungshinweis | ja | ja | entfällt — es streamt nichts, dem man es sagen könnte | nein — die Antwort kommt, wenn sie fertig ist |
+| Laufende Zusammenfassung | Animation über dem Eingabefeld | Live-Ereignisse | bei synchronen Anfragen nicht verfügbar | Status in bearbeitbaren Antworten und ein Schritt in Slack-Streams |
 | Delegations-Frames | ja | **nein, bewusst**: ein angehängter Sink lässt die Bibliothek pro Kind einen *gestreamten* Request öffnen, also bricht ein Delegierter, dessen Anbieter nicht streamen kann, in dem Moment, in dem jemand zusieht | entfällt — nichts wird gestreamt, worin man sie zeichnen könnte | **nein** — die Antwort kommt, wenn sie fertig ist, ohne gezeichnete Schritte |
 | Freigaben: parken den Lauf | ja | ja | ja | ja |
 | Freigaben: ein Weg zur Entscheidung | ja (`/runs`) | ein Satz, bewusst: einem Fremden mit einem Link zeigt man keine URL in die Konsole eines anderen | ja — das Ergebnis trägt `parked` und nennt, worauf gewartet wird und an welche Freigabe zu senden ist | ja — eine Adaptive Card, entschieden als das Mitglied, das sie drückt |
@@ -482,7 +492,7 @@ Die kürzeste Integration, die es gibt: **schicken Sie jemandem einen Link.**
 Keine eigene Website, kein `<script>`-Tag, kein Client zu schreiben, keine
 Anmeldung.
 
-Öffnen Sie im Builder den Agent → **Availability** → *Hosted page*. Es gibt keine
+Öffnen Sie im Builder den Agent → **Verfügbarkeit** → *Hosted page*. Es gibt keine
 Website zu benennen und nichts einzufügen — das Formular fragt nach einem Titel,
 einer Begrüßung, einer Akzentfarbe und einem Logo, alles optional, und
 veröffentlicht:
@@ -611,14 +621,12 @@ lohnt es sich, genau zu sagen, was ein Besucher wohin legen kann.
 
 **Er kann eine Datei speichern**, und nur, wenn der Betreiber den Schalter
 gesetzt hat. Die Bytes gehen denselben Weg wie der Upload eines Mitglieds — die
-MIME-Allow-Liste, `CHAT_MAX_UPLOAD_SIZE_MB` (standardmäßig 10 MB — die eigene
-Obergrenze der Chat-Oberfläche, nicht das größere `MAX_UPLOAD_SIZE_MB` der
-Knowledge Base), der Parser, das Storage-Backend, eine `ChatFile`-Zeile — mit
+MIME-Allow-Liste, `CHAT_MAX_UPLOAD_SIZE_MB` (100 MiB), der Parser, das Storage-Backend, eine `ChatFile`-Zeile — mit
 drei Verengungen davor:
 
 | | |
 |---|---|
-| **Eine eigene Obergrenze dieser Oberfläche** | `EMBED_MAX_UPLOAD_SIZE_MB`, standardmäßig 5 MB. Ein Mitglied, das einen fünfzig Megabyte großen Export hochlädt, ist jemand, den die Organisation beschäftigt; dieselbe Erlaubnis auf einem öffentlichen Link ist ein Weg, eine Festplatte von einer Adresse aus zu füllen, die niemand kennt. Es ist eine Obergrenze *zusätzlich zu* `CHAT_MAX_UPLOAD_SIZE_MB`, nie ein Weg daran vorbei |
+| **Eine eigene Obergrenze dieser Oberfläche** | `EMBED_MAX_UPLOAD_SIZE_MB`. Auf einer öffentlichen Seite gilt standardmäßig ein Limit von 5 MiB pro Datei. Das Chatlimit gilt ebenfalls. Alle Besucher einer Seite zusammen können bis zu 100 ausstehende Dateien mit insgesamt höchstens 100 MiB hochladen. Ein stündlicher Auftrag veranlasst die Löschung von Dateien, die nach 24 Stunden noch keiner Nachricht zugeordnet sind. |
 | **Ein Limit pro Adresse und pro Besucher** | `RATE_LIMIT_EMBED_UPLOAD_PER_MINUTE`, im gemeinsamen Redis, und **beide** müssen es erlauben. Nur den Kontinuitätsschlüssel zu zählen begrenzt nichts: der Browser prägt ihn, und beliebige 32 Hex-Zeichen sind ein gültiger, sodass ein Skript ihn pro Datei variiert. Nur die Adresse zu zählen lässt einen Browser auf einer geteilten Adresse das Kontingent aller verbrauchen |
 | **Drei Dateien pro Nachricht** | Was begrenzt, wie viel vom Prompt einer Runde das Dokument eines anderen ist |
 
@@ -770,9 +778,9 @@ Vier Felder, alle optional:
 
 | Feld | Standard |
 |---|---|
-| **Page title** | der Name des Agents |
-| **Welcome message** | keine. **Markdown**, geschrieben im selben Editor wie die Platzierungsnotiz und auf der Seite als Markdown gerendert. Wird vor der ersten Frage gezeigt und nie an das Modell geschickt — eine Begrüßung in der Historie des Modells ist eine Runde, von der der Agent glaubt, er habe sie gemacht |
-| **Accent colour** | `#4f46e5`. Hell und Dunkel folgen weiterhin dem System des Besuchers |
+| **Seitentitel** (Page title) | der Name des Agents |
+| **Begrüßung** (Welcome message) | keine. **Markdown**, geschrieben im selben Editor wie die Platzierungsnotiz und auf der Seite als Markdown gerendert. Wird vor der ersten Frage gezeigt und nie an das Modell geschickt — eine Begrüßung in der Historie des Modells ist eine Runde, von der der Agent glaubt, er habe sie gemacht |
+| **Akzentfarbe** (Accent colour) | `#4f46e5`. Hell und Dunkel folgen weiterhin dem System des Besuchers |
 | **Logo** | der Avatar des Agents; oder der der Organisation, einer, den Sie hochladen, oder keiner. Was auch immer Sie wählen, die Seite zeigt **nichts** statt eines kaputten Bildes, wenn keine Datei dahinter liegt — ein Agent ohne Avatar ist der Normalfall, und ein Browser kann einen 404 nicht von einem langsamen Bild unterscheiden |
 
 Drei dieser vier sind Bilder, die diese Plattform ohnehin hält. Das vierte nimmt
@@ -875,9 +883,10 @@ in das es diktieren könnte, und bekommt 404.
 
 Ablehnungen tragen denselben `details.reason` wie die
 [Route des Eingabefelds](ml-services.md#dictation-in-chat): 400 `empty`,
-`unsupported_type` oder `too_large`, 503 `not_configured`, `provider_error` oder
-`timeout`. Anders als die Route des Eingabefelds lehnt diese eine komprimierte
-Aufnahme, deren Länge sich nicht lesen lässt, als `unsupported_type` ab
+`unsupported_type` oder `too_large`, 503 `not_configured`, `not_json`,
+`provider_error` oder `timeout`. Anders als die Route des Eingabefelds lehnt
+diese eine komprimierte Aufnahme, deren Länge sich nicht lesen lässt, als
+`unsupported_type` ab
 ([unten](#what-it-costs-and-what-bounds-it)). Alles, was das Embed selbst betrifft - unbekannt, pausiert, nicht auf
 `server`, ein Origin, den es nicht erlaubt -, ist 404. Sobald ein Widget
 zugelassen ist, trägt jede Antwort seinen Origin in
@@ -916,11 +925,14 @@ abgelehnt, mit drei Sekunden Spielraum dafür, dass der Browser nur einmal pro
 Sekunde stoppt. Standardmäßig ist eine Aufnahme rohes PCM, und ihre Länge ist
 ihre Größe - der Server zählt die Samples, also kann die Zahl nur stimmen. Wo
 das Deployment komprimiertes Audio annimmt, wird die Länge einer WebM-, Ogg-
-oder MP4-Aufnahme aus ihrem eigenen Header gelesen - der letzten Ogg-Seite, den
-Zeitstempeln der WebM-Blöcke, den Movie- oder Fragment-Headern von MP4 -, und
-eine, deren Länge sich nicht lesen lässt, wird als `unsupported_type`
-abgelehnt. Eine Byte-Grenze allein reicht nicht: Opus mit niedriger Bitrate
-bringt Stunden in den Bytes einer fünfminütigen Aufnahme unter.
+oder MP4-Aufnahme aus ihrem eigenen Header gelesen - der weitesten
+Granule-Position jedes Ogg-Streams, die Prüfsumme jeder vollständigen Seite
+geprüft, zusammengezählt, wenn Streams aneinandergehängt sind, den Zeitstempeln
+der WebM-Blöcke, dem Movie-Header, den Sample-Tabellen oder den Fragment-Headern
+von MP4 -, und eine, deren Länge sich nicht lesen lässt, wird als
+`unsupported_type` abgelehnt. Eine Byte-Grenze allein reicht nicht: Opus mit
+niedriger Bitrate bringt Stunden in den Bytes einer fünfminütigen Aufnahme
+unter.
 
 !!! danger "Der schlimmste Fall für einen geleakten oder öffentlichen Link"
 
@@ -1109,7 +1121,7 @@ Aufrufer — auf `RATE_LIMIT_RUN_PER_MINUTE`.
 Der Agent eines anderen Systems kann einem Agent über das
 [Agent2Agent-Protokoll](https://a2a-protocol.org) Aufgaben senden. Das ist für jeden
 Agent aus, bis jemand, der ihn veröffentlichen darf, auf seinem Tab
-**Availability** **Agent2Agent (A2A)** einschaltet; dort stehen die beiden Adressen
+**Verfügbarkeit** **Agent2Agent (A2A)** einschaltet; dort stehen die beiden Adressen
 für die andere Seite:
 
 - die **Agent Card** unter `/api/v1/a2a/{agent_id}/.well-known/agent-card.json`,
@@ -1284,7 +1296,7 @@ Versuch des Relays den Agenten nur einmal startet.
 
 Eingehende Anhänge teilen ein Cache-Limit von 64 MiB kodierter Daten und 1.024 Dateien pro Bot. Jede Zustellung wird atomar gespeichert; bei Erschöpfung folgt 429 mit Retry-After, bevor Dateien oder Verlauf gespeichert werden. Lesen oder Verwerfen gibt die Kapazität sofort frei. Ungelesene Dateien verfallen nach 15 Minuten; die nächste Cache-Operation gewinnt ihre Kapazität zurück. Verarbeitungsfehler entfernen ebenfalls ungenutzte Anhänge. Antworten und Rückfragen bleiben im Verlauf ihrer eigenen Eingangsnachricht, auch wenn inzwischen eine weitere eintrifft.
 
-Der Webhook speichert einen Job `process-email-delivery`, bevor er 200 zurückgibt. Der Job behält den validierten Nachrichteninhalt einschließlich Anhängen; ein API-Neustart oder abgelaufener Cache verliert dadurch keine angenommene Arbeit. Die Message-ID-Deduplizierung wird mit dem Job bestätigt; nach einem Rollback kann die Anfrage wiederholt werden. Worker prüfen Bot und Organisation erneut, serialisieren Zustellungen an denselben Gesprächspartner und zeigen fehlgeschlagene Versuche unter Admin → Background jobs. Beendete Job-Payloads unterliegen `BACKGROUND_JOB_RETENTION_DAYS`; Deployment-Administratoren können sie einsehen.
+Der Webhook speichert einen Job `process-email-delivery`, bevor er 200 zurückgibt. Der Job behält den validierten Nachrichteninhalt einschließlich Anhängen; ein API-Neustart oder abgelaufener Cache verliert dadurch keine angenommene Arbeit. Die Message-ID-Deduplizierung wird mit dem Job bestätigt; nach einem Rollback kann die Anfrage wiederholt werden. Worker prüfen Bot und Organisation erneut, serialisieren Zustellungen an denselben Gesprächspartner und zeigen fehlgeschlagene Versuche unter Admin → System → Background jobs. Beendete Job-Payloads unterliegen `BACKGROUND_JOB_RETENTION_DAYS`; Deployment-Administratoren können sie einsehen.
 
 SMS- und iMessage-Webhooks speichern einen Job `process-channel-delivery`, bevor eine gültige Nachricht bestätigt wird. Payload und Message-ID-Beleg gehören zu einer Datenbanktransaktion; ein Rollback erlaubt Wiederholung und API-Neustarts erhalten angenommene Arbeit. Worker prüfen Organisation, Plattform und Aktivität des Bots erneut und ordnen Zahlenantworten aktuellen Rückfragen zu; abgelaufene SMS-Identitäten können alte Anfragen nicht genehmigen. Zustellungspayloads unterliegen der Aufbewahrung für Hintergrundjobs und sind für Deployment-Administratoren sichtbar.
 
@@ -1331,14 +1343,14 @@ Eingehende `references` müssen eine Liste von Zeichenketten ohne CR oder LF sei
        Credentials* **zuerst** in die Einstellungen des Bots ein, und setzen Sie
        dann Slacks *Request URL* auf
        `https://your-api.example.com/api/v1/slack/BOT_ID/events` — die Bot-ID
-       steht in seiner Zeile unter **Channels**.
+       steht in seiner Zeile unter **Kanäle** (Channels).
 7. **App Home → Messages Tab**: aktivieren Sie ihn und haken Sie *Allow users to
    send Slash commands and messages from the messages tab* an. Ohne das
    verbirgt Slack das Nachrichtenfeld des Bots, und eine Direktnachricht ist
    unmöglich.
 8. Veröffentlichen Sie den Agent und binden Sie ihn dann: Builder → der Agent →
-   **Availability** → der Bot, oder **Channels** → die Zeile des Bots →
-   **Bind agent**.
+   **Verfügbarkeit** → der Bot, oder **Kanäle** → die Zeile des Bots →
+   **Agent binden** (Bind agent).
 9. Laden Sie den Bot in einen Channel ein — `/invite @your-bot` — und erwähnen Sie
    ihn.
 
@@ -1531,8 +1543,8 @@ Zugriff, den er hatte.
 !!! info "Ein Bot, der nichts beantwortet: was gemeldet wird und was nicht"
 
     Die Verbindung schon. Ein Polling-Bot, dessen Stream sich nicht geöffnet hat
-    oder immer wieder scheitert, trägt in seiner Zeile unter **Channels** ein
-    Abzeichen **Not connected**, mit dem Grund darauf - der Supervisor weiß es,
+    oder immer wieder scheitert, trägt in seiner Zeile unter **Kanäle** ein
+    Abzeichen **Nicht verbunden** (Not connected), mit dem Grund darauf - der Supervisor weiß es,
     und bis #1351 schrieb er das in das Container-Log und sonst nirgendwohin.
 
     Der Rest ist weiterhin still, und das ist die Reihenfolge, in der man es
@@ -1687,7 +1699,7 @@ kann.
 1. In Mattermost: *Integrations → Bot Accounts → Add Bot Account*. Kopieren Sie
    das Token, das es einmal zeigt — das ist das **Bot-Token**.
 2. Registrieren Sie es: **Channels → Add channel**, Plattform `mattermost`, fügen Sie
-   das Token ein und setzen Sie **Server URL** auf Ihr Mattermost, z. B.
+   das Token ein und setzen Sie **Server-URL** (Server URL) auf Ihr Mattermost, z. B.
    `https://mattermost.acme.internal` oder `http://mattermost:8065` innerhalb von
    Compose. Lassen Sie das Webhook-Token leer.
 3. Fügen Sie den Bot dem **Team** hinzu, was *Integrations → Bot Accounts* nicht
@@ -1804,8 +1816,7 @@ connections to* ein.
 Ein Slash Command fragt den Agent dort, wo er eingegeben wurde, wie `/agent` in
 Slack. In Mattermost: *Integrations → Slash Commands → Add Slash Command*:
 Auslösewort `agent`, Methode `POST` und die Request URL, die die Einstellungen des
-Bots zeigen. Mattermost zeigt dann ein Token; das gehört in das Feld **Slash
-command token** des Bots. Jede Anfrage trägt es, und ein Bot ohne Token lehnt alle
+Bots zeigen. Mattermost zeigt dann ein Token; das gehört in das Feld **Token des Slash Commands** (Slash command token) des Bots. Jede Anfrage trägt es, und ein Bot ohne Token lehnt alle
 ab.
 
 ## Microsoft Teams { #microsoft-teams }
@@ -1862,7 +1873,7 @@ stattdessen, weil Teams dort keine Datei von einem Bot annimmt. Ein Diagramm wir
 die Nachricht gezeichnet.
 
 **Eine Routine kann ihre Antwort in Teams posten.** Jede Unterhaltung, in der der
-Bot ist, wird gemerkt. Unter **Also post the answer to Teams** nennt eine Routine
+Bot ist, wird gemerkt. Unter **Antwort auch in Teams posten** (Also post the answer to Teams) nennt eine Routine
 einen Team-Channel, in dem der eigene Bot ihres Agents ist, oder einen Gruppenchat,
 in dem dieser Bot ist und in dem Teams Sie führt. Die Antwort jeder Ausführung postet der Bot
 dann dort als neue Nachricht, unter dem Namen der Routine, ohne dass jemand ihn
@@ -2608,10 +2619,100 @@ steht unter [Datenschutz](data-protection.md#whatsapp-customers).
     wartet, bleibt geparkt, und der Kunde erhält dazu keine Nachricht. Entscheiden
     oder brechen Sie ihn in der Konsole ab.
 
+## Feishu und Lark { #feishu }
+
+Ein Feishu- oder Lark-Bot ist eine **selbst erstellte App** (Self-built App) in einer
+**Edition**: **Feishu** (`cn`, `open.feishu.cn`) oder **Lark** (`intl`,
+`open.larksuite.com`). Beide laufen mit derselben API auf verschiedenen Hosts und
+teilen nie eine App. Die Edition wird deshalb bei der Registrierung des Bots gewählt
+und lässt sich danach nicht ändern: Ein Bot für die andere Edition ist ein neuer Bot.
+Jeder Aufruf geht an den Host der eigenen Edition des Bots und wird nie bei der
+anderen wiederholt. Antworten gehen immer über die Open API. Neue Bots nutzen
+standardmäßig **WebSocket**. Bestehende Webhook-Bots bleiben unverändert.
+
+1. Legen Sie in der Entwicklerkonsole Ihrer Edition ([Feishu](https://open.feishu.cn/app)
+   oder [Lark](https://open.larksuite.com/app)) eine **Custom App** an und aktivieren
+   Sie deren **Bot**-Funktion. Kopieren Sie **App ID** und **App Secret** aus
+   *Credentials & Basic Info*.
+2. Wählen Sie unter **Channels → Add channel** `feishu`, Edition und Verbindungsart.
+   Geben Sie App ID, App Secret und **Mandantenschlüssel** ein. Eine andere App, Edition
+   oder ein anderer Mandant braucht einen neuen Bot mit neuer Bindung. Die
+   [CLI](commands.md) fragt die Geheimnisse verdeckt ab.
+3. **WebSocket:** Speichern Sie den Bot und erlauben Sie ausgehendes HTTPS und WSS auf
+   Port 443. Wählen Sie nach dem Verbindungsaufbau unter *Events & Callbacks* für
+   Ereignisse und Rückrufe jeweils die dauerhafte Verbindung. Eine öffentliche URL entfällt.
+   **Webhook:** Geben Sie vor dem Speichern zusätzlich **Encrypt Key** und
+   **Verification Token** aus *Encryption Strategy* ein. Verwenden Sie dieselbe öffentliche
+   HTTPS-URL (`/api/v1/feishu/{bot_id}/events`) für beide Abonnements.
+4. Abonnieren Sie **Receive message** (`im.message.receive_v1`) unter Ereignissen und
+   **Card interaction** (`card.action.trigger`) unter Rückrufen.
+5. Erteilen Sie die folgenden Scopes und **veröffentlichen** Sie dann eine Version der
+   App. Eine Änderung wirkt erst nach der Veröffentlichung.
+
+| Scope | Wozu |
+|---|---|
+| `im:message.p2p_msg:readonly` | Nachrichten empfangen, die im Privatchat an den Bot gehen |
+| `im:message.group_at_msg:readonly` | Gruppennachrichten empfangen, die den Bot erwähnen |
+| `im:message:send_as_bot` | Nachrichten senden und beantworten sowie die Antwortkarte aktualisieren |
+| `im:message:readonly` | Ein Bild oder eine Datei herunterladen, die jemand gesendet hat |
+| `im:resource` | Ein Bild oder eine Datei hochladen, die der Agent sendet |
+
+Für Text sind die letzten beiden Rechte optional. Beim Wechsel zu WebSocket werden
+die Webhook-Geheimnisse gelöscht. Bei der Rückkehr müssen Sie beide erneut eingeben.
+Aktualisieren Sie beide Abonnements und veröffentlichen Sie die Änderungen. Alte
+Freigabeschaltflächen und ausstehende Aufträge werden ungültig. WebSocket authentifiziert
+die Verbindung und prüft Bot, App und Mandant. Nur bei Webhooks prüft bei beiden Abonnements die
+verschlüsselte Adressprüfung das Token und gibt nur die Challenge zurück. Für Ereignisse
+prüft der Dienst zuerst die Signatur der Originaldaten und ein Zeitfenster von fünf
+Minuten. Nach dem Entschlüsseln prüft er Token, App ID und Mandant. Klartext und
+unsignierte Ereignisse lösen keine Arbeit aus.
+
+**Verbindung prüfen.** Binden Sie einen veröffentlichten Agenten. `channel-feishu-check
+--bot-id UUID` prüft nur die lokale Konfiguration, ohne etwas zu senden oder die
+Verbindung zu bestätigen. Kontrollieren Sie beide Abonnements in der Entwicklerkonsole.
+Senden Sie privat `/link` und schließen Sie die Kontoverknüpfung ab. Testen Sie je
+Edition eine private Nachricht, eine direkte Erwähnung in der Gruppe, eine Antwort im
+selben Thread, eine Freigabe und eine Datei.
+
+Ein aktiver Socket bestätigt die Verbindung, nicht die Zustellung. Wenn Nachrichten
+ausbleiben, suchen Sie in den API-Protokollen nach `feishu_socket_event_refused`.
+Prüfen Sie bei einem abweichenden Abonnement Edition, App-ID und Mandant des Bots,
+bei ungültigen Daten das Ereignisformat. Ein mit einer anderen App verknüpftes Konto
+zählt für diesen Bot nicht.
+
+**Wessen Berechtigungen gelten?** Mitglieder mit verknüpftem Konto handeln in
+ihrem eigenen Namen. Im privaten Chat ist die Verknüpfung Pflicht. Mit der
+Standardrichtlinie `open` können auch Personen ohne verknüpftes Konto den Bot
+in einer Gruppe erwähnen. Der Lauf verwendet die Rolle der Person, die den
+Agenten mit dem Bot verbunden hat, und erfasst das Chatkonto des Absenders
+separat. Soll die Verknüpfung auch in Gruppen Pflicht sein, aktivieren Sie
+`require_link` oder wählen Sie `jwt_linked` in der Zugriffsrichtlinie des Bots.
+
+Nur Menschen können Nachrichten auslösen. Die Identität besteht aus Organisation,
+Edition, App, Mandant und `open_id`, nie aus dem Anzeigenamen. Private Chats und
+Gruppen-Threads sind getrennt. Eine Erwähnung aller reicht nicht aus. Antworten, Anhänge
+und Fortsetzungen gehen an die ursprüngliche Thread-Wurzel. Fehlt diese oder scheitert
+die Zustellung, geht nichts an den Hauptchat.
+
+**Karten und Dateien.** Der Bot liest Text, formatierten Text, Bilder, Dateien, Videos
+und Sprachnachrichten. Er aktualisiert die Antwortkarte und setzt lange Antworten im
+selben Gespräch fort. Bilder über 10 MB gehen als Dateien, Dateien über 30 MB werden nur
+genannt. Verlauf, Mitgliederlisten und Reaktionen sind nicht verfügbar.
+
+Die Nachrichten-ID verhindert doppelte Nachrichten, die Ereignis-ID doppelte Klicks. Ein
+Klick erfordert den aktuellen Kartenbeleg und die Rechte des verknüpften Mitglieds.
+Ersetzte Karten oder Karten ohne bestätigten Beleg erlauben keine Entscheidung. Bei
+unklarer Zustellung hilft die Konsole.
+
+**Wechsel oder Stopp.** Ändern Sie nur das betroffene App Secret, den Encrypt Key oder
+das Verification Token und passen Sie die App an. Alte Aufträge und Karten verlieren
+ihre Berechtigung. Bitten Sie um erneutes Senden und prüfen Sie offene Freigaben in der
+Konsole. Zum Stoppen pausieren Sie den Bot und entfernen beide Abonnements.
+
 ## Ein Bot, der nicht starten kann, hört auf, statt es erneut zu versuchen { #a-bot-that-cannot-start-stops-rather-than-retrying }
 
 Telegram-Polling, Slack Socket Mode, der Mattermost-Event-Stream, das
-Discord-Gateway und der Matrix-Sync laufen alle unter einem Supervisor, der eine abgerissene Session neu verbindet. Ein fehlender
+Discord-Gateway, der Feishu-/Lark-WebSocket und der Matrix-Sync laufen alle unter einem Supervisor, der eine abgerissene Session neu verbindet. Ein fehlender
 oder zurückgewiesener Konfigurationswert ist keine abgerissene Session, und der
 Supervisor behandelt ihn anders: er vermerkt den Bot mit dem Grund als
 ausgefallen, protokolliert einmal und hört auf. Nichts, was er tut, würde die
@@ -2669,7 +2770,7 @@ Eine Freigabe liest sich als Bitte des Agents, in seiner eigenen Stimme: was er 
 will und das eine Argument, das sagt, worum es geht — *I need your approval to
 **search in Notion**: “what's new in releases”*. Ein Tool von einem MCP-Server wird
 mit seinem Dienst und seiner Aktion benannt statt mit seiner Kennung samt Präfix,
-und die übrigen Argumente bleiben in **Approvals** in der Konsole, wo dieselbe
+und die übrigen Argumente bleiben in **Freigaben** (Approvals) in der Konsole, wo dieselbe
 Anfrage mit dieser einen Zeile beginnt und den Rest hinter **Details** faltet.
 
 Ein Druck handelt als die Person, die gedrückt hat, über ihr verknüpftes Konto:
@@ -2696,7 +2797,7 @@ Konsolenkonto: die Person, für die der Run handelt, oder wer den Agent bearbeit
 
 ### Außerhalb des Chats entschieden { #decided-outside-the-chat }
 
-Eine im Chat gestellte Anfrage lässt sich auch in den **Approvals** der Konsole,
+Eine im Chat gestellte Anfrage lässt sich auch in den **Freigaben** der Konsole,
 im Web-Chat oder über die HTTP-API entscheiden. Tut das eine Person und ist damit
 das Letzte erledigt, worauf der Run wartet, setzt der Server den Run als sie fort
 und postet die Antwort in den Chat, in dem gefragt wurde. Die Konsole sagt das,
@@ -2731,7 +2832,7 @@ begonnen hat, seine Zugriffsrichtlinie der fragenden Person jetzt den Zugang
 verweigert, die entscheidende Person Freigaben nicht mehr entscheiden darf, der Bot
 vom Agenten entfernt wurde oder der Agent nicht mehr gebaut werden kann. Der Chat
 erfährt es einmal: „That was decided outside the chat, but the run could not
-continue." **Resume** auf der Seite des Runs funktioniert weiterhin, bis etwa eine
+continue." **Fortsetzen** (Resume) auf der Seite des Runs funktioniert weiterhin, bis etwa eine
 Stunde nach der letzten Entscheidung. Es läuft
 wie bisher, ohne die Raumprüfung, und postet die Antwort nur in einen Chat, der
 die fragende Person noch zulässt. Eine Mitgliedschaftsprüfung, die die Plattform
@@ -2749,11 +2850,11 @@ ausgeführt. Bot, Chat-Sitzung und Zugriffsrichtlinie werden vor dem Senden erne
 geprüft. Ein Ziel mit widerrufenem Zugriff erhält nichts. Plattformen ohne
 idempotentes Senden können ein Duplikat anzeigen, wenn die Nachricht ankam, aber
 ihre Bestätigung verloren ging. Ausgeschöpfte Versuche stehen unter
-**Admin → Background jobs** (`deliver-channel-handback`).
+**Admin → System → Background jobs** (`deliver-channel-handback`).
 
 ### Routine-Antworten in einem privaten Chat { #routine-answers-in-a-private-chat }
 
-Öffnet eine Routine, die in einem privaten Chat auf Telegram, Slack, Mattermost, Teams, Google Chat, Discord oder Matrix angelegt wurde, für jeden Lauf einen neuen Chat (`chat_mode=per_run`), postet der Bot die Antwort jedes Laufs auch in den Chat, in dem sie angelegt wurde, damit die Person sie dort liest, wo sie danach gefragt hat. Der ganze Lauf bleibt in seinem eigenen Chat in der Konsole.
+Öffnet eine Routine, die in einem privaten Chat auf Telegram, Slack, Mattermost, Teams, Google Chat, Discord, Matrix oder Zalo angelegt wurde, für jeden Lauf einen neuen Chat (`chat_mode=per_run`), postet der Bot die Antwort jedes Laufs auch in den Chat, in dem sie angelegt wurde, damit die Person sie dort liest, wo sie danach gefragt hat. Der ganze Lauf bleibt in seinem eigenen Chat in der Konsole.
 
 Für die Antwort einer Routine im privaten Chat gibt es einen dauerhaft erfassten Sendeversuch. Stoppt der Worker oder bestätigt die Plattform die Annahme nicht, gilt die Zustellung als nicht verfügbar; sie wird nicht automatisch wiederholt. Die vollständige Antwort bleibt in der Konsole. So werden doppelte Nachrichten nach einem ungewissen Versand vermieden.
 
@@ -2828,8 +2929,10 @@ Oberfläche, damit Unterschiede zwischen Konsole und Mattermost sichtbar bleiben
 antwortet in der Sprache, in der er gefragt wird. Was der Bot um diese Antwort
 herum ergänzt - die Bewertungskarte und ihr Kommentarformular, `/help` und die
 anderen Befehle, die Einladung zum Verknüpfen, die Antwort auf eine leere
-Antwort - folgt der Sprache, die das verknüpfte Mitglied für die Konsole gewählt
-hat. Französisch ist übersetzt; ein noch nicht übersetzter Satz bleibt Englisch.
+Antwort und was die Nachricht anzeigt, während der Agent arbeitet ("Searching
+the web…", "Preparing the answer…", Slacks "is thinking…", Discords "On it.") -
+folgt der Sprache, die das verknüpfte Mitglied für die Konsole gewählt hat.
+Französisch, Bulgarisch, Italienisch und Rumänisch sind übersetzt; ein noch nicht übersetzter Satz bleibt Englisch.
 Wer nicht verknüpft ist, erhält Englisch, außer auf Discord, wo das
 Bewertungsformular der Sprache des Discord-Clients folgt. Das Befehlsmenü von
 Telegram und das Teams-App-Paket werden einmal pro Bot festgelegt und bleiben
@@ -2857,7 +2960,7 @@ Englisch.
 
     Discord-Slash- und Nachrichtenkontextbefehle nutzen ebenfalls die dauerhafte Aufnahme. Zugangsdaten für verzögerte Antworten sind im Organisations-Vault verschlüsselt, werden mit Anhang-Handles rotiert und nur während des Routings wiederhergestellt. Angeforderte Antwortdateien werden vor dem Abschluss-Snapshot unter Quote und Aufbewahrung der generierten Organisationsdateien gespeichert; die Wiederherstellung wiederholt keine Tools. Leere Abschlussantworten verwenden einen Statushinweis statt interner Fehler. Eine Stoppanforderung wird vor ihrer Bestätigung bestätigt und bevorzugt die laufende Hauptaufgabe des Absenders gegenüber einer neueren abgeschlossenen Nebenfrage. Der Thread-Import schließt `/btw`-Fragen aus.
 
-- **Der Absender kann während eines Laufs Kontext ergänzen.** Vor der nächsten Modellanfrage übernimmt der Worker bis zu acht wartende Textergänzungen derselben Person im selben Thread. Zugriff und Eingabe-Guardrails werden erneut geprüft. Andere Personen, Dateien, andere Befehle und zu spät eingegangene Ergänzungen bleiben für eine eigene Runde in der Warteschlange. Nur an den Bot gerichtete Nachrichten werden übernommen, auch über Worker-Grenzen hinweg. `/status` und `/stop` (auch `status` und `stop`) betreffen nur den letzten eigenen Hauptlauf in diesem Thread. Stop wirkt vor der nächsten Modellanfrage; eine laufende Aktion kann noch enden. `/btw` verwendet einen unabhängigen Job und läuft immer ohne Werkzeuge, auch wenn ein anderer Worker die Hauptrunde ausführt.
+- **Der Absender kann während eines Laufs Kontext ergänzen.** Vor der nächsten Modellanfrage übernimmt der Worker bis zu acht wartende Textergänzungen derselben Person im selben Thread. Zugriff und Eingabe-Guardrails werden erneut geprüft. Der Chat und der Lauf unter **Aktivität** zeigen die Ergänzung dort, wo der Agent sie gelesen hat, mit dem Namen des Mitglieds oder des Chat-Kontos, das sie gesendet hat. Andere Personen, Dateien, andere Befehle und zu spät eingegangene Ergänzungen bleiben für eine eigene Runde in der Warteschlange. Nur an den Bot gerichtete Nachrichten werden übernommen, auch über Worker-Grenzen hinweg. `/status` und `/stop` (auch `status` und `stop`) betreffen nur den letzten eigenen Hauptlauf in diesem Thread. Stop wirkt vor der nächsten Modellanfrage; eine laufende Aktion kann noch enden. `/btw` verwendet einen unabhängigen Job und läuft immer ohne Werkzeuge, auch wenn ein anderer Worker die Hauptrunde ausführt.
 
 - **Ein Button, der einen Lauf fortsetzt, wartet, bis er an der Reihe ist.** Ein Druck auf Approve, Reject oder eine Antwort wird sofort bestätigt; der Lauf setzt dann in derselben Warteschlange wie die Nachrichten des Threads fort: nach einem dort bereits laufenden Zug und vor Nachrichten, die während der Fortsetzung gesendet werden. Diese warten, statt abgelehnt zu werden, weil der Workspace der Unterhaltung belegt ist. Eine Auswahl bei einer Mehrfachauswahlfrage setzt nichts fort und wird sofort übernommen. Ein Lauf, der während der Vorbereitung abgelehnt wird, wird sofort als fehlgeschlagen erfasst und blockiert den nächsten Zug des Threads nicht.
 
@@ -2878,8 +2981,8 @@ Die Diagnose persönlicher Dienste umfasst MCP-Bindungen und native Produkte wie
     dieser Bindungen trägt ihre eigenen Instruktionen, ihre eigenen
     Channel-Abfragen und ihren eigenen Workspace-Scope.
 
-    Binden oder lösen Sie einen Agent im Tab **Availability** des Agents oder in
-    der Zeile des Bots unter **Channels**. Channels bietet nur Agents an, die Sie
+    Binden oder lösen Sie einen Agent im Tab **Verfügbarkeit** des Agents oder in
+    der Zeile des Bots unter **Kanäle**. Channels bietet nur Agents an, die Sie
     veröffentlichen dürfen (`agents:publish` auf diesem Agent), und bindet in der
     Standardumgebung des Agents; Umgebung, Pause, Abfragen und Instruktionen
     bleiben im Tab Availability. Eine Zeile zeigt einen Agent, den Sie nicht
@@ -2910,13 +3013,13 @@ Die Diagnose persönlicher Dienste umfasst MCP-Bindungen und native Produkte wie
     Bildunterschrift bleibt eine Nachricht, denn das ist es, was jemand geschickt
     hat.
 
-    Das Formular jedes Bots unter **Channels** bietet drei Antworten. **Inherit**,
+    Das Formular jedes Bots unter **Kanäle** bietet drei Antworten. **Erben** (Inherit),
     die Voreinstellung, nimmt Provider und Modell des Agents, den der Bot bedient,
     dann die der Organisation, und die Sprache des Agents, dann die der
     Organisation ([die Reihenfolge](ml-services.md#which-engine-a-recording-reaches)).
-    **Choose** nennt das eigene Paar des Bots - einen Provider und eines seiner
+    **Auswählen** (Choose) nennt das eigene Paar des Bots - einen Provider und eines seiner
     Modelle, aus `app/core/catalog/speech_to_text_models.json` - und den
-    Vault-Schlüssel, mit dem es gesendet wird. **Off** transkribiert nie, was
+    Vault-Schlüssel, mit dem es gesendet wird. **Aus** (Off) transkribiert nie, was
     immer der Agent oder die Organisation sagen. Neben der Auswahl nennt
     Inherit, worauf es sich auflöst, welche der beiden Stellen es gewählt hat und
     ob diese Ebene noch einen Schlüssel braucht.
@@ -3105,6 +3208,12 @@ Die Diagnose persönlicher Dienste umfasst MCP-Bindungen und native Produkte wie
     Nachtrag: die Runde zeigt auf das Chat-Konto, und das Konto gewinnt eine
     Person.
 
+    **Der Chat nennt bei jeder Nachricht, wer sie geschrieben hat.** Ein Mitglied
+    wird genannt, wenn der Run es vermerkt hat oder, bei einem Beitrag ohne Run,
+    wenn das Konto mit einem aktiven Mitglied der Organisation verknüpft ist. Jedes
+    andere Konto behält den Namen, den sein Inhaber eingetragen hat, mit dem Hinweis
+    **Unbestätigt**. „Sie“ steht nur über Ihren eigenen Nachrichten.
+
     **Die `/chat`-Liste lässt Kanal-Threads standardmäßig weg.** `GET /conversations` nimmt `hide_channels` an, standardmäßig wahr, damit sich die Seitenleiste nicht mit Threads füllt, in denen ein Bot antwortet; sie öffnen sich weiter über ihren Link, und `hide_channels=false` listet sie wieder auf.
 
     **Sprechen ist ein Anspruch; die Plattform entscheidet, ob er noch gilt.** Der
@@ -3208,7 +3317,7 @@ Die Diagnose persönlicher Dienste umfasst MCP-Bindungen und native Produkte wie
   Token, und nur sein Besitzer kann ihn stoppen.
 - **Channel-Kontext wird bei jedem Run automatisch ergänzt.** Runs aus Mattermost, Slack, Teams und Telegram erhalten Name, Zweck, Thema, Sichtbarkeit, gemeldete Mitgliederzahl und eine begrenzte sichtbare Mitgliederliste, auch bei bestehenden oder geleerten Bindungs-Prompts. `{channel_members}` benennt die Liste; `{member_list}` bleibt ein Alias. Weitere Platzhalter sind `{channel_name}`, `{channel_purpose}`, `{channel_topic}`, `{channel_visibility}` und `{member_count}`.
 
-    Jede Quelle wird einmal pro Run abgefragt, ohne Cache zwischen Runden: höchstens 50 sichtbare Mitglieder und 2000 Zeichen pro Wert. Telegram liefert Administratoren, nicht alle Mitglieder. Jede Quelle hat fünf Sekunden Zeit; nicht verfügbare Werte bleiben unbekannt. Werte werden abgeflacht und als nicht vertrauenswürdige Gesprächsdaten außerhalb der Systemanweisungen übergeben. Slack liefert Mitglieder-IDs ohne einzelne Profilabfragen. Der editierbare Bindungstext ergänzt diesen Laufzeitkontext.
+    Jede Quelle wird einmal pro Run abgefragt, ohne Cache zwischen Runden: höchstens 50 sichtbare Mitglieder und 2000 Zeichen pro Wert. Telegram liefert Administratoren, nicht alle Mitglieder. Jede Quelle hat fünf Sekunden Zeit; nicht verfügbare Werte bleiben unbekannt. Werte werden abgeflacht und als Information ohne Autorität außerhalb der Systemanweisungen übergeben; ein Platzhalter im Bindungstext bleibt, wie er geschrieben ist, und verweist auf diesen Wert ([Autorität von Anweisungen](security.md#instruction-authority)). Slack liefert Mitglieder-IDs ohne einzelne Profilabfragen. Der editierbare Bindungstext ergänzt diesen Laufzeitkontext.
 
 - **Wählen Sie, ob Gruppen-Erwähnungen einen Run starten.** *Auf Gruppen-Erwähnungen antworten* ist beim Erstellen und Bearbeiten eines Bots standardmäßig aus. Direkte Aufrufe funktionieren weiterhin. Eingeschaltet reagiert der Bot auch auf Mattermost `@all`, `@here` und `@channel`, native Slack-Gruppen-Erwähnungen und strukturierte Teams-Kanal- oder Team-Erwähnungen. Identität, Zugriff und Ratenlimits gelten weiterhin. Codebeispiele und Erwähnungen anderer Personen reichen nicht aus.
 
@@ -3362,11 +3471,17 @@ markiert einen Schritt, der einfach funktioniert hat, also bedeutet eine Markier
 das, was sie sagt.
 
 Sobald die Runde geantwortet hat, **faltet sich die Arbeit über der Antwort in eine
-Zeile** — *Worked for 12s · 3 steps* —, hinter der das Nachdenken, die Aufrufe und
-die kurze Erzählung dazwischen liegen, einen Klick entfernt. Die Dauer ist die des
-Runs, von seinem Start bis zu seinem Ende, sie schließt also das Warten auf eine
-Freigabe ein. Solange die Runde noch arbeitet, steht an derselben Stelle *Working
-for 5s…*, über das ein Licht wandert.
+Zeile**, hinter der das Nachdenken, die Aufrufe und die kurze Erzählung dazwischen
+liegen, einen Klick entfernt. Die Zeile sagt, was die Arbeit hinterlassen hat:
+*Published Bill splitter in 35s · 4 steps* für eine App, *Wrote notes.md* für eine
+Datei, *Made an image* für ein Bild. Arbeit, die nichts hinterlassen hat, sagt, wie
+lange sie gedauert hat: *Worked for 12s · 3 steps*. Die Dauer ist die des Runs, von
+seinem Start bis zu seinem Ende, sie schließt also das Warten auf eine Freigabe ein.
+
+Solange die Runde noch arbeitet, steht an derselben Stelle eine einzige lebendige
+Zeile: der Schritt, der gerade läuft, in einfachen Worten, etwa *Reading notes.md*,
+mit einem wandernden Licht und den Sekunden daneben. Sie wechselt mit jedem Schritt,
+statt zu einer Liste anzuwachsen.
 
 Was nie gefaltet wird, bleibt auf der Seite:
 die drei Arten von Läufen oben, eine Frage, die der Agent gestellt hat, was die
@@ -3891,12 +4006,12 @@ Der automatische Channel-Kontext enthält Name, Zweck und eine begrenzte sichtba
 
 ## Ein Bot, dessen Nachrichten einen Workflow starten { #a-bot-whose-messages-start-a-workflow }
 
-Ein Workflow mit einem Trigger **Channel message** übernimmt die Nachrichten eines
+Ein Workflow mit einem Trigger **Kanalnachricht** (Channel message) übernimmt die Nachrichten eines
 Bots an Stelle seines Agenten. Ihn erreichen nur die Nachrichten, die der Agent
 beantwortet hätte, und davon nur die, die zum Filter des Triggers passen: Eine
 Nachricht, die einen anderen Agenten per `@handle` nennt, geht weiterhin dorthin,
 und eine, die der Filter auslässt, beantwortet der Agent des Bots wie bisher. Der
-Workflow antwortet mit seinem eigenen Schritt **Send a message** im Thread der
+Workflow antwortet mit seinem eigenen Schritt **Nachricht senden** (Send a message) im Thread der
 Nachricht. Siehe [Über eine Kanalnachricht](workflows.md#from-a-channel-message).
 
 ## Auswählen { #choosing }
@@ -3905,7 +4020,7 @@ Nachricht. Siehe [Über eine Kanalnachricht](workflows.md#from-a-channel-message
 flowchart TD
     A{a site of your own?} -->|no| L{a link will do?}
     L -->|yes| H[a hosted page]
-    L -->|no| T[Slack, Teams, Telegram, Mattermost, Discord or WhatsApp]
+    L -->|no| T[Slack, Teams, Telegram, Mattermost, Discord, WhatsApp or Feishu]
     A -->|yes| U{your own interface?}
     U -->|yes| WS[the raw WebSocket]
     U -->|no| P{visitors signed in to your product?}
@@ -3918,7 +4033,7 @@ flowchart TD
 - Innerhalb Ihres Produkts, pro Nutzer → **Widget, `jwt`-Modus**.
 - Ganz eigene Oberfläche → **WebSocket**.
 - Keine eigene Website, und ein Link genügt → **eine gehostete Seite**.
-- Wo das Team ohnehin spricht → **Slack, Teams, Telegram, Mattermost, Discord oder WhatsApp**.
+- Wo das Team ohnehin spricht → **Slack, Teams, Telegram, Mattermost, Discord, WhatsApp oder Feishu / Lark**.
 - Ein ganz anderes System → die REST-API (`POST /api/v1/agents/{id}/run`).
 
 !!! success "Die ersten vier sind ein Objekt"
@@ -3931,10 +4046,11 @@ flowchart TD
 ## Zusammenfassung { #recap }
 
 - **Ein Runner hinter jeder Oberfläche.** Der Web-Chat, eine gehostete Seite, ein
-  Widget, die API, Slack, Teams, Telegram, Mattermost, Discord und WhatsApp erreichen alle denselben Code,
+  Widget, die API, Slack, Teams, Telegram, Mattermost, Discord, WhatsApp und Feishu / Lark erreichen alle denselben Code,
   sodass Governance nichts ist, woran ein Aufrufer vorbeirouten kann.
-- Ein Bot antwortet als **ein Agent**, und eine Erwähnung läuft als **der
-  Absender** — nie als der Bot.
+- Ein Bot antwortet als **ein Agent**. Bei einer Erwähnung in einer Gruppe
+  gilt die Rolle des verknüpften Mitglieds. Ist der Absender ohne verknüpftes
+  Konto zugelassen, gilt die Rolle der Person, die die Bindung erstellt hat.
 - Was ein **Fremder** darf, darf er in einem bestimmten Takt: die öffentlichen
   Oberflächen tragen Limits pro Aufrufer und pro Adresse, gezählt in Redis.
 - Aufgezeichnet wird, **was die Person geschrieben hat**, und nicht der Prompt, der
@@ -4008,6 +4124,29 @@ noch Agentenbindung. Die Registrierung bleibt eine separate, explizite Aktion
 mit `channel-webhook-register`; macOS-Rechte und Private API bleiben unverändert.
 
 
+## Zalo { #zalo }
+
+Ein Zalo-Bot läuft auf der offiziellen [Zalo Bot Platform](https://bot.zapps.me/docs/) und antwortet in Einzelchats. Zalo führt Gruppenchats als Beta, deshalb wird eine Nachricht aus einer Gruppe ignoriert.
+
+1. Öffnen Sie in der Zalo-App das offizielle Konto **Zalo Bot Manager** und wählen Sie **Tạo bot**. Der Name des Bots muss mit `Bot` beginnen. Zalo sendet Ihnen das Token in Zalo.
+2. Registrieren Sie den Bot: **Kanäle → Kanal hinzufügen**, Plattform **Zalo**, und fügen Sie das Token ein. Es wird im Vault versiegelt.
+3. Veröffentlichen Sie den Agenten und binden Sie ihn unter **Kanäle → Agent binden** oder im Tab **Verfügbarkeit** des Agenten an den Bot.
+4. Bearbeiten Sie den Kanal und wählen Sie **Zalo-Webhook registrieren**. Im Terminal erledigt `uv run agenticos cmd channel-webhook-register --bot-id <uuid>` dasselbe.
+
+**Registrieren Sie nach einem Token-Wechsel erneut.** Ein neues Token ersetzt das Webhook-Geheimnis, sodass der Bot, zu dem das alte Token gehörte, keine Nachrichten mehr zustellen kann.
+
+Zalo prüft die Adresse sofort bei der Registrierung, und die Konsole zeigt den Grund, wenn das fehlschlägt. Zalo ruft `/api/v1/zalo/{bot_id}/webhook` unter dem Ursprung aus `PUBLIC_BASE_URL` mit dem User-Agent `Java/<version>` auf: Eine Firewall oder ein CDN, das ihn blockiert (`webhook.http.403`), muss ihn durchlassen. Jede Anfrage trägt das eigene Geheimnis des Bots in `X-Bot-Api-Secret-Token`; es wird geprüft, bevor der Body gelesen wird.
+
+**Wer spricht**, ist die Zalo-Benutzer-ID des Absenders. Um den Bot als AgenticOS-Mitglied zu nutzen, senden Sie `/link` und bestätigen Sie in der Konsole.
+
+**Wie Antworten aussehen.** Zalo kann eine gesendete Nachricht nicht bearbeiten, deshalb zeigt der Bot an, dass er schreibt, und antwortet dann vollständig. Eine Antwort über 2.000 Zeichen wird geteilt. Fett, kursiv, Überschriften, Listen und Zitate werden dargestellt; eine Tabelle wird zu einfachen Zeilen, und ein Link wird ausgeschrieben.
+
+**Freigaben und Fragen sind nummeriert.** Zalo hat keine Schaltflächen: Antworten Sie nur mit der angezeigten Nummer.
+
+**Dateien.** Der Agent liest Fotos, Dateien und Sprachnachrichten, die jemand sendet, bis zum Upload-Limit; Sticker werden ignoriert. Er sendet Fotos bis 10 MB sowie gängige Dokumente, Archive, Bilder, Audio und Video bis 50 MB.
+
+**Die Grenzen setzt Zalo.** Der Tarif begrenzt, wie viele Nachrichten ein Bot im Monat sendet und wie viele Personen er bedient; jeder Teil einer geteilten Antwort, jede Datei und jede Rückfrage zählt. Ist das Kontingent verbraucht, lehnt Zalo die Antwort ab; sie bleibt in der Konsole.
+
 ## Älterer Verlauf und authentifizierte Vorschauen { #history-pages-and-live-views }
 
 `read_channel_history` unterstützt `query` (wörtlicher Text), `author_id`, `after` und `before` (ISO-Zeitstempel mit Zeitzone). Die Zeitgrenzen sind exklusiv. Mit `cursor="start"` beginnt die Seitennavigation ohne Filter; der zurückgegebene Cursor wird mit denselben Filtern, demselben Bereich und Limit fortgesetzt. Auch eine Seite ohne Treffer kann einen Folgecursor haben. Jeder Aufruf prüft eine begrenzte Seite statt des gesamten Archivs; Nachrichtentexte bleiben auf 500 Zeichen begrenzt.
@@ -4035,7 +4174,7 @@ Lange Aufgaben streamen Text und tatsächliche Werkzeugschritte. Textkanäle zei
 
 ### Vom Agenten gewählte Reaktionen { #agent-chosen-reactions }
 
-Neue Bot-Bindungen aktivieren alle von der Plattform unterstützten Werkzeuge, einschließlich **React with emoji**, sofern verfügbar. Bestehende Bindungen behalten ihre Auswahl. Reaktionen begleiten eine Textantwort: eine kurze Bestätigung bei einfachen Anfragen oder einen vollständigen Bericht, wenn nötig. Der Bot löscht seine Fortschrittsnachricht nach dem Reagieren nicht. Er darf auf mehrere ältere, aus dem zugelassenen Kanalverlauf gelesene Nachrichten reagieren; nicht verknüpfte Absender erhalten keinen Zugriff auf andere Kanäle. Fehler und teilweise angewendete Reaktionen werden wahrheitsgemäß gemeldet.
+Neue Bot-Bindungen aktivieren alle von der Plattform unterstützten Werkzeuge, einschließlich **Mit Emoji reagieren** (React with emoji), sofern verfügbar. Bestehende Bindungen behalten ihre Auswahl. Reaktionen begleiten eine Textantwort: eine kurze Bestätigung bei einfachen Anfragen oder einen vollständigen Bericht, wenn nötig. Der Bot löscht seine Fortschrittsnachricht nach dem Reagieren nicht. Er darf auf mehrere ältere, aus dem zugelassenen Kanalverlauf gelesene Nachrichten reagieren; nicht verknüpfte Absender erhalten keinen Zugriff auf andere Kanäle. Fehler und teilweise angewendete Reaktionen werden wahrheitsgemäß gemeldet.
 
 | Plattform | Native Reaktionen über diese Verbindung | Grenze und Bereich |
 | --- | --- | --- |

@@ -18,6 +18,7 @@ import {
   resolveWorkflowRunStep,
   retryWorkflowRun,
   startWorkflowRun,
+  stopStepAgent,
 } from "./runs-api";
 import { isRunRetryable, isRunTerminal } from "./types";
 
@@ -146,6 +147,20 @@ describe("a run history", () => {
     });
   });
 
+  it("sends live statuses as repeated query parameters", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    await listRunHistory({ workflowId: "wf", status: ["queued", "running"], page: 1 });
+    expect(apiClient.get).toHaveBeenLastCalledWith("/workflow-runs", {
+      params: [
+        ["skip", "25"],
+        ["limit", "25"],
+        ["workflow_id", "wf"],
+        ["status", "queued"],
+        ["status", "running"],
+      ],
+    });
+  });
+
   it("retries a run, and knows which runs can be", async () => {
     vi.mocked(apiClient.post).mockResolvedValue({ id: "r2" });
     await retryWorkflowRun("r");
@@ -163,6 +178,14 @@ describe("a step that needs attention", () => {
     expect(apiClient.post).toHaveBeenLastCalledWith("/workflow-runs/r/steps/n/rerun", {
       choice: "use_late_result",
     });
+  });
+});
+
+describe("stopping a step's agent", () => {
+  it("posts to the step's stop route", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ id: "r" });
+    await stopStepAgent("r", "n");
+    expect(apiClient.post).toHaveBeenLastCalledWith("/workflow-runs/r/steps/n/stop");
   });
 });
 

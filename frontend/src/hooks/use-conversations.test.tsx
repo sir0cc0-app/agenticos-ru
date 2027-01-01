@@ -1,18 +1,23 @@
 import { useWorkOnStore } from "@/stores/work-on-store";
+import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { IDBFactory } from "fake-indexeddb";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
 import {
   useConversations,
+  useWidgetConversations,
   useConversationSearch,
   type ConversationQuery,
 } from "./use-conversations";
 import { apiClient } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
 import * as invalidation from "@/lib/coalesced-invalidation";
+import { wipeDeviceCache, type OfflineRecords } from "@/lib/offline/device-cache";
+import { SealedStore } from "@/lib/offline/sealed-store";
 import { qk } from "@/lib/query-keys";
 import {
   useAgentSelectionStore,
@@ -23,16 +28,25 @@ import {
   useLiveFeedStore,
   useWorkingStore,
 } from "@/stores";
+import type { Organization, User } from "@/types";
 
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-function wrapper({ children }: { children: ReactNode }) {
+function wrapper({
+  children,
+  roomsEnabled = true,
+}: {
+  children: ReactNode;
+  roomsEnabled?: boolean;
+}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryDefaults(qk.organizations.list(), { staleTime: Infinity });
-  client.setQueryData(qk.organizations.list(), [{ id: "fallback", is_personal: true }]);
+  client.setQueryData(qk.organizations.list(), [
+    { id: "fallback", is_personal: true, rooms_enabled: roomsEnabled },
+  ]);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -46,6 +60,41 @@ function conversation(id: string, overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe("iOS recent conversations", () => {
+  it("requests newest active chats independent of the sidebar and stops on privacy changes", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => "muted" + i);
+    const get = vi
+      .mocked(apiClient.get)
+      .mockResolvedValueOnce({ items: ids.map((id) => conversation(id)), total: 40 })
+      .mockResolvedValueOnce({ items: [conversation("new"), conversation("older")], total: 40 });
+    const { result, rerender } = renderHook(
+      ({ hidden }) =>
+        useWidgetConversations("owner", { hide_previews: hidden, muted_conversations: ids }),
+      { wrapper, initialProps: { hidden: true } },
+    );
+    expect(get).not.toHaveBeenCalled();
+    rerender({ hidden: false });
+    await waitFor(() => expect(result.current?.map((chat) => chat.id)).toEqual(["new", "older"]));
+    const path =
+      "/conversations?limit=30&sort_by=updated_at&sort_dir=desc&favourites_first=false&hide_api=true&skip=";
+    expect(get.mock.calls.map(([url]) => url)).toEqual([path + "0", path + "30"]);
+    rerender({ hidden: true });
+    expect(result.current).toBeUndefined();
+  });
+  it("bounds reads when a server repeats a muted page", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => "quiet" + i);
+    const get = vi
+      .mocked(apiClient.get)
+      .mockResolvedValue({ items: ids.map((id) => conversation(id)), total: 200 });
+    const { result } = renderHook(
+      () => useWidgetConversations("owner", { hide_previews: false, muted_conversations: ids }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
 
 /** The list route, plus whatever `/messages` should answer with. */
 function serve({
@@ -174,6 +223,17 @@ describe("the conversation list", () => {
     vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"));
     await act(async () => result.current.markRead("c-1"));
     await waitFor(() => expect(result.current.conversations[0]?.unread).toBe(false));
+  });
+
+  it("asks the rooms again once one is read, so its unread count clears in the sidebar", async () => {
+    const invalidate = vi.spyOn(invalidation, "invalidateSoon");
+    serve({ items: [] });
+    const result = await hook();
+
+    await act(async () => result.current.markRead("r-launch"));
+
+    expect(invalidate).toHaveBeenCalledWith(expect.anything(), qk.rooms.list(null));
+    invalidate.mockRestore();
   });
 
   it("counts what matches rather than what was fetched", async () => {
@@ -393,6 +453,86 @@ describe("the conversation list", () => {
 });
 
 describe("the conversation named in the address bar", () => {
+  it.each([true, false])("restores chat links with Rooms disabled (%s)", async (legacy) => {
+    const auth = useAuthStore.getState();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("__AGENTICOS_SHELL__", {
+      platform: "android",
+      version: "0.1.0",
+      window: "main",
+      vibrancy: false,
+    });
+    wipeDeviceCache();
+    useAuthStore.setState({ user: { id: "offline-reader" } as User, isAuthenticated: true });
+    try {
+      const chat = { ...conversation("c-1"), kind: "chat" } as const;
+      const room = { ...conversation("r-1"), kind: "room" } as const;
+      const store = await SealedStore.open<OfflineRecords>("offline-reader");
+      try {
+        if (legacy) {
+          await store.put("list:offline", { items: [chat, room], total: 2 });
+        } else {
+          await store.put("organizations", {
+            items: [{ id: "fallback", is_personal: true, rooms_enabled: false } as Organization],
+            total: 1,
+          });
+        }
+        for (const row of [chat, room]) {
+          await store.put(`messages:${row.id}`, {
+            items: [
+              {
+                id: `m-${row.id}`,
+                conversation_id: row.id,
+                role: "user",
+                content: row.title,
+                created_at: row.created_at,
+              },
+            ],
+            total: 1,
+            cost: null,
+            ...(!legacy && { requires_rooms: row.kind === "room" }),
+          });
+        }
+      } finally {
+        store.close();
+      }
+      vi.mocked(apiClient.get).mockRejectedValue(new TypeError("Failed to fetch"));
+      const { result, unmount } = renderHook(() => useConversations({}, false), {
+        // With a fresh app the in-memory policy can arrive after the deep link.
+        wrapper: ({ children }) => wrapper({ children, roomsEnabled: !legacy }),
+      });
+      try {
+        window.history.replaceState({}, "", "/chat?id=c-1");
+        await act(async () => result.current.fetchConversations());
+        if (legacy) {
+          // An older cache cannot tell this chat from one that quoted a room.
+          expect(result.current.currentConversationId).not.toBe("c-1");
+          expect(result.current.currentMessages).toEqual([]);
+        } else {
+          expect(result.current.currentConversationId).toBe("c-1");
+          expect(result.current.currentMessages[0]?.content).toBe(chat.title);
+        }
+
+        window.history.replaceState({}, "", "/chat?id=r-1");
+        await act(async () => result.current.fetchConversations());
+        if (legacy) {
+          expect(result.current.currentConversationId).not.toBe("r-1");
+          expect(result.current.currentMessages).toEqual([]);
+        } else {
+          expect(result.current.currentConversationId).toBe("c-1");
+          expect(result.current.currentMessages[0]?.content).toBe(chat.title);
+        }
+      } finally {
+        unmount();
+      }
+    } finally {
+      wipeDeviceCache();
+      useAuthStore.setState(auth);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("opens the transcript without waiting for sidebar invalidation", async () => {
     window.history.replaceState({}, "", "/chat?id=c-9");
     const result = await hook();
@@ -1054,6 +1194,57 @@ describe("creating, renaming and removing a conversation", () => {
 
     expect(toast.error).toHaveBeenCalledWith("Failed to delete conversation");
   });
+
+  it("reports a project chat deletion returning 404 without clearing the open chat", async () => {
+    const transcript = [
+      {
+        id: "m-1",
+        conversation_id: "c-1",
+        role: "user",
+        content: "hello",
+        created_at: "2026-07-01T00:00:00Z",
+      },
+    ] as const;
+    window.history.replaceState(null, "", "/chat?id=c-1");
+    serve({
+      items: [conversation("c-1", { project_id: "p-1", user_id: "starter" })],
+      messages: [...transcript],
+    });
+    const result = await hook();
+    await act(async () => {
+      await result.current.fetchConversations();
+    });
+    expect(useConversationStore.getState().currentMessages).toEqual(transcript);
+    act(() => {
+      useChatStore.getState().addMessage({
+        id: "m-1",
+        role: "user",
+        content: "hello",
+        timestamp: new Date(transcript[0].created_at),
+      });
+    });
+    const messages = useChatStore.getState().messages;
+    vi.mocked(apiClient.delete).mockRejectedValue(
+      new ApiError(404, "Conversation not found", {
+        error: {
+          code: "NOT_FOUND",
+          message: "Conversation not found",
+          details: { conversation_id: "c-1" },
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.deleteConversation("c-1");
+    });
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to delete conversation");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(useConversationStore.getState().currentConversationId).toBe("c-1");
+    expect(useConversationStore.getState().currentMessages).toEqual(transcript);
+    expect(useChatStore.getState().messages).toEqual(messages);
+    expect(window.location.search).toBe("?id=c-1");
+  });
 });
 
 describe("starring a conversation", () => {
@@ -1676,6 +1867,22 @@ describe("reading an open conversation again (#54)", () => {
     expect(useChatStore.getState().messages).toHaveLength(1);
   });
 
+  it("starts over from the newest page when more came than one page holds", async () => {
+    const result = await hook();
+    const store = useConversationStore.getState();
+    store.setCurrentConversationId("c-1");
+    store.setCurrentMessages([{ id: "long-ago" }] as never);
+    const page = Array.from({ length: 101 }, (_, index) => ({ id: `n-${index}` }));
+    vi.mocked(apiClient.get).mockResolvedValue({ items: page, total: 300 });
+    await act(async () => {
+      await result.current.rereadConversation("c-1");
+    });
+    const after = useConversationStore.getState();
+    // Nothing between the two could ever have been read.
+    expect(after.currentMessages.some((message) => message.id === "long-ago")).toBe(false);
+    expect(after.hasEarlierMessages).toBe(true);
+  });
+
   it("drops an answer for a conversation no longer open, or an older re-read", async () => {
     const result = await hook();
     useConversationStore.getState().setCurrentConversationId("c-2");
@@ -1692,8 +1899,8 @@ describe("reading an open conversation again (#54)", () => {
           pending.push(resolve);
         }),
     );
-    let first!: Promise<void>;
-    let second!: Promise<void>;
+    let first!: ReturnType<typeof result.current.rereadConversation>;
+    let second!: ReturnType<typeof result.current.rereadConversation>;
     act(() => {
       first = result.current.rereadConversation("c-1");
       second = result.current.rereadConversation("c-1");
@@ -2170,6 +2377,49 @@ describe("conversation message search", () => {
     expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
     expect(result.current.data?.items[0]?.snippet).toBe("Visit **Warsaw**");
     expect(apiClient.get).toHaveBeenCalledWith("/conversations/search?query=Warsaw&limit=40");
+  });
+
+  it("hides cached room hits when Rooms are disabled and the search refresh fails", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const organization = { id: "fallback", is_personal: true, rooms_enabled: true };
+    client.setQueryData(qk.organizations.list(), [organization]);
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.startsWith("/conversations/search?")
+        ? {
+            items: [
+              {
+                conversation_id: "room",
+                title: "Room title",
+                snippet: "Room answer",
+                requires_rooms: true,
+              },
+              {
+                conversation_id: "chat",
+                title: "Chat title",
+                snippet: "Chat answer",
+                requires_rooms: false,
+              },
+            ],
+          }
+        : { items: [] },
+    );
+    const { result } = renderHook(() => useConversationSearch("answer"), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(2));
+
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("search unavailable"));
+    await act(async () => {
+      client.setQueryData(qk.organizations.list(), [{ ...organization, rooms_enabled: false }]);
+      await client.invalidateQueries({ queryKey: qk.conversations.searches() });
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data?.items.map(({ title, snippet }) => [title, snippet])).toEqual([
+      ["Chat title", "Chat answer"],
+    ]);
   });
 
   it("makes no request for whitespace and surfaces a failed message search", async () => {

@@ -85,6 +85,7 @@ const KB = {
   name: "Handbook",
   description: "Everything HR keeps",
   scope: "org",
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_dim: 1536,
@@ -298,7 +299,7 @@ describe("what this dialog will and will not change", () => {
       ingestion_config: {
         ...DEFAULT_INGESTION_CONFIG,
         pdf_parser: "docling",
-        docling_connection_id: null,
+        parser_connection_id: null,
       },
     } as KnowledgeBase);
     const name = await screen.findByLabelText(/^Name/);
@@ -308,6 +309,15 @@ describe("what this dialog will and will not change", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(save).toHaveBeenCalledWith({ name: "Handbook 2027" }));
+  });
+
+  it("switches document versions off, and sends nothing else", async () => {
+    show();
+    const versions = await screen.findByRole("switch", { name: "Document versions" });
+    expect(versions).toBeChecked();
+    await userEvent.click(versions);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ editions_enabled: false }));
   });
 
   it("saves nothing while nothing has moved", async () => {

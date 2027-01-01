@@ -154,6 +154,28 @@ There is no `(marketing)` route group.
   plural branch. Keep brands, code, identifiers, argument names and select keys
   unchanged. This exception does not change terminology in other locales.
   The glossary and examples live in `docs/howto/translate.md`.
+- **Chinese console copy (`zh-hans`, `zh-hant`) keeps the English product nouns above**, like
+  Polish and German: Chinese does not inflect, so there is no reason to translate
+  them (`agent 的 spec`, `发布后的 run`). It writes everything else in mainland
+  Simplified Chinese with full-width punctuation and a space between Chinese and
+  Latin words or digits, drops the `one`/`few`/`many` plural branches (Chinese has
+  only `other`; `=N` branches stay) and never uses ASCII `[ ] \ ^ ~`, which the
+  catalogue guard reads as source code. Legal documents stay English, as in Ukrainian.
+  Traditional Chinese (`zh-hant`) uses Taiwan wording (軟體, 預設, 伺服器, 核准 for
+  approval), not a character-for-character conversion of the Simplified text.
+  The locale code is lower case (`zh-hans`, `zh-hant`) because `localePrefixOf` lower-cases the
+  path segment before matching it against `locales`.
+- **Italian console copy (`it`) keeps the English product nouns above**, invariable in the
+  plural as standard Italian treats English loanwords (`l'agent` / `gli agent`, `lo spec` /
+  `gli spec`, `la capability` / `le capability`, `il run` / `i run`, `il workspace` / `i
+  workspace`). Legal policy bodies stay English, as in Ukrainian and Chinese, while the
+  cookie consent controls are translated.
+- **Romanian console copy (`ro`) keeps the English product nouns above**, inflected with
+  Romanian articles and plural endings (`agentul` / `agenți`, `spec-ul` / `spec-uri`,
+  `capability-uri`, `run-ul` / `run-uri`, `budget-ul`, `workspace-ul` / `workspace-uri`),
+  writes standard comma-below diacritics (`ș`, `ț`, never cedilla `ş`, `ţ`), and uses
+  Romanian's `one` / `few` / `other` (`20 de …`) cardinal plural branches. Legal policy
+  bodies stay English while the cookie consent controls are translated.
 - **Translate a namespace, not a branch.** Seventy translated strings among four
   hundred English ones in one dialog is worse than a consistently English one, so
   the unit of work is the namespace a person reads on one screen - which is why

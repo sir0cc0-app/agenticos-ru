@@ -740,7 +740,7 @@ class TestWhereAConnectedAccountHasBeenUsed:
 
     @staticmethod
     def _agent(name: str = "Support", slug: str = "support") -> MagicMock:
-        agent = MagicMock(id=uuid.uuid4(), slug=slug, has_avatar=False)
+        agent = MagicMock(id=uuid.uuid4(), slug=slug, has_avatar=False, avatar_color=4)
         agent.name = name
         return agent
 
@@ -759,7 +759,11 @@ class TestWhereAConnectedAccountHasBeenUsed:
                 new=AsyncMock(return_value={identity.id: bots}),
             ),
             patch(
-                "app.services.channel_link.member_repo.get",
+                "app.services.authz.principals.user_repo.get_by_id",
+                new=AsyncMock(return_value=MagicMock(is_active=True, is_app_admin=False)),
+            ),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
                 new=AsyncMock(return_value=MagicMock(role="owner") if member else None),
             ),
             patch(
@@ -806,6 +810,7 @@ class TestWhereAConnectedAccountHasBeenUsed:
 
         (found,) = answer["places"][0].agents
         assert (found.id, found.name, found.slug) == (agent.id, "Support", "support")
+        assert found.avatar_color == 4
 
     async def test_an_agent_the_reader_may_not_see_is_not_named(self):
         """Their own profile page must not be an enumeration endpoint for the
@@ -844,7 +849,11 @@ class TestWhereAConnectedAccountHasBeenUsed:
                 new=AsyncMock(return_value={identity.id: bots}),
             ),
             patch(
-                "app.services.channel_link.member_repo.get",
+                "app.services.authz.principals.user_repo.get_by_id",
+                new=AsyncMock(return_value=MagicMock(is_active=True, is_app_admin=False)),
+            ),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
                 new=AsyncMock(return_value=MagicMock(role="owner")),
             ) as membership,
             patch(

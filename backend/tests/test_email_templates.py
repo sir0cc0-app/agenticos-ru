@@ -605,6 +605,7 @@ class TestTheInvitationSaysWhatComesNext:
         *,
         expires_at: datetime,
         locale: InvitationLocale = "en",
+        custom_role_name: str | None = None,
     ) -> EmailMessage:
         provider = MagicMock()
         provider.send = AsyncMock(
@@ -616,13 +617,25 @@ class TestTheInvitationSaysWhatComesNext:
             to="new@acme.test",
             inviter_name="Ada",
             org_name="Acme",
-            role="member",
+            role="custom" if custom_role_name else "member",
+            custom_role_name=custom_role_name,
             expires_at=expires_at,
             accept_url="https://console.example/invitations/tok",
             app_name="AgenticOS",
             locale=locale,
         )
         return sent[0]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("locale", ["en", "ru"])
+    async def test_a_custom_role_keeps_its_spelling_in_both_parts(
+        self, sent: list[EmailMessage], locale: InvitationLocale
+    ) -> None:
+        message = await self._invite(
+            sent, expires_at=datetime.now(UTC), custom_role_name="QA Lead", locale=locale
+        )
+        for part in (message.html, message.text):
+            assert "QA Lead" in part
 
     @pytest.mark.anyio
     async def test_both_parts_name_the_role_the_expiry_and_the_next_step(

@@ -62,6 +62,7 @@ from app.repositories import (
     organization_repo,
     organization_secret_repo,
     personal_data_repo,
+    service_connection_repo,
     session_repo,
     user_repo,
 )
@@ -70,6 +71,7 @@ from app.schemas.credential_revocation import RevocationReason
 from app.schemas.user import (
     AdminUserDetail,
     AdminUserMembership,
+    DeploymentAdminChange,
     UserCreate,
     UserUpdate,
 )
@@ -86,12 +88,14 @@ from app.services.generated_media import GeneratedMediaService
 from app.services.invitation_admission import admits
 from app.services.organization import OrganizationService
 from app.services.personal_data import PersonalDataService
+from app.services.room import RoomService
 from app.services.security_notice import queue_security_notice
 from app.services.session import SessionService
 from app.services.signup_policy import check_may_register
 from app.worker import jobs
 
 if TYPE_CHECKING:
+    from app.services.mfa import MfaService
     from app.services.rag.vectorstore import BaseVectorStore
 
 logger = logging.getLogger(__name__)
@@ -245,8 +249,24 @@ class UserService:
         to keep admins, since `delete` does not re-read the flag (#1139). The
         row lock is the deletion's own (`_lock_account`), not one taken before
         it: a user row held across that lock phase is one it cannot let go of
-        while it waits for the organization (#2682). The accounts already deleted
-        in this transaction stay locked to its end; nothing else writes for them.
+        while it waits for the organization (#2682).
+
+        What each account's lock phase took stays held to the end of this one
+        transaction, a skipped admin's included: the rows of the accounts already
+        deleted, which a write referencing one waits for and then fails on, and
+        every connection each person created, in any organization, held
+        `FOR NO KEY UPDATE` - a settings PATCH, an edit, a deletion or a purge
+        reaching one waits for the batch to commit. A later account's phase waits
+        for its own connections holding all of that, so a writer holding one of
+        them while waiting for an account already deleted closes a cycle, which
+        Postgres breaks by failing one of the two.
+
+        An account `_lock_account` still finds busy when it gives up - a user row,
+        a connection the person created, a name or the personal-data scope held by
+        another writer - raises `ConcurrentChangeError` out of the batch rather
+        than being skipped: the batch is one transaction, so nothing is deleted
+        and the command can be run again, where skipping would leave that account
+        beside the sample users `seed --clear` goes on to create.
         """
         removed = 0
         for candidate in await user_repo.list_non_admins(self.db):
@@ -695,9 +715,28 @@ class UserService:
     async def update(
         self, user_id: UUID, user_in: UserUpdate, *, current_session_id: UUID | None = None
     ) -> User:
-        user = await self.get_by_id(user_id)
-
         update_data = writable(user_in, over=User)
+        if "calendar_presence" in update_data:
+            # Compare under the write lock so even simultaneous saves notify once.
+            user = await self.get_by_id(user_id, for_update=True)
+            if update_data["calendar_presence"] == user.calendar_presence:
+                del update_data["calendar_presence"]
+                if not update_data:
+                    return user
+            elif update_data["calendar_presence"]:
+                # Always let the account holder withdraw consent immediately.
+                decision = await rate_limit.consume_floored(
+                    surface="calendar_presence_enable",
+                    caller=str(user_id),
+                    limit=rate_limit.Limit(attempts=6),
+                )
+                if not decision.allowed:
+                    raise RateLimitError(
+                        details={"retry_after_seconds": decision.retry_after_seconds}
+                    )
+        else:
+            user = await self.get_by_id(user_id)
+
         # `password` has no column (the row stores `hashed_password`), so writable
         # keeps an explicit null rather than dropping it. Popped unconditionally so
         # a null is a no-op, not a hash of None that reaches bcrypt as a 500 (#1497).
@@ -724,6 +763,17 @@ class UserService:
             update_data["email_change_nonce"] = None
             update_data["magic_link_nonce"] = None
         updated = await user_repo.update(self.db, db_user=user, update_data=update_data)
+        if "calendar_presence" in update_data:
+            from app.services import change_feed, meeting_presence
+
+            # The preference is global, while readings and subscribers belong
+            # to each organization separately.
+            for org_id in await member_repo.list_organization_ids(self.db, user_id=user_id):
+                if not updated.calendar_presence:
+                    spawn_after_commit(
+                        self.db, meeting_presence.clear(org_id, user_id), name="clear-meeting"
+                    )
+                change_feed.announce_presence(self.db, organization_id=org_id, user_id=user_id)
         if password_changed:
             # A changed password revokes the account's other sessions so a stolen
             # refresh token cannot outlive it (#1439). `current_session_id` spares
@@ -1150,7 +1200,9 @@ class UserService:
         await conversation_repo.invalidate_author_checkpoints(self.db, user_id=user_id)
         await GeneratedMediaService(self.db).forget_user(user_id)
         await PersonalDataService(self.db).purge(user_id)
-        # Memberships go by cascade, which `end_membership` never sees.
+        # Memberships go by cascade, which `end_membership` never sees, so a room
+        # the person owned is handed on or archived here instead (#3902).
+        await RoomService(self.db).leave_everywhere(user_id)
         from app.services.subscription_accounts import queue_wipe_person
 
         await queue_wipe_person(self.db, user_id)
@@ -1339,14 +1391,31 @@ class UserService:
            personal organizations' own bases, sorted - before the organization,
            because a claim takes the name and then the organization's foreign
            key (#1387);
-        2. the personal organizations `FOR UPDATE`, before anything under them is
+        2. the personal organizations' service connections and every connection
+           the person created, in any organization, sorted together and
+           `FOR NO KEY UPDATE` (`service_connection_repo.hold_owned_or_created`)
+           - before the organizations, because a settings PATCH naming a speech
+           server locks the connection and then the organization, as
+           `OrganizationService.purge` takes them, and no stronger, because a
+           PATCH that already wrote the organization's row may still reference one
+           of them. The `DELETE` of the user row nulls `created_by_user_id` on
+           each connection the person created; left to it, that waited for a
+           shared organization's deletion holding the connection, while holding
+           the person's memberships, which that deletion's cascade then waited
+           for;
+        3. the personal organizations `FOR UPDATE`, before anything under them is
            deleted: an ingest's spend takes the organization and then one of its
            documents, the order `OrganizationService.purge` locks them in, and
            deleting the documents first inverted it (#2638);
-        3. the user rows (`_lock_user_rows`), `NOWAIT`;
-        4. conversations the person owns or authored, `NOWAIT`, before their checkpoints
+        4. the user rows (`_lock_user_rows`), `NOWAIT`;
+        5. a connection the person created since step 2, `NOWAIT`
+           (`service_connection_repo.lock_created_nowait`): it cannot appear once
+           the user row is held, but one that did before may be held by something
+           this phase never ordered itself against. Busy, it starts the phase over as a busy
+           user row does, and step 2 then waits for it;
+        6. conversations the person owns or authored, `NOWAIT`, before their checkpoints
            are invalidated and their author references disappear;
-        5. the names of bases created while this waited (`_hold_late_names`).
+        7. the names of bases created while this waited (`_hold_late_names`).
 
         The user rows are never waited for while the organization is held, nor
         the organization while a user row is. A write for this person takes both
@@ -1367,9 +1436,9 @@ class UserService:
         Raises:
             NotFoundError: No such user.
             ConcurrentChangeError: A base created during the deletion has a name
-                something else is working on right now, or the user rows were
-                still being taken by other writers after `_ACCOUNT_LOCK_SECONDS`.
-                Nothing was deleted.
+                something else is working on right now, or the user rows or a
+                connection the person created were still being taken by other
+                writers after `_ACCOUNT_LOCK_SECONDS`. Nothing was deleted.
         """
         from app.repositories import telephony as phone_repo
 
@@ -1395,9 +1464,13 @@ class UserService:
                     names = await self._teardown_names(user_id, personal_orgs)
                     for collection in sorted(names):
                         await hold_name(self.db, LockScope.COLLECTION_TEARDOWN, collection)
+                    await service_connection_repo.hold_owned_or_created(
+                        self.db, [org.id for org in personal_orgs], user_id=user_id
+                    )
                     for org in sorted(personal_orgs, key=lambda org: org.id):
                         await organization_repo.get_by_id_for_update(self.db, org.id)
                     locked = await self._lock_user_rows(user_id, app_admins=app_admins, nowait=True)
+                    await service_connection_repo.lock_created_nowait(self.db, user_id=user_id)
                     # A message insert locks its conversation before its author FK.
                     # Never wait for that history while holding the user row.
                     await conversation_repo.lock_authored_histories(self.db, user_id=user_id)
@@ -1490,6 +1563,37 @@ class UserService:
         for kb in ordered:
             await KnowledgeBaseService(self.db).purge(kb)
 
+    async def set_deployment_admin(
+        self,
+        user_id: UUID,
+        change: DeploymentAdminChange,
+        *,
+        admin: User,
+        session_id: UUID | None,
+        mfa: MfaService,
+    ) -> None:
+        """Serialize with other revocations and account deletion before rechecking the actor."""
+        if user_id == admin.id:
+            raise AuthorizationError(message="You cannot change your own deployment admin access.")
+        if admin.id not in await user_repo.app_admin_ids_for_no_key_update(self.db):
+            raise AuthorizationError(message="App admin privileges required")
+        await DeploymentSettingsService(self.db).require_password_sign_in()
+        await mfa.confirm_admin_change(
+            admin,
+            session_id,
+            change.password.get_secret_value(),
+            change.code.get_secret_value() if change.code else None,
+        )
+        target = await self.get_by_id(user_id, for_update=True)
+        if change.enabled and not target.is_active:
+            raise BadRequestError(message="Reactivate the account before granting admin access.")
+        if target.is_app_admin == change.enabled:
+            raise ConflictError(message="Admin access already changed. Refresh the user list.")
+        await user_repo.update(
+            self.db, db_user=target, update_data={"is_app_admin": change.enabled}
+        )
+        await session_repo.deactivate_all_user_sessions(self.db, user_id)
+
     async def admin_update(
         self, user_id: UUID, user_in: UserUpdate, *, acting_admin_id: UUID
     ) -> User:
@@ -1502,9 +1606,7 @@ class UserService:
         which is also what keeps the audit trail readable.
 
         Only `is_active` is guarded because it is the only privilege this schema
-        carries: `is_app_admin` is not a `UserUpdate` field - the one global
-        privilege is granted by CLI, never over a surface a request can reach - so
-        there is no self-demotion here to refuse.
+        carries. Deployment access has its own confirmation endpoint.
         """
         if user_id == acting_admin_id and user_in.is_active is False:
             raise AuthorizationError(
@@ -1553,10 +1655,7 @@ class UserService:
 
         Deleting your own row takes the account and its conversations with it, and
         on a single-admin install leaves the deployment with no administrator (#941).
-        Because `is_app_admin` cannot be cleared over the API, the set of app admins
-        only ever shrinks by deletion - so refusing self-deletion is what keeps the
-        last admin from being the one removed: any other admin deleting the *last*
-        one would have to be deleting themselves.
+        Revocation and deletion both lock the administrator set before changing it.
 
         **That held for one request at a time and not for two.** A and B deleting
         each other both passed the not-self check, locked different target rows,

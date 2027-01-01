@@ -22,6 +22,7 @@ from app.db.models.agent import Agent
 from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.user import User
+from app.services import run_export as run_export_mod
 from app.services.run_export import RunExportService
 
 pytestmark = pytest.mark.anyio
@@ -97,10 +98,20 @@ def _owner_ctx(org: Organization, user: User) -> AuthContext:
 def _own_ctx(org: Organization, user: User) -> MagicMock:
     """A caller whose `runs:view` reaches only their own rows."""
     ctx = MagicMock(spec=AuthContext)
-    ctx.scope_for.return_value = Scope.OWN
     ctx.subject_id = user.id
     ctx.organization_id = org.id
+    ctx._test_runs_view_scope = Scope.OWN
     return ctx
+
+
+@pytest.fixture
+def own_runs_view(monkeypatch):
+    """Pin PrincipalService.scope_for to the mock context's test scope (M6)."""
+
+    def scope_for(ctx, perm, **_kwargs):
+        return getattr(ctx, "_test_runs_view_scope", Scope.ALL)
+
+    monkeypatch.setattr(run_export_mod.PrincipalService, "scope_for", staticmethod(scope_for))
 
 
 def _rows(content: str) -> list[dict[str, str]]:
@@ -153,7 +164,7 @@ class TestRunExport:
 
         assert _rows(result.content) == []
 
-    async def test_the_own_floor_drops_a_colleagues_row(self, db) -> None:
+    async def test_the_own_floor_drops_a_colleagues_row(self, db, own_runs_view) -> None:
         from app.repositories.agent_run import RunFilters
 
         me = await _user(db)
@@ -228,7 +239,7 @@ class TestRunExport:
 
 
 class TestSpendExport:
-    async def test_the_own_floor_sums_only_the_callers_runs(self, db) -> None:
+    async def test_the_own_floor_sums_only_the_callers_runs(self, db, own_runs_view) -> None:
         me = await _user(db)
         org = await _org(db, me)
         colleague = await _user(db)
@@ -261,3 +272,24 @@ class TestSpendExport:
         (row,) = _rows(result.content)
         assert row["run_count"] == "2"
         assert row["partial_run_count"] == "1"
+
+    async def test_platform_work_is_in_the_totals_and_named_beside_them(
+        self, db, own_runs_view
+    ) -> None:
+        me, colleague = await _user(db), await _user(db)
+        org = await _org(db, me)
+        agent = await _agent(db, org)
+        follow_ups = {"surface": RunSurface.FOLLOW_UPS.value}
+        await _run(db, org, agent, me, cost_usd=Decimal("1.00"))
+        await _run(db, org, agent, me, cost_usd=Decimal("0.20"), cost_is_partial=True, **follow_ups)
+        await _run(db, org, agent, colleague, cost_usd=Decimal("5.00"), **follow_ups)
+
+        result = await RunExportService(db).export_spend(_own_ctx(org, me), since=_FROM, until=_TO)
+
+        (row,) = _rows(result.content)
+        assert (Decimal(row["cost_usd"]), row["run_count"]) == (Decimal("1.20"), "2")
+        assert (Decimal(row["background_usd"]), row["background_run_count"]) == (
+            Decimal("0.20"),
+            "1",
+        )
+        assert (row["partial_run_count"], row["background_partial_run_count"]) == ("1", "1")

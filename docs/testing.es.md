@@ -1,5 +1,5 @@
 ---
-source_sha: "7ca96d007ac2"
+source_sha: "6cdeb95c4828"
 ---
 
 # Pruebas { #testing }
@@ -640,6 +640,32 @@ unitaria de un servicio que encola un job parchea `enqueue` donde el servicio lo
 importó y comprueba el payload, como hace la fixture `queued_fires` en
 `tests/test_agent_triggers.py`.
 
+## El corpus de PDF { #the-pdf-corpus }
+
+**Lo que un parser hace con un PDF se prueba con PDF que exportaron herramientas
+reales.** Un PDF que escribe una prueba con PyMuPDF tiene la estructura que quiso
+su autor; uno que escribió LibreOffice, Chrome o Pages tiene la estructura que esas
+herramientas escriben de verdad: encabezados etiquetados, marcos redondeados
+dibujados a trozos, un resaltado dibujado como un rectángulo relleno.
+`backend/tests/fixtures/pdf_corpus/` guarda esos PDF, las fuentes desde las que se
+exportaron y `build.py`, que los vuelve a exportar en un Mac con LibreOffice,
+Chrome y Pages. Los archivos `docs-*` son páginas de este sitio impresas por
+Chrome; ningún archivo contiene datos de clientes.
+
+`tests/test_pdf_corpus.py` lee cada uno a través del procesador, con PyMuPDF y
+LiteParse y un descriptor que responde `A picture.`, y comprueba el texto exacto de
+los chunks: una fila de una tabla, un elemento de lista anidado, un aviso, dónde
+cae la descripción de una imagen. Lo que LiteParse todavía no consigue está marcado
+`xfail(strict=True)` con la carencia del motor como motivo, así que la marca tiene
+que quitarse el día en que LiteParse la cierre. Un caso nuevo de análisis recibe
+aquí su fuente y su PDF, y una comprobación del texto del chunk que encontraría una
+búsqueda.
+
+El [benchmark de análisis](parsing-eval.md) mide muchos más PDF con números en
+lugar de chunks exactos: palabras, orden, títulos, listas y tablas de 126
+documentos inventados, desde prosa hasta escaneos y archivos rotos, frente a una
+línea base que el job de CI `parsing-eval` exige a cada cambio.
+
 ## Resumen { #recap }
 
 - **Cuatro capas**: unitaria, de integración, de API y E2E. Elige por lo que el test
@@ -657,7 +683,10 @@ La suite del backend se ejecuta en cuatro jobs aislados, cada uno con PostgreSQL
 Redis y almacén de objetos propios. Cada archivo de tests se asigna exactamente
 una vez. El reparto equilibra los shards según los tiempos por archivo de los
 informes JUnit. Cada shard usa hasta cuatro workers de pytest y recoge cobertura
-sin aplicar un umbral parcial.
+sin aplicar un umbral parcial. Sus workers toman las pruebas de una en una
+(`--maxschedchunk 1`), así que un archivo con pruebas lentas se reparte entre los
+cuatro.
+
 El check obligatorio `test` rechaza shards fallidos y datos ausentes, adicionales,
 vacíos o corruptos; combina los cuatro informes y aplica el mismo **umbral del
 100% de cobertura de plataforma**. Las rutas relativas permiten combinar datos

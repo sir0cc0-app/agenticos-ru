@@ -37,11 +37,13 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.exceptions import ValidationError as InvalidCaseError
-from app.core.permissions import AuthContext, OrgRoleName, Perm, Scope
+from app.core.permissions import CUSTOM_ROLE, AuthContext, OrgRoleName, Perm, Scope
 from app.db.models.agent import Agent, AgentVersion
 from app.db.models.agent_run import AgentRun
 from app.db.models.audit_log import AppAdminAuditLog
+from app.db.models.case_generation import CaseProposal
 from app.db.models.conversation import Conversation, Message, ToolCall
+from app.db.models.conversation_member import ConversationMember
 from app.db.models.dataset import Dataset, DatasetCase, DatasetVersion
 from app.db.models.message_rating import MessageRating
 from app.db.models.organization import Organization, OrganizationMember
@@ -49,7 +51,11 @@ from app.db.models.resource_grant import GrantLevel, ResourceGrant
 from app.db.models.skill import Skill
 from app.db.models.user import User
 from app.main import app
-from app.repositories import dataset_repo, project_repo
+from app.repositories import agent_presence as presence_repo
+from app.repositories import agent_run as run_repo
+from app.repositories import authoring as authoring_repo
+from app.repositories import case_generation as generation_repo
+from app.repositories import dataset_repo, organization_repo, project_repo
 from app.repositories._visibility import reached_by_scope, shared_with_caller, visible_to_caller
 from app.schemas.api_key import ApiKeyCreate
 from app.schemas.dataset import (
@@ -650,6 +656,188 @@ async def test_a_credential_in_a_case_is_redacted_before_it_is_stored(db) -> Non
     )
     assert details is not None
     assert details["redacted_secrets"] == 9
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("threaded", [True, False])
+async def test_room_cases_require_membership_and_keep_the_actual_exchange(
+    db: AsyncSession, threaded: bool
+) -> None:
+    ctx = await _owner(db)
+    service = DatasetService(db)
+    dataset = await service.create(ctx, DatasetCreate(name="Room examples"))
+    run, answer = await _rated_down_turn(db, ctx)
+    room = await db.get(Conversation, run.conversation_id)
+    assert room is not None
+    room.kind, room.visibility, room.user_id = "room", "private", None
+    run.was_in_room = True
+    await db.flush()
+    request = DatasetCaseFromMessage(message_id=answer.id, with_history=True)
+    with pytest.raises(NotFoundError):
+        await service.source_privacy(ctx, answer.id)
+    with pytest.raises(NotFoundError):
+        await service.add_from_message(ctx, dataset.id, request)
+    db.add(
+        ConversationMember(
+            conversation_id=room.id, user_id=ctx.user_id, organization_id=ctx.organization_id
+        )
+    )
+    await db.flush()
+    assert not (await service.source_privacy(ctx, answer.id)).private_to_other
+    rows = list(
+        await db.scalars(
+            select(Message).where(Message.conversation_id == room.id).order_by(Message.ordinal)
+        )
+    )
+    root, prompt = rows[0], rows[-2]
+    prompt.author_user_id = ctx.user_id
+    if threaded:
+        prompt.reply_to_message_id = answer.reply_to_message_id = root.id
+    answer.run_id = None
+    await db.flush()
+    with pytest.raises(BadRequestError, match="no recorded run"):
+        await service.add_from_message(ctx, dataset.id, request)
+    answer.run_id = run.id
+    prompt.run_id = None
+    await db.flush()
+    with pytest.raises(BadRequestError, match="matching room question"):
+        await service.add_from_message(ctx, dataset.id, request)
+    prompt.run_id = run.id
+    # Another member talks on the main line while the model is working.
+    answer.ordinal += 2
+    await db.flush()
+    db.add(
+        Message(
+            conversation_id=room.id, role="user", content="Unrelated", ordinal=answer.ordinal - 1
+        )
+    )
+    await db.flush()
+    case = await service.add_from_message(ctx, dataset.id, request)
+    assert case.input == prompt.content
+    assert case.counter_example == answer.content
+    assert [turn.content for turn in case.history] == (
+        [root.content] if threaded else [root.content, rows[1].content]
+    )
+    # The other participant has an answer but no separate human prompt.
+    later = AgentRun(
+        organization_id=ctx.organization_id,
+        agent_id=run.agent_id,
+        user_id=ctx.user_id,
+        conversation_id=room.id,
+        room_prompt_id=prompt.id,
+        was_in_room=True,
+        status="completed",
+        started_at=_START,
+    )
+    db.add(later)
+    await db.flush()
+    second = Message(
+        conversation_id=room.id,
+        run_id=later.id,
+        role="assistant",
+        content="Second",
+        reply_to_message_id=answer.reply_to_message_id,
+        ordinal=answer.ordinal + 1,
+    )
+    db.add(second)
+    await db.flush()
+    extra = await service.add_from_message(
+        ctx, dataset.id, DatasetCaseFromMessage(message_id=second.id, with_history=True)
+    )
+    assert extra.input == prompt.content
+    assert extra.history == case.history
+    assert extra.source_run_id == later.id
+    assert not (await service.read_case(ctx, dataset.id, extra.case_id)).masked
+    await service.update_case(ctx, dataset.id, case.case_id, DatasetCaseUpdate(note="Revised"))
+    organization = await db.get(Organization, ctx.organization_id)
+    assert organization is not None
+    generation = await generation_repo.create_generation(
+        db,
+        organization_id=ctx.organization_id,
+        dataset_id=dataset.id,
+        agent_id=run.agent_id,
+        requested_by_user_id=ctx.user_id,
+        sources=["conversation"],
+        requested_count=1,
+    )
+    proposal = CaseProposal(
+        organization_id=ctx.organization_id,
+        dataset_id=dataset.id,
+        generation_id=generation.id,
+        position=0,
+        origin="conversation",
+        input=prompt.content,
+        source_room_ids=[room.id],
+    )
+    await generation_repo.add_proposals(db, [proposal])
+    org_id, reader_id = ctx.organization_id, ctx.user_id
+    assert reader_id is not None
+
+    async def assert_room_sources_visible(enabled: bool) -> None:
+        questions = await run_repo.questions_asked(
+            db, organization_id=org_id, reader_id=reader_id, agent_id=run.agent_id, limit=10
+        )
+        assert (prompt.id in {question.message_id for question in questions}) is enabled
+        evidence = await authoring_repo.evidence_runs(
+            db, organization_id=org_id, reader_id=reader_id, since=_START, limit=10
+        )
+        assert (run.id in {item.run.id for item in evidence}) is enabled
+        proposals, count = await generation_repo.list_proposals(
+            db, dataset.id, organization_id=org_id, reader_id=reader_id
+        )
+        assert [item.id for item in proposals] == ([proposal.id] if enabled else [])
+        assert count == int(enabled)
+        presence = await presence_repo.presence_runs(
+            db,
+            organization_id=org_id,
+            user_id=reader_id,
+            active=[],
+            ended=["completed"],
+            ended_since=_START,
+            limit=10,
+        )
+        assert (run.id in {item.run.id for item in presence}) is enabled
+        visible_case = await db.scalar(
+            select(DatasetCase.id)
+            .where(
+                DatasetCase.case_id == case.case_id,
+                dataset_repo.room_sources_visible(ctx.organization_id, ctx.user_id),
+            )
+            .limit(1)
+        )
+        assert (visible_case is not None) is enabled
+
+    await assert_room_sources_visible(True)
+    await organization_repo.set_rooms_enabled(db, organization, enabled=False)
+    await assert_room_sources_visible(False)
+    assert not await generation_repo.take_proposals(
+        db, dataset.id, [proposal.id], organization_id=org_id, reader_id=reader_id
+    )
+    for version in (1, None):
+        assert (await service.read_case(ctx, dataset.id, case.case_id, version=version)).masked
+        for fmt in ("jsonl", "csv"):
+            exported = await service.export(ctx, dataset.id, version=version, fmt=fmt)
+            assert prompt.content not in exported.content
+            assert answer.content not in exported.content
+    await organization_repo.set_rooms_enabled(db, organization, enabled=True)
+    await assert_room_sources_visible(True)
+    assert not (await service.read_case(ctx, dataset.id, case.case_id)).masked
+    membership = await db.scalar(
+        select(ConversationMember).where(ConversationMember.conversation_id == room.id)
+    )
+    assert membership is not None
+    await db.delete(membership)
+    await db.flush()
+    for version in (1, None):
+        assert (await service.read_case(ctx, dataset.id, case.case_id, version=version)).masked
+        exported = await service.export(ctx, dataset.id, version=version, fmt="jsonl")
+        assert prompt.content not in exported.content
+        assert root.content not in exported.content
+    dataset_id = dataset.id
+    await db.delete(room)
+    await db.flush()
+    db.expire_all()
+    assert (await service.read_case(ctx, dataset_id, extra.case_id)).masked
 
 
 async def test_a_rated_down_answer_becomes_a_case_linked_to_its_run(db) -> None:
@@ -1558,6 +1746,55 @@ async def _every_shape(db, owner: AuthContext) -> list[Dataset]:
     return rows
 
 
+@pytest.mark.security
+@pytest.mark.parametrize("scope", list(Scope))
+async def test_custom_view_scope_limits_rows_counts_and_shared_tabs(
+    db: AsyncSession, scope: Scope
+) -> None:
+    owner = await _owner(db)
+    rows = await _every_shape(db, owner)
+    ctx = AuthContext(
+        organization_id=owner.organization_id,
+        user_id=owner.user_id,
+        role=CUSTOM_ROLE,
+        custom_role_id=uuid.uuid4(),
+        role_perms=((Perm.DATASETS_VIEW, scope),) if scope is not Scope.NONE else (),
+    )
+    granted = rows[3]  # Somebody else's private dataset.
+    db.add(
+        ResourceGrant(
+            organization_id=ctx.organization_id,
+            subject_user_id=ctx.subject_id,
+            resource_type="dataset",
+            resource_id=granted.id,
+            level=GrantLevel.EDIT.value,
+        )
+    )
+    await db.flush()
+    expected = {
+        row.id for row in rows if row.id == granted.id or _scope_allows(scope, row, ctx.subject_id)
+    }
+    service = DatasetService(db)
+    page = await service.list_readable(ctx)
+    assert page.total == len(expected)
+    assert {row.id for row in page.items} == expected
+    first = await service.list_readable(ctx, limit=1)
+    assert first.total == len(expected)
+    assert len(first.items) == 1
+    assert first.items[0].id in expected
+
+    shared = await service.list_readable(ctx, shared_with_me=True)
+    shared_ids = {
+        row.id
+        for row in rows
+        if row.id in expected
+        and row.owner_user_id != ctx.subject_id
+        and (row.visibility == "org" or row.id == granted.id)
+    }
+    assert {row.id for row in shared.items} == shared_ids
+    assert shared.total == len(shared_ids)
+
+
 async def _admitted(db, owner: AuthContext, predicate: ColumnElement[bool]) -> set[uuid.UUID]:
     return set(
         await db.scalars(
@@ -1607,6 +1844,7 @@ async def test_the_visible_predicate_admits_what_a_shared_scope_or_a_grant_does(
             Dataset.visibility,
             Dataset.id,
             user_id=owner.user_id,
+            scope=Scope.SHARED,
             shared_ids=granted,
         ),
     )
@@ -2155,3 +2393,39 @@ async def test_a_skills_test_set_keeps_every_question_held_out(db) -> None:
 
     assert refused.value.details["fields"][0]["field"] == "improvement_holdout_share"
     assert stored is not None and stored.improvement_partition == "holdout"
+
+
+@pytest.mark.security
+async def test_dataset_write_responses_do_not_require_or_grant_read_access(
+    db: AsyncSession, dataset_http: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await _owner(db)
+    prefix = f"{settings.API_V1_STR}/datasets"
+
+    def use_only(perm: Perm, scope: Scope) -> None:
+        caller = AuthContext(
+            user_id=owner.user_id,
+            organization_id=owner.organization_id,
+            role=CUSTOM_ROLE,
+            custom_role_id=uuid.uuid4(),
+            role_perms=((perm, scope),),
+        )
+        monkeypatch.setitem(app.dependency_overrides, deps.get_auth_context, lambda: caller)
+
+    use_only(Perm.DATASETS_CREATE, Scope.ALL)
+    created = await dataset_http.post(prefix, json={"name": "weekly", "visibility": "private"})
+    assert created.status_code == 201, created.text
+    dataset_id = uuid.UUID(created.json()["id"])
+    url = f"{prefix}/{dataset_id}"
+    assert (await dataset_http.get(url)).status_code == 404
+    use_only(Perm.DATASETS_EDIT, Scope.OWN)
+    edited = await dataset_http.patch(url, json={"description": "Every Friday"})
+    assert edited.status_code == 200 and edited.json()["description"] == "Every Friday"
+    scored = await dataset_http.put(f"{url}/scoring", json={"checks": {"enabled": False}})
+    assert scored.status_code == 200, scored.text
+    assert (await dataset_http.get(url)).status_code == 404
+    await db.commit()
+    db.expire_all()
+    saved = await DatasetService(db).read(owner, dataset_id)
+    assert saved.description == "Every Friday"
+    assert not saved.scoring.checks.enabled

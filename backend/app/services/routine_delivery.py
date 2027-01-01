@@ -20,6 +20,7 @@ from app.schemas.routine_notifications import (
     RoutineFindingPublish,
     RoutineFindingReceipt,
 )
+from app.services.authz import PrincipalService
 from app.services.background_jobs import enqueue
 from app.services.change_feed import announce_conversation
 from app.services.notifications import NotificationService
@@ -152,7 +153,8 @@ class RoutineFindingService:
 
         The caller checks the live routine authority before publishing. The source
         identity, scoped to its routine and owner, survives decisions and worker retries.
-        A changed revision reopens the same case and appends to the same owned chat.
+        A changed revision reopens the same case and appends to the same owned chat, or
+        starts a new one when the owner has archived it.
         """
         identity = (
             "finding:" + hashlib.sha256(f"{origin_id}\x1f{item.key}".encode()).hexdigest()[:48]
@@ -206,9 +208,10 @@ class RoutineFindingService:
                 conversation is None
                 or conversation.organization_id != run.organization_id
                 or conversation.user_id != user_id
-                or conversation.is_archived
             ):
                 raise ConflictError(message="The finding's working conversation is unavailable")
+            if conversation.is_archived:
+                conversation = None
         if conversation is None:
             conversation = await conversation_repo.create_conversation(
                 self.db, organization_id=run.organization_id, user_id=user_id, title=item.title
@@ -217,7 +220,7 @@ class RoutineFindingService:
             self.db,
             outcome,
             summary=item.title,
-            context_url=f"/chat/{conversation.id}",
+            context_url=f"/chat?id={conversation.id}",
             source_run_id=run.id,
             source_conversation_id=conversation.id,
         )
@@ -247,11 +250,12 @@ class RoutineFindingService:
             "routine_kind": origin_kind,
         }
         from app.core.permissions import Perm
-        from app.services.access import member_context
         from app.services.tasks import TaskService
 
-        owner = await member_context(self.db, organization_id=run.organization_id, user_id=user_id)
-        if owner is not None and owner.has(Perm.TABLES_CREATE):
+        owner = await PrincipalService(self.db).for_member(
+            organization_id=run.organization_id, user_id=user_id
+        )
+        if owner is not None and PrincipalService.holds(owner, Perm.TABLES_CREATE):
             from app.services.virtual_tables.exceptions import QuotaExceededError
 
             try:

@@ -24,7 +24,9 @@ export type ExposureSurface =
   | "matrix"
   | "google_chat"
   | "imessage"
-  | "whatsapp";
+  | "whatsapp"
+  | "zalo"
+  | "feishu";
 
 export interface ChannelObservationConfig {
   enabled: boolean;
@@ -126,7 +128,7 @@ export interface ExposureTool {
 }
 
 export interface ExposureList {
-  items: Exposure[];
+  items: (Exposure | Pick<Exposure, "surface" | "is_active">)[];
   total: number;
 }
 

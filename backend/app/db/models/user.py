@@ -173,8 +173,13 @@ class User(Base, TimestampMixin):
     # `WorkingHours`. Knowledge for the agent only: nothing is held back or moved
     # outside these hours, an agent just plans around them.
     working_hours: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    # This person said no to the organization's nightly look at their week.
+    # This person said no to nightly suggestions and to the daily briefing.
     proactive_opt_out: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Colleagues may see this person as in a meeting while their connected
+    # calendar says they are busy (#3902); off, the calendar is never read for it.
+    calendar_presence: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
 

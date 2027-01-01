@@ -60,6 +60,7 @@ function kb(id: string, name: string, collection: string): KnowledgeBase {
     organization_id: ORG_ID,
     owner_user_id: null,
     is_default: false,
+    editions_enabled: true,
     ingestion_config: DEFAULT_INGESTION_CONFIG,
     embedding_model: "text-embedding-3-large",
     embedding_provider: "openrouter",
@@ -111,6 +112,7 @@ function serve(
                   is_active: true,
                   secret_id: null,
                   requires_key: false,
+                  model: null,
                   price_per_million_tokens: null,
                   created_at: "2026-07-01T00:00:00Z",
                   updated_at: null,
@@ -160,7 +162,7 @@ describe("KnowledgeIntegrations", () => {
   it.each([
     ["embedding", "ollama", "Embedding server"],
     ["ocr", "liteparse", "OCR server (LiteParse)"],
-    ["document_parser", "docling", "Document parser (Docling)"],
+    ["document_parser", "docling", "Document parser"],
   ] satisfies [ServiceConnectionKind, ServiceConnectionStyle, string][])(
     "labels %s by its own service kind",
     async (kind, provider, label) => {
@@ -173,6 +175,7 @@ describe("KnowledgeIntegrations", () => {
         base_url: "http://service:5001",
         secret_id: null,
         requires_key: false,
+        model: null,
         price_per_million_tokens: null,
         is_active: true,
         created_at: "2026-11-26T12:00:00Z",
@@ -189,6 +192,32 @@ describe("KnowledgeIntegrations", () => {
       }
     },
   );
+
+  it("leaves out a transcription server, which no collection uses", async () => {
+    const server = {
+      id: "speech-1",
+      name: "Whisper",
+      kind: "speech",
+      provider: "openai_compatible",
+      organization_id: ORG_ID,
+      base_url: "http://whisper:8000/v1",
+      secret_id: null,
+      requires_key: false,
+      model: null,
+      price_per_million_tokens: null,
+      is_active: true,
+      created_at: "2026-12-24T12:00:00Z",
+      updated_at: null,
+      // A kind the API lists and the console does not type: it registers none.
+    } as unknown as ServiceConnectionRecord;
+    serve("owner", [UNASSIGNED], true, [server]);
+    render(<KnowledgeIntegrations targets={TARGETS} />, { wrapper });
+
+    // Counted once both lists are read: the source alone.
+    expect(await screen.findByText("1 integration")).toBeVisible();
+    expect(screen.getByText("Handbook drive")).toBeVisible();
+    expect(screen.queryByText("Whisper")).not.toBeInTheDocument();
+  });
 
   it("shows sources and local services in one table with distinct actions", async () => {
     serve("owner", [UNASSIGNED], true, true);

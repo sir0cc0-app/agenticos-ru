@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 
@@ -21,8 +21,8 @@ import {
   setDocked,
 } from "@/lib/assistant-bubbles";
 import { useRouter } from "@/lib/locale-navigation";
+import { ROUTES } from "@/lib/constants";
 import { ChatScope, useOrgStore } from "@/stores";
-import { useArchitectAskStore } from "@/stores/architect-ask-store";
 import type { AssistantState } from "@/types/assistant";
 import { Perm } from "@/types/permissions";
 import { useConnectsModel } from "@/components/chat/model-setup-card";
@@ -53,7 +53,7 @@ let visits = 0;
  */
 export function AssistantWidget() {
   // A failed read leaves the corner empty on every page rather than an error
-  // following the reader around; Settings → Assistant is where it is said.
+  // following the reader around; Organization → AI & services is where it is said.
   const { assistant } = useAssistant();
   if (!assistant || !assistant.can_use || assistant.agent_id === null) return null;
   if (assistant.status === "ready" || assistant.status === "needs_model") {
@@ -187,7 +187,7 @@ function ConversationWidget({
   // The chat's composer takes the launcher's corner, so there the launcher steps
   // out - and a bubble pointing at a launcher that is not there is a message
   // floating over the composer with nothing to answer it from.
-  const overComposer = pageOf(pathname).startsWith("/chat");
+  const overComposer = pageOf(pathname).startsWith("/chat") || pageOf(pathname) === ROUTES.ROOM;
   const speaking =
     !phone &&
     !overComposer &&
@@ -205,35 +205,10 @@ function ConversationWidget({
     setEverOpened(true);
   };
 
-  const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
-  const ask = (text: string, asDraft = false) => {
+  const ask = (text: string) => {
     openWindow();
-    if (asDraft) setDraft((last) => ({ id: (last?.id ?? 0) + 1, text }));
-    else setPrompt((last) => ({ id: (last?.id ?? 0) + 1, text }));
+    setPrompt((last) => ({ id: (last?.id ?? 0) + 1, text }));
   };
-
-  // Asked from elsewhere in the console - "Make an agent of this" in a chat. Each
-  // ask once: taken out of the store so a widget mounted later does not repeat
-  // it, and the ref for an effect that runs twice before the store has caught up.
-  const answeredAsk = useRef<number | null>(null);
-  useEffect(() => {
-    let active = true;
-    const receive = () => {
-      const { request, answered } = useArchitectAskStore.getState();
-      if (!active || request === null || request.id === answeredAsk.current) return;
-      answeredAsk.current = request.id;
-      if (request.openOnly) openWindow();
-      else ask(request.text, request.draft);
-      answered(request.id);
-    };
-    const unsubscribe = useArchitectAskStore.subscribe(receive);
-    // A request can precede the widget's first mount. Consume it after subscribing.
-    queueMicrotask(receive);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  });
 
   const followLink = (link: ConsoleLink) => {
     // On a phone the full-screen window steps aside so the page can be seen.
@@ -253,7 +228,6 @@ function ConversationWidget({
             agentId={agentId}
             open={open}
             prompt={prompt}
-            draft={draft}
             page={{ path: pageOf(pathname) }}
             tipsOff={preferences.off}
             onTipsOff={(off) => {

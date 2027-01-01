@@ -6,17 +6,19 @@ import {
   type SelectElement,
 } from "@formatjs/icu-messageformat-parser";
 import { describe, expect, it } from "vitest";
-import { createTranslator } from "next-intl";
 
-import de from "./de.json";
 import en from "./en.json";
-import fr from "./fr.json";
-import nl from "./nl.json";
-import pl from "./pl.json";
-import pt from "./pt.json";
-import ru from "./ru.json";
-import tr from "./tr.json";
-import uk from "./uk.json";
+import { loadCatalog, translator } from "../src/test-utils/catalogs";
+
+const bg = await loadCatalog("bg");
+const de = await loadCatalog("de");
+const fr = await loadCatalog("fr");
+const nl = await loadCatalog("nl");
+const pl = await loadCatalog("pl");
+const pt = await loadCatalog("pt");
+const tr = await loadCatalog("tr");
+const uk = await loadCatalog("uk");
+const ru = await loadCatalog("ru");
 
 // These are executable names, wire identifiers or external UI/brand names,
 // rather than English product nouns to translate. Keep each exception local.
@@ -34,7 +36,12 @@ const protectedUkrainianCopy: Record<string, readonly string[]> = {
   "pages.channels.botTokenHintEmail": ["agent@mail.example.com"],
   "pages.vault.connectedAccounts.setup.slack": ["Agents MCP Server"],
   "pages.vault.connectedAccounts.setup.slackMcp": ["Agents → MCP Server"],
+  "pages.runs.runNeedsPermission": ["runs:view"],
   "pages.runs.runsViewIsMissing": ["runs:view"],
+  "skills.github.found": ["SKILL.md"],
+  "skills.github.problem.invalid_skill": ["SKILL.md"],
+  "skills.github.problem.skill_missing": ["SKILL.md"],
+  "skills.github.problem.skill_renamed": ["SKILL.md"],
   "skills.package.description": ["SKILL.md"],
   "ui.resourceUnavailable.runsPermission": ["runs:view"],
   "desktop.settings.externalAgents.cursorHelp": ["agent login", "agent status", "agent"],
@@ -61,7 +68,7 @@ function literalText(nodes: readonly MessageFormatElement[]): string {
 }
 
 describe("Ukrainian console rendering", () => {
-  const t = createTranslator({ locale: "uk", messages: uk });
+  const t = translator("uk", uk);
 
   it("translates product nouns while preserving explicitly identified code and brands", () => {
     const source = new Map(entries(en));
@@ -231,6 +238,7 @@ describe("literal brace contract", () => {
 });
 
 describe.each([
+  ["bg", bg],
   ["de", de],
   ["fr", fr],
   ["nl", nl],

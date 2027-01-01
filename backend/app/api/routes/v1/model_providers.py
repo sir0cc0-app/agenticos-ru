@@ -50,6 +50,7 @@ from app.schemas.model_profile import (
     VideoProviderRead,
 )
 from app.services import realtime_models
+from app.services.authz import PrincipalService
 from app.services.image_models import image_providers
 from app.services.model_catalog import CUSTOM_LISTINGS, models_for
 from app.services.model_outputs import stated_outputs
@@ -128,12 +129,17 @@ async def list_model_profiles(service: ModelProfileSvc, ctx: Auth) -> Any:
     "/model-profiles",
     response_model=ModelProfileRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[ASSISTANT, Depends(require(Perm.CONNECTIONS_MANAGE))],
+    dependencies=[ASSISTANT, Depends(require(Perm.MODELS_MANAGE))],
 )
 async def create_model_profile(
     data: ModelProfileCreate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Define a selectable model with optional custom USD token prices."""
+    """Define a selectable model with optional custom USD token prices.
+
+    On your own OpenAI-compatible endpoint, `member_assertion` makes each request
+    carry a signed statement of the member it is for; its key must be a member
+    assertion key you can see in the vault, stored for that endpoint.
+    """
     return await service.create_profile(
         ctx,
         label=data.label,
@@ -146,22 +152,23 @@ async def create_model_profile(
         params=data.params,
         fallback_profile_ids=data.fallback_profile_ids,
         custom_pricing=data.custom_pricing,
+        member_assertion=data.member_assertion,
     )
 
 
 @router.patch(
     "/model-profiles/{profile_id}",
     response_model=ModelProfileRead,
-    dependencies=[ASSISTANT, Depends(require(Perm.CONNECTIONS_MANAGE))],
+    dependencies=[ASSISTANT, Depends(require(Perm.MODELS_MANAGE))],
 )
 async def update_model_profile(
     profile_id: UUID, data: ModelProfileUpdate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Change a model's key, endpoint, API, prices, settings or name in place.
+    """Change a model's key, endpoint, API, prices, settings, member assertion or name in place.
 
     The profile keeps its id, so every agent on it uses the change from its next
     run - rotating a key is one call rather than a new model and a republish of
-    each agent. Gated like creating one: `connections:manage`, and a new key - or
+    each agent. Gated like creating one: `models:manage`, and a new key - or
     a new endpoint for the stored key, which is where the key is sent - must be
     one the caller can see in the vault. Answers with the profile; the key itself
     is never in a response.
@@ -173,7 +180,7 @@ async def update_model_profile(
     "/model-profiles/{profile_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
-    dependencies=[Depends(require(Perm.CONNECTIONS_MANAGE))],
+    dependencies=[Depends(require(Perm.MODELS_MANAGE))],
 )
 async def delete_model_profile(profile_id: UUID, service: ModelProfileSvc, ctx: Auth) -> None:
     """Delete a model no agent uses.
@@ -248,10 +255,15 @@ async def list_speech_to_text_models() -> Any:
     `languages` is the ISO-639-1 codes a recording may be pinned to, which an
     organization's dictation settings choose from.
 
+    A provider reached through a `speech` service connection (`openai_compatible`)
+    is not listed: it has no models to pick and no key to choose beside them. Its
+    servers are listed by `GET /service-connections`, and the organization's
+    settings name one by id.
+
     Declared before `/{provider}/models`, which would otherwise match
     "speech-to-text-models" as a provider.
     """
-    offered = speech_to_text_providers()
+    offered = [entry for entry in speech_to_text_providers() if not entry.via_connection]
     return SpeechToTextProviderList(
         items=[
             SpeechToTextProviderRead(
@@ -509,9 +521,10 @@ async def list_provider_models(
                 "Custom model listing endpoints are supported only for "
                 + ", ".join(sorted(CUSTOM_LISTINGS)),
             )
-        if not ctx.has(Perm.CONNECTIONS_MANAGE):
+        if not PrincipalService.holds(ctx, Perm.MODELS_MANAGE):
             raise AuthorizationError(
-                message="Managing connections is required for a custom endpoint"
+                message="Managing models is required for a custom endpoint",
+                details={"permission": Perm.MODELS_MANAGE.value},
             )
         base_url = await validate_endpoint_url(base_url)
         # The SDK's own path is below the endpoint, so an endpoint that already

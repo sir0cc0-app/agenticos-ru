@@ -21,7 +21,7 @@ are contracts, not rows, and the page names each as evidence to obtain.
 import asyncio
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -62,12 +62,13 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.rag_document import RAGDocument
 from app.db.models.rag_document_picture import RAGDocumentPicture
 from app.db.models.sandbox_operation import SandboxOperation
-from app.db.models.service_connection import ServiceConnection
+from app.db.models.service_connection import ServiceConnection, ServiceConnectionKind
 from app.db.models.sync_source import SyncSource
 from app.db.models.user import User
 from app.db.models.visual import Visual
 from app.db.models.workflow_file import WorkflowFile
 from app.db.session import get_db_context
+from app.schemas.model_profile import MemberAssertion
 from app.services.rag_scratch import SCRATCH_DIRECTORY
 
 # Every column holding a path under `MEDIA_DIR`. The unreferenced-file scan is
@@ -152,10 +153,6 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
     "image_generation": "the image provider named in the binding",
     "knowledge": "the collection's embedding endpoint",
     "sandbox": "the sandbox runtime this deployment configures",
-    "projects": (
-        "the selected project's configured workspace service, with file paths and contents; "
-        "stored-file projects remain in this deployment's file storage"
-    ),
     "mirage": (
         "the mounted services' APIs; author-specified hosts must be on MIRAGE_ALLOWED_HOSTS; "
         "RAM folders stay in the API process"
@@ -170,6 +167,7 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
         "picture addresses the model names, on hosts the agent's web readers may reach; "
         "the whole drawing to the browser at VISUAL_RENDER_CDP_URL, where it is set"
     ),
+    "http_files": "the configured HTTPS download folder and upload endpoint allowed by the HTTP credential",
     "web_fetch": "whatever address the model asks for",
     "web_research": "DuckDuckGo by default, or the search provider the binding names",
 }
@@ -209,6 +207,7 @@ CAPABILITIES_STAYING_INSIDE = frozenset(
         # Next steps go to the person's own screen, under the answer.
         "follow_ups",
         "guardrails",
+        "history_shelf",
         # The bytes leave the database for the deployment's own file storage,
         # which is a store this report already lists rather than a destination
         # of the capability's own.
@@ -266,6 +265,18 @@ class Section:
     rows: Sequence[Sequence[Any]]
 
 
+_CONNECTION_RECEIVES: dict[str, str] = {
+    ServiceConnectionKind.EMBEDDING.value: "document chunks and search queries",
+    ServiceConnectionKind.OCR.value: "documents and images to read",
+    ServiceConnectionKind.DOCUMENT_PARSER.value: "documents to parse",
+    ServiceConnectionKind.SPEECH.value: (
+        "voice recordings: dictation, channel voice notes, visitors' recordings, "
+        "audio sent to the ML API"
+    ),
+}
+"""What each kind of service connection is sent, for the reviewer reading its row."""
+
+
 def _yes_no(value: bool) -> str:
     return "yes" if value else "no"
 
@@ -317,6 +328,17 @@ def _settings_section() -> Section:
     )
 
 
+def _members_told(stored: Mapping[str, object] | None) -> str:
+    """Who each member is, as a profile that asserts its members tells its gateway."""
+    if stored is None:
+        return ""
+    assertion = MemberAssertion.model_validate(stored)
+    told = "platform id" if assertion.subject == "user_id" else "OIDC subject"
+    if assertion.include_email:
+        told += " and email"
+    return f"told who each member is: {told}"
+
+
 async def _model_destinations(db: AsyncSession) -> Section:
     """Every provider and endpoint an agent's model call can reach."""
     result = await db.execute(
@@ -326,6 +348,7 @@ async def _model_destinations(db: AsyncSession) -> Section:
             ModelProfile.provider,
             ModelProfile.model,
             ModelProfile.base_url,
+            ModelProfile.member_assertion,
         )
         .join(Organization, Organization.id == ModelProfile.organization_id)
         .order_by(Organization.name, ModelProfile.label)
@@ -337,18 +360,31 @@ async def _model_destinations(db: AsyncSession) -> Section:
             provider,
             model,
             base_url or "provider default",
-            # A custom `base_url` is refused without a host or with credentials
-            # in it, but plain HTTP is accepted so an Ollama or a gateway on the
-            # deployment's own network works. Off that network it sends the
-            # prompt and the key in clear, so each one here is a question for
-            # the review rather than a finding on its own.
-            "plain HTTP" if (base_url or "").startswith("http://") else "",
+            "; ".join(
+                note
+                for note in (
+                    # A custom `base_url` is refused without a host or with
+                    # credentials in it, but plain HTTP is accepted so an Ollama
+                    # or a gateway on the deployment's own network works. Off
+                    # that network it sends the prompt and the key in clear, so
+                    # each one here is a question for the review rather than a
+                    # finding on its own.
+                    "plain HTTP" if (base_url or "").startswith("http://") else "",
+                    # Personal data on every request, beside the prompt: the
+                    # gateway learns who each member is, not only what they ask.
+                    _members_told(member_assertion),
+                )
+                if note
+            ),
         ]
-        for org, label, provider, model, base_url in result.all()
+        for org, label, provider, model, base_url, member_assertion in result.all()
     ]
     return Section(
         title="Model destinations",
-        note="Where prompts, attachments, retrieved chunks and tool results go.",
+        note=(
+            "Where prompts, attachments, retrieved chunks and tool results go, and which "
+            "endpoints are also told who each member is."
+        ),
         headers=("Organization", "Profile", "Provider", "Model", "Endpoint", "Note"),
         rows=rows,
     )
@@ -412,10 +448,12 @@ async def _collections(db: AsyncSession) -> Section:
         parser = str(config.get("pdf_parser", "pymupdf"))
         # LlamaParse sends the whole document to LlamaCloud, and only a
         # collection naming its own vault key can: there is no deployment key.
-        # Docling sends it to the collection's own connection, which may be
-        # inside the network but is still another service holding the text.
+        # Docling, a vision model and a Markdown server get it from the collection's
+        # own connection, which may be inside the network but is still another
+        # service holding the text.
         off_site = (parser == "llamaparse" and config.get("llamaparse_secret_id") is not None) or (
-            parser == "docling" and config.get("docling_connection_id") is not None
+            parser in ("docling", "openai_vision", "markdown_http")
+            and config.get("parser_connection_id") is not None
         )
         rows.append(
             [
@@ -448,7 +486,8 @@ async def _collections(db: AsyncSession) -> Section:
 
 
 async def _service_connections(db: AsyncSession) -> Section:
-    """The endpoints a collection or a model profile may be pointed at instead."""
+    """The endpoints a collection, a model profile or the organization's
+    transcription default may be pointed at instead, and what each is sent."""
     result = await db.execute(
         select(
             Organization.name,
@@ -467,6 +506,7 @@ async def _service_connections(db: AsyncSession) -> Section:
         [
             org or "deployment-wide",
             kind,
+            _CONNECTION_RECEIVES[kind],
             provider,
             name,
             base_url,
@@ -478,10 +518,23 @@ async def _service_connections(db: AsyncSession) -> Section:
     return Section(
         title="Service connections",
         note=(
-            "Endpoints collections may be pointed at; an OpenAI-compatible one may be "
-            "outside the deployment. Verify each."
+            "Endpoints collections may be pointed at, and the transcription servers an "
+            "organization's speech-to-text default may name: a speech connection receives "
+            "the voice recordings of every organization that chose it, and the audio of any "
+            "ML API transcription that names it with `service_id` - its own organization's, "
+            "or any organization's for a deployment-wide one, chosen or not. An "
+            "OpenAI-compatible one may be outside the deployment. Verify each."
         ),
-        headers=("Organization", "Kind", "API style", "Name", "Endpoint", "Active", "Vault key"),
+        headers=(
+            "Organization",
+            "Kind",
+            "Receives",
+            "API style",
+            "Name",
+            "Endpoint",
+            "Active",
+            "Vault key",
+        ),
         rows=rows,
     )
 
@@ -597,6 +650,26 @@ async def _runnable_versions(db: AsyncSession) -> list[tuple[str, str, int, dict
     return runnable
 
 
+# Only file operations can reach the project workspace service. Discovery
+# and selection stay local, while imports also live under Tables and Knowledge.
+PROJECT_FILE_TOOLS = frozenset(
+    {
+        "list_project_files",
+        "read_project_file",
+        "write_project_file",
+        "inspect_project_csv",
+        "import_project_csv_batch",
+        "import_project_file_into_table",
+        "import_project_files_into_knowledge_base",
+        "list_current_project_files",
+        "read_current_project_file",
+        "write_current_project_file",
+        "inspect_current_project_csv",
+        "transfer_project_file",
+        "present_project_file",
+    }
+)
+
 LOCAL_CODING_DESTINATION = (
     "The provider or gateway configured in Claude Code or Codex on the person's "
     "computer, directly from that computer, with the task and code the coding "
@@ -615,6 +688,23 @@ async def _capability_destinations(db: AsyncSession) -> Section:
     """
     rows: list[list[str]] = []
     for slug, where, version, spec in await _runnable_versions(db):
+        # The built-in server has no connection row. Include its project file
+        # destination alongside capabilities even for pinned versions.
+        for server in spec.get("mcp_servers") or []:
+            if not isinstance(server, dict) or server.get("account") != "platform":
+                continue
+            allowed = server.get("allowed_tools")
+            if allowed is None or not PROJECT_FILE_TOOLS.isdisjoint(allowed):
+                rows.append(
+                    [
+                        f"agent {slug}",
+                        f"{where} v{version}",
+                        "AgenticOS MCP (project tools)",
+                        "Project file operations can send paths and contents to the project's "
+                        "configured workspace service. Stored files stay in deployment storage.",
+                    ]
+                )
+                break
         for binding in spec.get("capabilities") or []:
             capability_id = binding.get("id") if isinstance(binding, dict) else None
             destination = OUTBOUND_CAPABILITIES.get(str(capability_id))
@@ -729,9 +819,18 @@ async def _retention(db: AsyncSession, older_than_days: int) -> Section:
     return Section(
         title=f"Retention exposure (older than {older_than_days} days)",
         note=(
-            "Counts only. Nothing here is swept on a schedule yet except "
-            "sandbox_operations, so every number in the last column is data a "
-            "decided retention period would already have removed."
+            "Counts only, by when each row was created. The daily apply-retention "
+            "job sweeps each organization by its own periods - "
+            "organizations.retention_days within the deployment's defaults and "
+            "ceilings: conversations with their files and offloaded media, runs "
+            "(their spend is kept), workspaces, agent memory, uploaded documents "
+            "and published pages. It measures conversations from their last "
+            "activity, workspaces from their last use and memory from its last "
+            "write, and keeps some rows on purpose, such as a conversation with "
+            "an unfinished run or a synced document. sandbox_operations has a "
+            "sweep of its own. No sweep reaches audit entries, embed_visitors or "
+            "app_admin_audit_logs. So an old row here is not necessarily one a "
+            "retention period would remove."
         ),
         headers=("Store", "Rows", f"Older than {older_than_days}d"),
         rows=rows,

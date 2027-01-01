@@ -15,7 +15,8 @@ import pytest
 
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.permissions import AuthContext, OrgRoleName, Perm
-from app.schemas.conversation import MessageCreate, ProjectChatRead
+from app.repositories.agent_run import RunStarter
+from app.schemas.conversation import MessageCreate, MessagePartRead, ProjectChatRead
 from app.services.conversation import ConversationService
 
 pytestmark = pytest.mark.anyio
@@ -40,6 +41,7 @@ def _chat(*, project_id: UUID | None = None, user_id: UUID = OWNER) -> SimpleNam
         user_id=user_id,
         organization_id=ORG,
         project_id=project_id,
+        source_room_ids=None,
         is_archived=False,
         origin=None,
         messages=[],
@@ -68,9 +70,11 @@ class _Access:
                 AsyncMock(return_value=False),
             ),
             patch(
-                f"{MODULE}.member_repo.get",
+                "app.services.authz.principals.member_repo.get_active",
                 AsyncMock(
-                    return_value=SimpleNamespace(role=OrgRoleName.MEMBER) if member else None
+                    return_value=SimpleNamespace(role=OrgRoleName.MEMBER, role_perms=None)
+                    if member
+                    else None
                 ),
             ),
             patch(
@@ -280,8 +284,8 @@ class TestContinuingATeammatesChat:
 class TestWhoseWordsATurnIs:
     async def test_a_turn_names_the_person_who_typed_it(self):
         anna = _user(TEAMMATE, avatar="avatars/a.png")
-        typed = SimpleNamespace(author_user_id=TEAMMATE)
-        answer = SimpleNamespace(author_user_id=None, role="assistant")
+        typed = SimpleNamespace(author_user_id=TEAMMATE, role="user")
+        answer = SimpleNamespace(author_user_id=None, role="assistant", role_perms=None)
         with patch(
             f"{MODULE}.conversation_repo.users_by_id", AsyncMock(return_value={TEAMMATE: anna})
         ):
@@ -294,7 +298,7 @@ class TestWhoseWordsATurnIs:
         assert not hasattr(answer, "sender") and not hasattr(answer, "sender_gone")
 
     async def test_a_person_with_no_name_is_shown_by_address(self):
-        typed = SimpleNamespace(author_user_id=TEAMMATE)
+        typed = SimpleNamespace(author_user_id=TEAMMATE, role="user")
         with patch(
             f"{MODULE}.conversation_repo.users_by_id",
             AsyncMock(return_value={TEAMMATE: _user(TEAMMATE, name=None)}),
@@ -305,9 +309,13 @@ class TestWhoseWordsATurnIs:
 
     async def test_a_project_turn_whose_writer_is_gone_says_so(self):
         """Never the reader's "You" and never the owner: somebody who has left."""
-        unsigned = SimpleNamespace(author_user_id=None, role="user", channel_identity_id=None)
-        vanished = SimpleNamespace(author_user_id=uuid4())
-        from_slack = SimpleNamespace(author_user_id=None, role="user", channel_identity_id=uuid4())
+        unsigned = SimpleNamespace(
+            author_user_id=None, role="user", channel_identity_id=None, role_perms=None
+        )
+        vanished = SimpleNamespace(author_user_id=uuid4(), role="user")
+        from_slack = SimpleNamespace(
+            author_user_id=None, role="user", channel_identity_id=uuid4(), role_perms=None
+        )
         with patch(f"{MODULE}.conversation_repo.users_by_id", AsyncMock(return_value={})):
             await ConversationService(AsyncMock())._attach_senders(
                 [unsigned, vanished, from_slack], _chat(project_id=uuid4())
@@ -320,12 +328,68 @@ class TestWhoseWordsATurnIs:
     async def test_outside_a_project_an_unsigned_turn_is_left_as_it_was(self):
         """A widget visitor's turn, or a run-log's prompt: nobody gone, nobody named."""
         users = AsyncMock(return_value={})
-        unsigned = SimpleNamespace(author_user_id=None, role="user", channel_identity_id=None)
+        unsigned = SimpleNamespace(
+            author_user_id=None, role="user", channel_identity_id=None, role_perms=None
+        )
         with patch(f"{MODULE}.conversation_repo.users_by_id", users):
             await ConversationService(AsyncMock())._attach_senders([unsigned], _chat())
 
         assert not hasattr(unsigned, "sender_gone")
         users.assert_not_awaited()
+
+
+class TestWhoseWordsAnAdditionIs:
+    """An addition sits inside the agent's answer, so the answer names its writer."""
+
+    async def _named(
+        self, chat: SimpleNamespace, *stored: UUID | None, visitor: bool = False
+    ) -> list[tuple[str | None, bool]]:
+        run_id = uuid4()
+        answer = SimpleNamespace(
+            author_user_id=None,
+            role="assistant",
+            run_id=run_id,
+            parts=[
+                {"type": "text", "text": "Looking."},
+                *(
+                    {"type": "steer", "text": "In euros"}
+                    | ({} if author is None else {"author_user_id": str(author)})
+                    for author in stored
+                ),
+            ],
+        )
+        people = {OWNER: _user(OWNER, name="Olga"), TEAMMATE: _user(TEAMMATE)}
+        starters = AsyncMock(return_value={run_id: RunStarter(OWNER, visitor)})
+        with (
+            patch(f"{MODULE}.conversation_repo.users_by_id", AsyncMock(return_value=people)),
+            patch(f"{MODULE}.agent_run_repo.run_starters", starters),
+        ):
+            await ConversationService(AsyncMock())._attach_senders([answer], chat)
+        return [(by.sender and by.sender.name, by.sender_gone) for by in answer.steered_by]
+
+    async def test_each_one_names_who_wrote_it(self):
+        named = await self._named(_chat(project_id=uuid4()), TEAMMATE, OWNER, uuid4())
+
+        assert named == [("Anna", False), ("Olga", False), (None, True)]
+
+    async def test_an_unsigned_one_is_the_askers_where_only_they_could_add(self):
+        assert await self._named(_chat(), None, TEAMMATE) == [("Olga", False), ("Anna", False)]
+
+    async def test_an_unsigned_one_is_nobodys_where_somebody_else_could_have_written_it(self):
+        from_a_room = _chat()
+        from_a_room.source_room_ids = [uuid4()]
+
+        assert await self._named(_chat(project_id=uuid4()), None) == [(None, False)]
+        assert await self._named(from_a_room, None) == [(None, False)]
+        assert await self._named(_chat(), None, visitor=True) == [(None, False)]
+
+    def test_a_reader_gets_the_people_and_not_the_stored_ids(self):
+        part = {"type": "steer", "text": "In euros", "author_user_id": OWNER, "author_name": "O"}
+
+        assert MessagePartRead.model_validate(part).model_dump(exclude_none=True) == {
+            "type": "steer",
+            "text": "In euros",
+        }
 
 
 class TestQuotingWhatAReplyAnswers:
@@ -340,7 +404,12 @@ class TestQuotingWhatAReplyAnswers:
 
     async def test_one_turn_s_quote_is_what_a_follower_is_sent(self):
         answered = SimpleNamespace(
-            id=uuid4(), role="assistant", content="Plan: A, B", author_user_id=None, agent_id=None
+            id=uuid4(),
+            role="assistant",
+            content="Plan: A, B",
+            author_user_id=None,
+            agent_id=None,
+            role_perms=None,
         )
         reply = SimpleNamespace(id=uuid4(), reply_to_message_id=answered.id)
         with (

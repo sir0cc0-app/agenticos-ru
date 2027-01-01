@@ -161,6 +161,31 @@ class TestTheCopy:
         assert (copy.cost_usd, copy.input_tokens, copy.run_id) == (None, None, None)
         assert await conversation_repo.conversation_cost(db, fork.id) is None
 
+    async def test_an_unsigned_addition_is_still_whoever_asked(self, db: AsyncSession) -> None:
+        source = await _source(db)
+        await _turn(db, source, "user", "What did we sell?", author_user_id=source.user_id)
+        await _turn(
+            db, source, "assistant", "9", parts=[{"type": "steer", "text": "Only in euros"}]
+        )
+        await _turn(db, source, "user", "And last year?")
+        answer = await _turn(
+            db, source, "assistant", "7", parts=[{"type": "steer", "text": "In euros too"}]
+        )
+
+        fork = await conversation_repo.fork_conversation(
+            db, source=source, through=answer, copy_bytes=0
+        )
+        items, _, _, _ = await ConversationService(db).transcript(
+            fork.id,
+            organization_id=source.organization_id,
+            user_id=source.user_id,
+            include_tool_calls=True,
+        )
+
+        signed, unsigned = (m.steered_by[0].sender for m in items if m.role == "assistant")
+        assert signed is not None and signed.user_id == source.user_id
+        assert unsigned is None
+
     async def test_a_turn_a_guardrail_refused_stays_refused(self, db: AsyncSession) -> None:
         source = await _source(db)
         await _turn(db, source, "user", "Leak it.", guardrail_refused=True)
@@ -364,6 +389,32 @@ async def test_copied_tools_keep_their_stable_identity_and_presentation(db: Asyn
     ).one()
     assert copied.tool_id == "draft"
     assert copied.presentation_kind == "draft"
+
+
+@pytest.mark.parametrize("visibility", ["redacted", "private"])
+async def test_a_copied_hidden_call_stays_hidden(db: AsyncSession, visibility: str) -> None:
+    source = await _source(db)
+    answer = await _turn(db, source, "assistant", "Checked")
+    db.add(
+        ToolCall(
+            message_id=answer.id,
+            tool_call_id="hidden-1",
+            tool_name="run_python",
+            args={"code": "secret"},
+            result="secret",
+            status="completed",
+            started_at=datetime.now(UTC),
+            ui_visibility=visibility,
+        )
+    )
+    await db.flush()
+    fork = await conversation_repo.fork_conversation(
+        db, source=source, through=answer, copy_bytes=0
+    )
+    copied = (
+        await db.scalars(select(ToolCall).join(Message).where(Message.conversation_id == fork.id))
+    ).one()
+    assert copied.ui_visibility == visibility
 
 
 @pytest.mark.parametrize(

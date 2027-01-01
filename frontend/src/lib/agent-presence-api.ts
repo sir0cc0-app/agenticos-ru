@@ -55,6 +55,12 @@ const agentPresenceSchema = z.object({
   has_avatar: z.boolean(),
   avatar_color: z.number().int().min(1).max(10).nullable(),
   pinned: z.boolean(),
+  draft: z.boolean().default(false),
+  last_conversation_id: z.string().nullable().default(null),
+  /** What the agent is for, shown on its idle row until the person first runs it. */
+  description: z.string().nullable().default(null),
+  /** When it last ran for the person: an idle row says so. */
+  last_active_at: z.string().nullable().default(null),
   state: presenceState,
   runs: z.array(presenceRunSchema),
 });
@@ -69,6 +75,16 @@ export type PresenceParkedCall = z.infer<typeof parkedCallSchema>;
 export type PresenceQuestion = z.infer<typeof parkedQuestionSchema>;
 export type AgentPresence = z.infer<typeof agentPresenceSchema>;
 export type AgentPresenceList = z.infer<typeof agentPresenceListSchema>;
+
+/** The parked call that the reader may answer, the first of them where there are several. */
+export function callToDecide(run: PresenceRun): PresenceParkedCall | undefined {
+  return run.approvals.find((call) => call.may_decide);
+}
+
+/** Whether a run is parked on calls that only somebody else may answer. */
+export function waitsOnOthers(run: PresenceRun): boolean {
+  return run.waiting_for === "approval" && run.approvals.length > 0 && !callToDecide(run);
+}
 
 /** The caller's agents, most demanding first: what each is doing for them now. */
 export async function fetchAgentPresence(): Promise<AgentPresenceList> {

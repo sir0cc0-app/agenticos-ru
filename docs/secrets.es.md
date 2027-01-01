@@ -1,5 +1,5 @@
 ---
-source_sha: "98e879557684"
+source_sha: "ae635034a348"
 ---
 
 # Secretos y el vault { #secrets-and-the-vault }
@@ -113,11 +113,12 @@ secreto tiene un **kind**, y el kind decide qué campos existen.
 | `git_token` | Un access token para git sobre HTTPS, y el único host al que puede enviarse |
 | `entra_app` | El tenant id, el client id y el client secret de un registro de aplicación de Microsoft Entra |
 | `dropbox_app` | La clave y el secreto de una app de Dropbox, y el refresh token que una cuenta de Dropbox le concedió |
-| `http_credential` | Un token que envía un paso HTTP de un workflow, un nombre de usuario opcional y los orígenes a los que puede enviarse |
+| `http_credential` | Token para pasos y archivos HTTP, nombre de usuario opcional y orígenes permitidos |
 | `webhook_credentials` | Nombre de usuario y contraseña de solo escritura para Basic Auth de webhooks entrantes, sin pista del valor; no sirve para solicitudes HTTP salientes |
 | `smtp_account` | Servidor SMTP, puerto, TLS, remitente y credenciales sellados juntos para el correo de workflows |
 | `microsoft_oauth_app` | Los mismos tres campos, para un registro de aplicación con el que inician sesión las personas |
 | `openai_codex` | Un inicio de sesión de ChatGPT: un access token, un refresh token y el id de cuenta |
+| `member_assertion_key` | La clave, de al menos 32 caracteres, con la que un perfil de modelo firma la [aserción de miembro](models.md#member-assertions) de cada petición; guardada para el endpoint de la pasarela |
 | `none` | No es un secreto — la marca para un endpoint que no necesita credencial |
 
 **Fuentes de eventos reutilizables.** La fuente puede referenciar un secreto de Vault visible para la organización mediante `credentials.vault_secret_id`. La autenticación de proveedor, HMAC y por clave API usa `api_key`; Basic Auth entrante usa `webhook_credentials`. La fuente consulta el valor actual en cada entrega, por lo que la rotación en Vault no requiere copiar credenciales a fuentes ni definiciones de workflows. Seleccionar la clave exige `secrets:view`; se rechazan claves personales, de otra organización o incompatibles. `webhook_credentials` no sustituye a `http_credential`, limitado por orígenes, para solicitudes HTTP salientes.
@@ -177,7 +178,7 @@ access token de corta duración, que empieza por `sl.`, se rechaza.
 
 `microsoft_oauth_app` tiene los mismos campos y se gasta de otra manera: el flujo
 de conexión del trigger de Outlook inicia sesión de una persona a través de él, con
-el `Mail.Read` delegado de quien consiente - su propio buzón y los compartidos que
+el `Mail.Read` y el `Mail.ReadWrite` delegados de quien consiente - su propio buzón y los compartidos que
 ya puede abrir -, mientras que un `entra_app` actúa con los permisos de aplicación
 concedidos para todo el inquilino. Como `github_oauth_app`, debe ser visible para
 la organización y debe haber exactamente uno. Consulta
@@ -216,7 +217,7 @@ muestra la redirect URI que hay que registrar en la app. **Authorize with Dropbo
 lleva el navegador a Dropbox, que pide a la cuenta que permita a la app leer los
 metadatos de los archivos, su contenido y la información de la cuenta
 (`files.metadata.read`, `files.content.read`, `account_info.read`). Añadir una
-necesita `secrets:edit`. La app tiene que existir antes: [Configurar
+necesita `secrets:create`. La app tiene que existir antes: [Configurar
 Dropbox](howto/configure-sync-sources.md#dropbox-setup) explica cómo crearla.
 
 Cuando Dropbox devuelve el navegador, todavía no se ha guardado nada. El diálogo
@@ -308,7 +309,7 @@ marcados con `missing_key` hasta que reciban otra, también uno delante de un
 gateway. Solo un perfil guardado sin clave a propósito sigue ejecutándose sin
 ella ([Un perfil sin clave](models.md#a-profile-without-a-key)).
 
-**Conexiones de servicio.** Una conexión de embeddings del estilo compatible con OpenAI puede nombrar
+**Conexiones de servicio.** Una conexión de embeddings o de voz del estilo compatible con OpenAI puede nombrar
 una clave del vault, una clave de API cuyo propósito es `openai_compatible`. Solo una conexión propiedad
 de la organización puede tenerla; una conexión de todo el deployment no tiene clave. Vincular una clave
 es prestarla, como en un perfil de modelo: elegirla, al crear y en cada cambio de clave, exige
@@ -374,7 +375,7 @@ cuenta y los scopes concedidos, nunca un token.
 del bot bajo una misma `key_version`: el token del bot, el signing secret y el app
 token de una app de Slack, y el secreto compartido contra el que se autentica un
 webhook entrante — el `X-Telegram-Bot-Api-Secret-Token` de Telegram, el token de
-un webhook saliente de Mattermost, y el app secret y el verify token de un bot de WhatsApp. Mira [Canales](channels.md).
+un webhook saliente de Mattermost, el app secret y el verify token de un bot de WhatsApp, y el App Secret de un bot de Feishu o Lark y, solo para webhooks, el Verification Token sellado con él y el Encrypt Key por separado. Mira [Canales](channels.md).
 
 **Triggers de eventos.** El secreto contra el que se verifica el webhook entrante
 de un trigger de evento - la clave HMAC de GitHub, o el signing secret que envía
@@ -456,9 +457,11 @@ el vault o en una conexión.
 | Permiso | Concede |
 |---|---|
 | `secrets:view` | Ver que un secreto existe, su kind, su etiqueta |
-| `secrets:edit` | Crear, rotar, borrar |
+| `secrets:create` | Guardar un secreto nuevo |
+| `secrets:edit` | Rotar, borrar |
 | `mcp:manage` | Las conexiones MCP de la organización y sus credenciales |
-| `connections:manage` | Credenciales de toda la organización: conexiones a providers de modelos e integraciones de fuentes de sincronización |
+| `connections:manage` | Credenciales de toda la organización: integraciones de fuentes de sincronización y hosts de sandbox |
+| `models:manage` | Perfiles de modelo: su provider, endpoint y clave |
 
 Los scopes difieren según el rol — un Owner edita cualquier secreto de la
 organización, un Member solo los suyos. Un secreto también se puede compartir con

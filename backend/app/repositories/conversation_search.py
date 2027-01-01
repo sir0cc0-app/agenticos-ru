@@ -26,6 +26,9 @@ from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.conversation import Conversation, Message
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.user import User
+from app.repositories.conversation_member import is_member, sources_visible
+from app.repositories.organization import rooms_allowed
+from app.repositories.room_activity import shown_in_room
 
 SEARCH_CONFIG = "simple"
 """The text search configuration, which must be the one the column was generated
@@ -61,6 +64,8 @@ def readable_by(
     person who lost the project must not find its later turns here. Internal
     workflow threads remain excluded even inside a readable project, matching
     `ConversationService._may_read`.
+
+    A room is read by its members and by no other way in (#3902), as there.
     """
     outside_projects = Conversation.project_id.is_(None)
     ways_in: list[ColumnElement[bool]] = [
@@ -79,7 +84,16 @@ def readable_by(
         ways_in.append(Conversation.id.in_(participant_ids))
     if project_ids:
         ways_in.append(Conversation.project_id.in_(project_ids))
-    return and_(Conversation.origin.is_distinct_from("workflow"), or_(*ways_in))
+    is_room = Conversation.kind == "room"
+    return or_(
+        and_(is_room, rooms_allowed(Conversation.organization_id), is_member(user_id)),
+        and_(
+            ~is_room,
+            Conversation.origin.is_distinct_from("workflow"),
+            sources_visible(Conversation.source_room_ids, Conversation.organization_id, user_id),
+            or_(*ways_in),
+        ),
+    )
 
 
 _LENGTH_NORMALISATION = 1
@@ -137,6 +151,7 @@ class ConversationHit(NamedTuple):
     snippet: str
     speaker_role: str
     speaker_name: str | None
+    requires_rooms: bool = False
 
 
 async def search(
@@ -144,6 +159,7 @@ async def search(
     *,
     query: str,
     organization_id: UUID,
+    reader_id: UUID,
     readable: ColumnElement[bool],
     limit: int,
 ) -> list[ConversationHit]:
@@ -170,6 +186,9 @@ async def search(
         Message.guardrail_refused.is_(False),
         Conversation.organization_id == organization_id,
         readable,
+        # In a room a reader hides messages and authors withdraw them, and it says
+        # who came and went; none of that is found there, so none of it is here.
+        or_(Conversation.kind != "room", shown_in_room(reader_id)),
     )
     ranked = (
         select(
@@ -207,6 +226,9 @@ async def search(
                 "snippet"
             ),
             _model_title(),
+            or_(Conversation.kind == "room", Conversation.source_room_ids.is_not(None)).label(
+                "requires_rooms"
+            ),
             func.coalesce(Conversation.updated_at, Conversation.created_at).label("updated_at"),
             ChannelIdentity.platform_display_name,
             ChannelIdentity.platform_username,
@@ -232,6 +254,7 @@ async def search(
             hits=hits[row.conversation_id],
             snippet=row.snippet,
             speaker_role=row.role,
+            requires_rooms=row.requires_rooms,
             speaker_name=(
                 row.platform_display_name or row.platform_username or row.full_name or row.email
             ),
@@ -246,6 +269,49 @@ class ReadableConversation(NamedTuple):
     user_id: UUID | None
     project_id: UUID | None
     title: str | None
+
+
+async def destination_is_shared(
+    db: AsyncSession, *, organization_id: UUID, conversation_id: UUID
+) -> bool:
+    """Whether others read new turns here: a project's chat, a shared one, a room."""
+    has_share = (
+        select(ConversationShare.id)
+        .where(ConversationShare.conversation_id == Conversation.id)
+        .correlate(Conversation)
+        .exists()
+    )
+    shared = (
+        select(Conversation.id)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+            or_(Conversation.kind == "room", Conversation.project_id.is_not(None), has_share),
+        )
+        .exists()
+    )
+    return bool(await db.scalar(select(shared)))
+
+
+async def message_conversations(
+    db: AsyncSession,
+    *,
+    message_ids: Collection[UUID],
+    organization_id: UUID,
+    readable: ColumnElement[bool],
+) -> dict[UUID, UUID]:
+    """Locate exact source messages inside the caller's current readable corpus."""
+    result = await db.execute(
+        select(Message.id, Message.conversation_id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Message.id.in_(message_ids),
+            Message.guardrail_refused.is_(False),
+            Conversation.organization_id == organization_id,
+            readable,
+        )
+    )
+    return dict(result.tuples().all())
 
 
 async def readable_conversation(

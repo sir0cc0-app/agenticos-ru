@@ -72,6 +72,8 @@ from app.services.channels.directory import BoundChannelDirectory
 from app.services.channels.discord_roles import PLATFORM as DISCORD_PLATFORM
 from app.services.channels.discord_roles import DiscordRoleSync
 from app.services.channels.exceptions import ChannelNotConfigured, PartlyDelivered
+from app.services.channels.feishu_auth import room_scope
+from app.services.channels.feishu_protocol import destination as feishu_destination
 from app.services.channels.formatting import (
     LINK_ACCOUNT_INSTRUCTION,
     PICTURE_DELIVERY_UNCONFIRMED,
@@ -106,7 +108,13 @@ from app.services.channels.public_line import (
     bot_ceiling,
     parse_policy,
 )
-from app.services.channels.steering import InFlight, answering_aside, aside_question, steerable
+from app.services.channels.steering import (
+    InFlight,
+    answering_aside,
+    aside_question,
+    current_steering,
+    steerable,
+)
 from app.services.conversation import ConversationService
 from app.services.message_history import ModelHistory
 from app.services.mfa import organization_requires_mfa
@@ -546,7 +554,7 @@ class ChannelMessageRouter:
                     await self._route_inner(incoming, db)
                 return
             steer = (
-                running.inbox.add(incoming.text)
+                running.inbox.add(incoming.text, source_id=incoming.message_id)
                 if running is not None
                 and running.authorization_generation == incoming.authorization_generation
                 and running.sender == incoming.platform_user_id
@@ -569,7 +577,7 @@ class ChannelMessageRouter:
                     # Too late for that turn's last request; mark it taken so the
                     # unapplied list stays honest, and answer it as its own turn.
                     steer.applied = True
-                inbox = SteeringInbox()
+                inbox = SteeringInbox(transcript={})
                 from app.services.channels.steering import current_receipt
 
                 if (receipt := current_receipt()) is not None:
@@ -861,6 +869,10 @@ class ChannelMessageRouter:
         )
         files += earlier
         file_refusals += earlier_refusals
+        # A turn reads its files in sessions of its own - a document parser reads in
+        # the background while it waits - and those see only what is committed.
+        if files:
+            await db.commit()
 
         # Loaded before the run, so the turn being run is the prompt and
         # everything before it is the history. The turn itself is written by the
@@ -933,7 +945,7 @@ class ChannelMessageRouter:
                 turn=session.turn_count,
                 attachments=files,
                 message_history=history,
-                stream=None if live is None else channel_stream(live),
+                stream=None if live is None else channel_stream(live, incoming.locale),
             ),
             handle=lambda: handle,
             files=files,
@@ -1106,7 +1118,7 @@ class ChannelMessageRouter:
                 channel_directory=directory,
                 turn=session.turn_count,
                 attachments=files,
-                stream=channel_stream(live),
+                stream=channel_stream(live, incoming.locale),
                 message_history=message_history or None,
             ),
             handle=handle_of,
@@ -1255,6 +1267,13 @@ class ChannelMessageRouter:
             await conversation_repo.bind_channel_source(
                 db, run_id=answered.run_id, role="assistant", source_id=handle()
             )
+            # The answer's row carries what was added to the turn, so the thread's
+            # history must not bring the same posts in again.
+            steering = current_steering()
+            for source_id in steering.applied_sources() if steering is not None else ():
+                await conversation_repo.bind_channel_source(
+                    db, run_id=answered.run_id, role="assistant", source_id=source_id
+                )
         if receipt is not None:
             await receipt.render(answer, native_id=handle())
             if not await receipt.begin_submission():
@@ -1278,6 +1297,10 @@ class ChannelMessageRouter:
                 run_id=answered.parked_run_id,
             )
         # What to do next, as buttons a press of which is the next message (#2301).
+        elif delivered and answered.buttons and answered.run_id is not None:
+            await ChannelNextSteps(db).offer(
+                bot, incoming, run_id=answered.run_id, steps=[], buttons=answered.buttons
+            )
         elif answered.next_steps and answered.run_id is not None:
             await ChannelNextSteps(db).offer(
                 bot, incoming, run_id=answered.run_id, steps=answered.next_steps
@@ -1384,7 +1407,7 @@ class ChannelMessageRouter:
                 return
             await adapter.update_reply(token, self._message(bot, incoming, text), state["handle"])
 
-        return LiveReply(push), lambda: state["handle"]
+        return LiveReply(push, locale=incoming.locale), lambda: state["handle"]
 
     @staticmethod
     def _message(
@@ -1634,17 +1657,19 @@ class ChannelMessageRouter:
                 agent_id=settings.agent_id,
                 channel_bot_id=bot.id,
                 secret_id=resolved.secret_id,
+                service_id=resolved.service_id,
             )
             started = time.monotonic()
             try:
                 result = await service.transcribe(
-                    self._as_sent(recording, content),
+                    self._as_sent(recording, content, seconds=seconds),
                     organization_id=bot.organization_id,
                     provider=resolved.provider,
                     model=resolved.model,
                     secret_id=resolved.secret_id,
                     shared_key=resolved.shared_key,
                     language=resolved.language,
+                    service_id=resolved.service_id,
                 )
             except AppException as exc:
                 await transcription_usage.record(
@@ -1701,8 +1726,11 @@ class ChannelMessageRouter:
         return None
 
     @staticmethod
-    def _as_sent(recording: IncomingAttachment, content: bytes) -> Recording:
-        """The recording as the provider is sent it: `voice.<ext>` for its type.
+    def _as_sent(
+        recording: IncomingAttachment, content: bytes, *, seconds: float | None = None
+    ) -> Recording:
+        """The recording as the provider is sent it: `voice.<ext>` for its type, and
+        the length measured for it, which a self-hosted server's answer is held to.
 
         OpenAI and Groq choose the decoder from the file name, and a platform's
         name is whatever somebody called the file - `audio` with no extension
@@ -1716,9 +1744,14 @@ class ChannelMessageRouter:
         extension = RECORDING_EXTENSIONS.get(mime_type)
         if extension is None:
             return Recording(
-                content=content, filename=recording.filename, mime_type=recording.mime_type
+                content=content,
+                filename=recording.filename,
+                mime_type=recording.mime_type,
+                seconds=seconds,
             )
-        return Recording(content=content, filename=f"voice.{extension}", mime_type=mime_type)
+        return Recording(
+            content=content, filename=f"voice.{extension}", mime_type=mime_type, seconds=seconds
+        )
 
     @staticmethod
     def _with_transcripts(text: str, transcripts: list[str]) -> str:
@@ -1780,6 +1813,7 @@ class ChannelMessageRouter:
             unseal_bot_token(bot),
             incoming.attachments,
             user_id=identity.user_id,
+            organization_id=bot.organization_id,
         )
 
     async def _receive_customer_files(
@@ -1804,6 +1838,7 @@ class ChannelMessageRouter:
             unseal_bot_token(bot),
             incoming.attachments,
             user_id=binding.created_by_user_id,
+            organization_id=bot.organization_id,
             max_bytes=settings.EMBED_MAX_UPLOAD_SIZE_MB * 1024 * 1024,
         )
 
@@ -1892,6 +1927,14 @@ class ChannelMessageRouter:
         elif mode == "group_only":
             allowed: list[str] = [str(x) for x in policy.get("allowed_groups", [])]
             native_group = channel_key(incoming.platform_chat_id)
+            if incoming.platform == "feishu":
+                scope = room_scope(
+                    bot.organization_id,
+                    bot.feishu_region or "",
+                    bot.feishu_app_id or "",
+                    bot.feishu_tenant_key or "",
+                )
+                native_group, _ = feishu_destination(incoming.platform_chat_id, scope)
             if incoming.platform == "matrix":
                 from app.services.channels.matrix_protocol import room_of
 
@@ -2532,7 +2575,7 @@ class ChannelMessageRouter:
         async def push(text: str) -> None:
             await adapter.update_reply(token, self._message(bot, incoming, text), handle)
 
-        return LiveReply(push), handle
+        return LiveReply(push, locale=incoming.locale), handle
 
     async def _open_streamed(
         self, bot: ChannelBot, incoming: IncomingMessage
@@ -2924,6 +2967,7 @@ class ChannelMessageRouter:
             token,
             wanted[-THREAD_BACKFILL_FILES:],
             user_id=identity.user_id,
+            organization_id=bot.organization_id,
         )
         return received, refusals, True
 

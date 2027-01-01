@@ -18,9 +18,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTranslator } from "next-intl";
 import en from "@/../messages/en.json";
-import pl from "@/../messages/pl.json";
-import de from "@/../messages/de.json";
-import tr from "@/../messages/tr.json";
 
 import type { Conversation } from "@/types/conversation";
 import type { User } from "@/types";
@@ -42,6 +39,11 @@ import {
   useWorkingStore,
   useOrgStore,
 } from "@/stores";
+import { loadCatalog } from "@/test-utils/catalogs";
+
+const pl = await loadCatalog("pl");
+const de = await loadCatalog("de");
+const tr = await loadCatalog("tr");
 
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -65,6 +67,22 @@ vi.mock("@/hooks/use-agents", () => ({
 vi.mock("@/components/triggers/new-event-trigger-dialog", () => ({
   NewEventTriggerDialog: ({ open }: { open: boolean }) =>
     open ? <div role="dialog" aria-label="New event trigger" /> : null,
+}));
+
+// Rooms read their own routes and the caller's permissions; `rooms-section`'s
+// integration tests cover what it draws. Here only where the sidebar puts it.
+vi.mock("@/components/rooms/rooms-section", () => ({
+  RoomsSection: ({
+    currentConversationId,
+    onOpenRoom,
+  }: {
+    currentConversationId: string | null;
+    onOpenRoom: (id: string) => void;
+  }) => (
+    <section aria-label="Rooms" data-current={currentConversationId ?? ""}>
+      <button onClick={() => onOpenRoom("room-1")}>Team room</button>
+    </section>
+  ),
 }));
 
 let urlParams = new URLSearchParams();
@@ -93,6 +111,7 @@ function conversation(id: string, title: string, favourite = false): Conversatio
 function serve(items: ReturnType<typeof conversation>[], total = items.length) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
     if (path.endsWith("/shares") || path.includes("/members?")) return { items: [], total: 0 };
+    if (path === "/me/permissions") return { permissions: [] };
     if (path.startsWith("/conversations/search?")) return { items: [] };
     if (path.includes("/messages")) return { items: [], total: 0 };
     if (path.startsWith("/conversations/shared-with-me"))
@@ -114,6 +133,7 @@ function listRequests(): string[] {
         !path.includes("/messages") &&
         !path.startsWith("/conversations/shared-with-me") &&
         !path.startsWith("/conversations/search?") &&
+        path !== "/me/permissions" &&
         path !== "/agents" &&
         path !== "/orgs",
     );
@@ -181,6 +201,7 @@ beforeEach(() => {
   // These tests read the open list; the folded default has its own below.
   useChatListPreferencesStore.setState({
     groupedByUser: {},
+    layoutByUser: {},
     expandedByUser: { "": true, reader: true },
   });
   useChatSidebarStore.getState().close();
@@ -196,6 +217,25 @@ beforeEach(() => {
   serve([conversation("c-1", "Quarterly numbers")]);
 });
 
+it("offers the same conversations away from chat without opening the page's id", async () => {
+  urlParams = new URLSearchParams("id=admin-item&view=archived&agent=unrelated");
+  window.history.replaceState({}, "", "/admin?" + urlParams);
+  const visit = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ConversationSidebar drawerVisit={visit} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByText("Quarterly numbers"));
+  expect(visit).toHaveBeenCalledWith("id", "c-1");
+  expect(useConversationStore.getState().currentConversationId).toBeNull();
+  expect(window.location.pathname + window.location.search).toBe("/admin?" + urlParams);
+  expect(vi.mocked(apiClient.get).mock.calls.some(([path]) => path.includes("/admin-item/"))).toBe(
+    false,
+  );
+});
+
 describe("the list the URL asks for", () => {
   it("opens a routine run log supplied by the authorized chat listing", async () => {
     serve([conversation("routine-log", "Weekly routine report")]);
@@ -208,6 +248,29 @@ describe("the list the URL asks for", () => {
       "/conversations/routine-log/messages?latest=true&limit=101",
       expect.anything(),
     );
+  });
+
+  it("customizes agent position, shared chats and date headings independently of rooms", async () => {
+    useAuthStore.setState({ user: { id: "reader" } as User });
+    mount();
+    await within(list()).findByText("Quarterly numbers");
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
+    await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Layout" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Agents" }));
+    await userEvent.click(screen.getByRole("option", { name: "Below the list" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Shared with you" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Group chats by day" }));
+    expect(useChatListPreferencesStore.getState().layoutByUser["chat:reader"]).toMatchObject({
+      agents: "below",
+      shared: false,
+      days: false,
+    });
+    expect(useChatListPreferencesStore.getState().layoutByUser["rooms:reader"]).toBeUndefined();
+    await userEvent.click(screen.getByRole("button", { name: "Restore default layout" }));
+    expect(screen.getByRole("switch", { name: "Shared with you" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Group chats by day" })).toBeChecked();
+    expect(useChatListPreferencesStore.getState().layoutByUser["chat:reader"]).toBeUndefined();
   });
 
   it("starts from the URL it was given", async () => {
@@ -556,6 +619,7 @@ describe("what the sidebar says about the list", () => {
     );
     const grouped = mount();
     expect(await within(list()).findByRole("heading", { name: "Agents" })).toBeVisible();
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
     grouped.unmount();
 
     useAuthStore.setState({ user: { id: "reader" } as User });
@@ -563,6 +627,7 @@ describe("what the sidebar says about the list", () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
     expect(within(list()).queryByRole("heading", { name: "Agents" })).toBeNull();
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
   });
 
   it("files the threads started in a project under it, above the days", async () => {
@@ -775,6 +840,23 @@ describe("what the sidebar says about the list", () => {
     expect(within(list()).queryByText("Today")).toBeNull();
   });
 
+  it("keeps the settled chat list in place while opening a conversation", async () => {
+    serve([conversation("c-1", "New chat history")]);
+    const messages = Promise.withResolvers<{ items: never[]; total: number }>();
+    const get = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation((path, options) =>
+      path.startsWith("/conversations/c-1/messages") ? messages.promise : get(path, options),
+    );
+    mount();
+    const title = await within(list()).findByText("New chat history");
+    await userEvent.click(title);
+
+    expect(useConversationStore.getState().isLoading).toBe(true);
+    expect(title).toBeInTheDocument();
+    await act(async () => messages.resolve({ items: [], total: 0 }));
+    expect(useConversationStore.getState().isLoading).toBe(false);
+  });
+
   it("distinguishes an empty deployment from an empty filter", async () => {
     serve([]);
     mount();
@@ -846,6 +928,15 @@ describe("the collapsed rail", () => {
     );
   });
 
+  it("offers only a new chat over the faces, with search and the board left to the open list", async () => {
+    const rail = await collapse();
+
+    expect(within(rail).getByRole("button", { name: "New chat" })).toBeInTheDocument();
+    expect(within(rail).queryByRole("button", { name: "Search chats" })).toBeNull();
+    expect(within(rail).queryByRole("link", { name: "Board" })).toBeNull();
+    expect(within(rail).queryByRole("button", { name: "Filter and sort" })).toBeNull();
+  });
+
   it("keeps earlier chats visible and reserves status marks for chats that need them", async () => {
     serve([
       { ...conversation("c-1", "Refund policy"), unread: true } as never,
@@ -865,7 +956,7 @@ describe("the collapsed rail", () => {
     await waitFor(() => expect(older).toHaveAttribute("aria-current", "true"));
   });
 
-  it("uses the listed agent avatars and coding logo, and the brand mark for a general chat", async () => {
+  it("uses the listed faces and reserves an unbranded avatar slot for an unknown participant", async () => {
     serve([
       {
         ...conversation("c-1", "Research notes"),
@@ -888,14 +979,22 @@ describe("the collapsed rail", () => {
     ).toEqual(["researcher", "writer"]);
     expect(within(research).getByRole("img", { name: "Codex" })).toBeVisible();
     const general = within(rail).getByRole("button", { name: "General notes" });
-    expect(within(general).getByTestId("brand-glyph")).toBeVisible();
+    expect(within(general).queryByTestId("brand-glyph")).toBeNull();
+    expect(general.querySelector("[data-conversation-placeholder]")).toHaveClass(
+      "size-9",
+      "rounded-full",
+    );
     expect(general.querySelector("[data-agent-avatar]")).toBeNull();
 
     await userEvent.click(
       within(rail).getByRole("button", { name: "Expand conversations sidebar" }),
     );
     const expanded = within(list()).getByRole("button", { name: "General notes" });
-    expect(expanded.parentElement?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
+    expect(expanded.parentElement?.querySelector('[data-testid="brand-glyph"]')).toBeNull();
+    expect(expanded.parentElement?.querySelector("[data-conversation-placeholder]")).toHaveClass(
+      "size-7",
+      "rounded-full",
+    );
   });
 
   it("shows a shared chat with a new answer too", async () => {
@@ -921,16 +1020,6 @@ describe("the collapsed rail", () => {
     const rail = await collapse();
 
     expect(await within(rail).findByRole("button", { name: "New conversation" })).toBeVisible();
-  });
-
-  it("keeps search and the board, and leaves filters to the list", async () => {
-    const rail = await collapse();
-
-    expect(within(rail).getByRole("link", { name: "Board" })).toBeVisible();
-    expect(within(rail).queryByRole("button", { name: "Filter and sort" })).toBeNull();
-    expect(within(rail).queryByRole("button", { name: "New chat" })).toBeNull();
-    await userEvent.click(within(rail).getByRole("button", { name: "Search chats" }));
-    expect(await screen.findByRole("dialog", { name: "Search chats" })).toBeVisible();
   });
 });
 
@@ -1042,6 +1131,54 @@ describe("the favourites band", () => {
     await userEvent.click(ownChat!);
     expect(screen.getByRole("menuitem", { name: "Share" })).toBeInTheDocument();
   });
+
+  it.each([
+    { view: "active", archived: false, archiveAction: "Archive" },
+    { view: "archived", archived: true, archiveAction: "Restore" },
+  ])(
+    "limits management of $view project chats to their starter",
+    async ({ view, archived, archiveAction }) => {
+      useAuthStore.setState({ user: { id: "reader" } as User });
+      useChatListPreferencesStore.setState({ groupedByUser: { reader: false } });
+      urlParams = new URLSearchParams({ view });
+      const rows: Conversation[] = [
+        { ...conversation("theirs", "Their plan"), user_id: "starter" },
+        { ...conversation("mine", "My plan"), user_id: "reader" },
+      ].map((row) => ({ ...row, project_id: "p-1", is_archived: archived }));
+      serve(rows);
+      vi.mocked(apiClient.delete).mockResolvedValue(undefined);
+      mount();
+
+      const theirTitle = await within(list()).findByRole("button", { name: "Their plan" });
+      const theirRow = theirTitle.closest<HTMLElement>("[data-conversation-layout]")!;
+      await userEvent.click(within(theirRow).getByRole("button", { name: "Conversation actions" }));
+      const theirMenu = within(screen.getByRole("menu"));
+      expect(theirMenu.getByRole("menuitem", { name: "Favourite" })).toBeVisible();
+      expect(theirMenu.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+      expect(theirMenu.queryByRole("menuitem", { name: archiveAction })).toBeNull();
+      expect(theirMenu.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+      expect(theirMenu.queryByRole("menuitem", { name: "Remove from my chats" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+
+      await userEvent.click(theirTitle);
+      await waitFor(() =>
+        expect(useConversationStore.getState().currentConversationId).toBe("theirs"),
+      );
+      expect(apiClient.get).toHaveBeenCalledWith(
+        "/conversations/theirs/messages?latest=true&limit=101",
+        expect.anything(),
+      );
+
+      const myTitle = within(list()).getByRole("button", { name: "My plan" });
+      const myRow = myTitle.closest<HTMLElement>("[data-conversation-layout]")!;
+      await userEvent.click(within(myRow).getByRole("button", { name: "Conversation actions" }));
+      const myMenu = within(screen.getByRole("menu"));
+      expect(myMenu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+      expect(myMenu.getByRole("menuitem", { name: archiveAction })).toBeVisible();
+      await userEvent.click(myMenu.getByRole("menuitem", { name: "Delete" }));
+      expect(apiClient.delete).toHaveBeenCalledWith("/conversations/mine");
+    },
+  );
 
   it("draws no star on a starred row, since the band it sits in says so", async () => {
     serve([conversation("c-1", "Rota cover", true)]);
@@ -1213,19 +1350,32 @@ describe("who a row is with", () => {
     },
   );
 
-  it("keeps the brand mark when a chat without participants is opened and an agent is picked", async () => {
-    mount();
+  it("replaces the placeholder only when the conversation reports who answered", async () => {
+    const { client } = mount();
 
     const chat = await within(list()).findByRole("button", { name: "Quarterly numbers" });
     const row = chat.parentElement;
-    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
+    expect(row?.querySelector("[data-conversation-placeholder]")).toBeVisible();
+    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeNull();
     await userEvent.click(chat);
     await waitFor(() => expect(chat).toHaveAttribute("aria-current", "page"));
     act(() => useAgentSelectionStore.setState({ selectedAgentId: "a-1" }));
 
-    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
+    expect(row?.querySelector("[data-conversation-placeholder]")).toBeVisible();
+    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeNull();
     expect(row?.querySelector("[data-agent-avatar]")).toBeNull();
     expect(row).not.toHaveTextContent("Analyst");
+
+    serve([
+      {
+        ...conversation("c-1", "Quarterly numbers"),
+        agents: [{ id: "a-2", slug: "writer", name: "Writer", has_avatar: false }],
+      },
+    ]);
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(row?.querySelector('[data-agent-avatar="a-2"]')).toBeVisible());
+    expect(row?.querySelector("[data-conversation-placeholder]")).toBeNull();
+    expect(row).toHaveTextContent("Writer");
   });
 });
 
@@ -1363,22 +1513,22 @@ describe("sidebar layout previews", () => {
 });
 
 describe("the list's default fold", () => {
-  it("opens on the rail until the reader opens the list, and remembers each choice", async () => {
+  it("opens on the list until the reader folds it, and remembers each choice", async () => {
     useChatListPreferencesStore.setState({ expandedByUser: {} });
     const view = mount();
-    const expand = await screen.findByRole("button", { name: "Expand conversations sidebar" });
-    expect(screen.queryByRole("button", { name: "Collapse conversations sidebar" })).toBeNull();
+    const collapse = await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+    expect(screen.queryByRole("button", { name: "Expand conversations sidebar" })).toBeNull();
 
-    await userEvent.click(expand);
+    await userEvent.click(collapse);
     expect(
-      await screen.findByRole("button", { name: "Collapse conversations sidebar" }),
+      await screen.findByRole("button", { name: "Expand conversations sidebar" }),
     ).toBeVisible();
     view.unmount();
     mount();
-    await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+    await screen.findByRole("button", { name: "Expand conversations sidebar" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
-    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(true);
   });
 });
 

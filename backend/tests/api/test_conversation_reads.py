@@ -80,9 +80,10 @@ async def test_marking_read_carries_the_caller_and_answers_no_content(service: A
     service.mark_read = AsyncMock(return_value=None)
 
     async with _client() as client:
-        response = await client.post(ENDPOINT)
+        response = await client.post(ENDPOINT, json={"through": [str(CONVERSATION_ID)]})
 
     assert response.status_code == 204
+    assert service.mark_read.await_args.kwargs["through"] == [CONVERSATION_ID]
     kwargs = service.mark_read.await_args.kwargs
     assert kwargs["user_id"] is not None
     assert kwargs["organization_id"] is not None
@@ -103,7 +104,7 @@ async def test_latest_messages_carry_the_cursor_and_the_same_reader_scope(
     service: AsyncMock,
 ) -> None:
     before = uuid4()
-    service.transcript = AsyncMock(return_value=([], 102, None))
+    service.transcript = AsyncMock(return_value=([], 102, None, False))
     async with _client() as client:
         response = await client.get(
             f"{settings.API_V1_STR}/conversations/{CONVERSATION_ID}/messages",

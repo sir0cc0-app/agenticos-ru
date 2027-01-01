@@ -15,21 +15,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.blocking import run_blocking
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.permissions import AuthContext
 from app.db.models.chat_file import ChatFile
 from app.repositories import chat_file as chat_file_repo
 from app.repositories import conversation as conversation_repo
 from app.repositories import member_repo
+from app.services.attachment_reading import (
+    READER_DEPENDENT,
+    AttachmentReader,
+    AttachmentReadingService,
+)
 from app.services.conversation import ConversationService
+from app.services.file_limits import check_single_upload
 from app.services.file_storage import (
-    ALLOWED_EXTENSIONS,
     ALLOWED_MIME_TYPES,
     ARCHIVE_FILE_TYPE,
     canonical_mime,
     classify_file,
     expected_container,
-    file_extension,
     get_file_storage,
     has_format_conflict,
+    is_accepted_extension,
     normalize_media_type,
     resolve_format,
     sniff_container,
@@ -42,6 +48,7 @@ _WEB_SAFE_IMAGE_MIMES = frozenset({"image/jpeg", "image/png", "image/gif", "imag
 from app.services.office_archive import safe_unzip
 from app.services.office_archive import zip_has_too_many_members as zip_has_too_many_members
 from app.services.office_convert import libreoffice_convert
+from app.services.office_word import WordReader
 from app.services.workspace_archive import manifest, scan_archive
 
 logger = logging.getLogger(__name__)
@@ -98,6 +105,15 @@ text never brings it closer: a PDF of image-only or empty pages would otherwise 
 walked to its last page for nothing (#1990).
 """
 
+_DOCX_MAX_CELLS = 100_000
+"""How many table cells of one Word document are read, whatever text they hold.
+
+A blank row never brings the character budget closer, and a table inside a cell is
+read whole before its text is counted, so a small file could hold a file-pool thread
+for minutes. Lower than `_XLSX_MAX_CELLS` because python-docx takes far longer over
+a cell, and still thousands of full rows.
+"""
+
 PARSE_CUT_MARKER = "\n…[cut at {max_chars} chars; the rest of the document is left out]"
 """What ends extracted text that reached the parse budget.
 
@@ -116,6 +132,11 @@ skipped rather than that the document has nothing in it.
 
 XLSX_CELLS_CUT_MARKER = "…[stopped after {cells} cells; the rest of the workbook was not read]"
 """What ends an `.xlsx` cut at `_XLSX_MAX_CELLS` while its text was still within budget."""
+
+DOCX_CELLS_CUT_MARKER = (
+    "…[stopped after {cells} table cells; the rest of the document was not read]"
+)
+"""What ends a `.docx` cut at `_DOCX_MAX_CELLS` while its text was still within budget."""
 
 
 def make_preview(parsed_content: str | None) -> str | None:
@@ -292,8 +313,8 @@ def _odf_kept_text(blocks: Iterable[Any], max_chars: int) -> Iterator[str]:
 class _ReadText:
     """A document's text, and the note on what a reader's own cap left unread.
 
-    `_PDF_MAX_PAGES` and `_XLSX_MAX_CELLS` stop a read that the character budget
-    never would. The note is apart because it is not document text:
+    `_PDF_MAX_PAGES`, `_XLSX_MAX_CELLS` and `_DOCX_MAX_CELLS` stop a read that the
+    character budget never would. The note is apart because it is not document text:
     `parse_content` spends the character budget on `text` alone and adds `unread`
     after any cut, so a text that fits the budget is never reported as cut
     because of the note (#1990).
@@ -424,6 +445,10 @@ class DocumentText:
     one per way a file can reach a model.
     """
 
+    _reads_comments = True
+    """Whether a Word document is read with its reviewers' comments: for an attachment,
+    which a person hands over to be asked about, comments and all."""
+
     async def parse_content(
         self,
         data: bytes,
@@ -442,14 +467,15 @@ class DocumentText:
         `CHAT_PARSED_TEXT_MAX_CHARS`; past it, the text is cut and ends with
         `cut_marker`, or `PARSE_CUT_MARKER` when none is given. A PDF that
         `_PDF_MAX_PAGES` stopped within the budget ends with `PDF_PAGES_CUT_MARKER`
-        instead, and an `.xlsx` that `_XLSX_MAX_CELLS` stopped with
-        `XLSX_CELLS_CUT_MARKER`, after the budgeted text rather than inside it.
+        instead, an `.xlsx` that `_XLSX_MAX_CELLS` stopped with
+        `XLSX_CELLS_CUT_MARKER`, and a `.docx` that `_DOCX_MAX_CELLS` stopped with
+        `DOCX_CELLS_CUT_MARKER`, after the budgeted text rather than inside it.
 
         The bound is a budget the readers spend, not a cut applied afterwards. A
         PDF is loaded a page at a time and stops at the page that crosses it, and an
         `.xlsx` streams its rows and stops at the row, so for those two the cost of
         a parse follows what is kept (#1990). DOCX, PPTX, ODT and ODP stop
-        extracting at the paragraph or slide, but their libraries decompress and
+        extracting at the paragraph, table row or slide, but their libraries decompress and
         parse the whole archive first, which `safe_unzip`'s size limits bound
         instead. Plain text, `.msg` and `.doc` are read whole: their text is no
         larger than the bytes that hold it.
@@ -549,8 +575,11 @@ class DocumentText:
                 total = doc.page_count
                 read = min(total, _PDF_MAX_PAGES)
                 # PostgreSQL text columns cannot store NULs from PDF extraction.
+                # Ligatures expanded, so a typeset `ﬂoor` reads as `floor`.
+                flags = pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_PRESERVE_LIGATURES
                 pages = (
-                    doc[index].get_text("text").replace("\x00", "").strip() for index in range(read)
+                    doc[index].get_text("text", flags=flags).replace("\x00", "").strip()
+                    for index in range(read)
                 )
                 text = _join_within((page for page in pages if page), "\n\n", max_chars)
             finally:
@@ -578,9 +607,9 @@ class DocumentText:
         """
         return self._parse_pdf_pymupdf(data, max_chars)
 
-    @staticmethod
-    def _parse_docx_content(data: bytes, max_chars: int) -> str | None:
-        """Extract text from DOCX."""
+    @classmethod
+    def _parse_docx_content(cls, data: bytes, max_chars: int) -> str | _ReadText | None:
+        """Extract a DOCX: its paragraphs and tables in document order, between its headers and footers."""
         try:
             from docx import Document as DOCXDocument
 
@@ -590,8 +619,17 @@ class DocumentText:
             # total-size and member-count guards the ODF/PPTX parsers already apply
             # (#1591, §7 finding 1).
             doc: Any = DOCXDocument(safe_unzip(data))
-            paragraphs = (p.text for p in doc.paragraphs)
-            return _join_within((text for text in paragraphs if text.strip()), "\n", max_chars)
+            reader = WordReader(
+                doc,
+                max_cells=_DOCX_MAX_CELLS,
+                comments=cls._reads_comments,
+                bare_pictures=True,
+            )
+            text = _join_within(reader.lines(), "\n", max_chars)
+            # One row can reach both, and the cut marker already says the rest is left out.
+            if reader.capped and len(text) <= max_chars:
+                return _ReadText(text, DOCX_CELLS_CUT_MARKER.format(cells=_DOCX_MAX_CELLS))
+            return text
         except Exception as e:
             logger.warning("DOCX parsing failed: %s", e)
             return None
@@ -913,6 +951,12 @@ class DocumentText:
             return None
 
 
+class _FetchedText(DocumentText):
+    """The text of a document nobody attached: what its reviewers wrote is left out."""
+
+    _reads_comments = False
+
+
 async def extract_text(
     data: bytes,
     mime_type: str,
@@ -927,9 +971,10 @@ async def extract_text(
     type and the name - so a PDF read from a URL reaches the model as the same
     text it would have had attached. `max_chars` is how much of it the caller
     keeps; the parse stops there rather than reading the rest, and ends text cut
-    there with `cut_marker` (#1990).
+    there with `cut_marker` (#1990). Unlike an attachment, a Word document is read
+    without its reviewers' comments, which whoever published it may not have noticed.
     """
-    return await DocumentText().parse_content(
+    return await _FetchedText().parse_content(
         data,
         classify_file(mime_type, filename),
         mime_type,
@@ -969,9 +1014,7 @@ class FileUploadService(DocumentText):
             Tuple of (is_valid, error_message).
         """
         normalized = normalize_media_type(content_type)
-        accepted = (
-            normalized in ALLOWED_MIME_TYPES or file_extension(filename) in ALLOWED_EXTENSIONS
-        )
+        accepted = normalized in ALLOWED_MIME_TYPES or is_accepted_extension(filename)
         if not accepted:
             return False, f"File type '{content_type}' is not supported."
         if has_format_conflict(content_type, filename):
@@ -1026,8 +1069,16 @@ class FileUploadService(DocumentText):
         file_data: bytes,
         filename: str,
         content_type: str | None,
+        organization_id: UUID | None = None,
+        reader: AttachmentReader | None = None,
     ) -> ChatFile:
         """Validate, parse, persist, and record a chat file upload.
+
+        A document - a PDF, an office file, a spreadsheet, an email - is read by
+        `reader`, or by the reader `organization_id` chose when none is given: the
+        built-in reader at once, a document parser connection in the background, or
+        nothing (see `attachment_reading`). Everything else reads the same with any
+        reader and is read here.
 
         Raises:
             BadRequestError: If the file's type/size or its content is invalid,
@@ -1036,6 +1087,7 @@ class FileUploadService(DocumentText):
         is_valid, error = self.validate_upload(content_type, len(file_data), filename)
         if not is_valid:
             raise BadRequestError(message=error or "Invalid file")
+        await check_single_upload(self.db, len(file_data))
         is_valid, error = self.validate_bytes(file_data, content_type, filename)
         if not is_valid:
             raise BadRequestError(message=error or "Invalid file")
@@ -1058,6 +1110,8 @@ class FileUploadService(DocumentText):
             parsed_content: str | None = cap_text(
                 manifest(members), settings.CHAT_PARSED_TEXT_MAX_CHARS
             )
+        elif file_type in READER_DEPENDENT:
+            parsed_content = None
         else:
             # Read the declared charset before `canonical_mime` discards it, so a
             # non-UTF-8 text file the caller labelled still decodes (#1654 review).
@@ -1068,7 +1122,7 @@ class FileUploadService(DocumentText):
         storage = get_file_storage()
         storage_path = await storage.save(str(user_id), filename, file_data)
 
-        return await self.create_chat_file(
+        chat_file = await self.create_chat_file(
             user_id=user_id,
             filename=filename,
             mime_type=resolved_mime,
@@ -1076,6 +1130,14 @@ class FileUploadService(DocumentText):
             storage_path=storage_path,
             file_type=file_type,
             parsed_content=parsed_content,
+            organization_id=organization_id,
+        )
+        if file_type not in READER_DEPENDENT:
+            return chat_file
+        reading = AttachmentReadingService(self.db)
+        chosen = reader or await reading.organization_reader(organization_id)
+        return await reading.begin(
+            chat_file, chosen, organization_id=organization_id, data=file_data
         )
 
     async def discard(self, chat_file: ChatFile) -> None:
@@ -1088,7 +1150,9 @@ class FileUploadService(DocumentText):
         await get_file_storage().delete(chat_file.storage_path)
         await chat_file_repo.delete(self.db, db_file=chat_file)
 
-    async def get_readable_file(self, file_id: Any, *, user_id: UUID) -> ChatFile:
+    async def get_readable_file(
+        self, file_id: Any, *, user_id: UUID, key_organization_id: UUID | None = None
+    ) -> ChatFile:
         """A file this person may open: their own upload, or one attached to a chat they read.
 
         An attachment is part of the conversation it was sent in, so whoever may
@@ -1099,13 +1163,17 @@ class FileUploadService(DocumentText):
 
         Asked in the conversation's own organization rather than an active one:
         an `<img>` sends no organization header, and the reader's membership
-        there is what their access to its chats is decided by anyway.
+        there is what their access to its chats is decided by anyway. An API key
+        is the exception, `key_organization_id`: it was issued in one organization
+        and opens nothing of its issuer's other ones (Codex on #3991).
 
         Raises:
             NotFoundError: If there is no such file, or it is not theirs to open.
         """
         chat_file = await chat_file_repo.get_by_id(self.db, file_id)
         if chat_file is None:
+            raise NotFoundError(message="File not found")
+        if key_organization_id is not None and chat_file.organization_id != key_organization_id:
             raise NotFoundError(message="File not found")
         if str(chat_file.user_id) == str(user_id):
             return chat_file
@@ -1139,6 +1207,29 @@ class FileUploadService(DocumentText):
         )
         return chat_file
 
+    async def upload_for(
+        self,
+        ctx: AuthContext,
+        *,
+        user_id: UUID,
+        file_data: bytes,
+        filename: str,
+        content_type: str | None,
+        agent_id: UUID | None,
+        draft: bool = False,
+    ) -> ChatFile:
+        """`upload` in `ctx`'s organization, read the way `agent_id` reads attachments:
+        its draft's way with `draft`, for the Builder's test panel."""
+        reader = await AttachmentReadingService(self.db).reader_for(ctx, agent_id, draft=draft)
+        return await self.upload(
+            user_id=user_id,
+            file_data=file_data,
+            filename=filename,
+            content_type=content_type,
+            organization_id=ctx.organization_id,
+            reader=reader,
+        )
+
     async def create_chat_file(
         self,
         *,
@@ -1149,6 +1240,7 @@ class FileUploadService(DocumentText):
         storage_path: str,
         file_type: str,
         parsed_content: str | None = None,
+        organization_id: UUID | None = None,
     ) -> ChatFile:
         """Create a chat file record in the database."""
         return await chat_file_repo.create(
@@ -1160,6 +1252,7 @@ class FileUploadService(DocumentText):
             storage_path=storage_path,
             file_type=file_type,
             parsed_content=parsed_content,
+            organization_id=organization_id,
         )
 
 

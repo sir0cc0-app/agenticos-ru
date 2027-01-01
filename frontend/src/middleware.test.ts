@@ -59,6 +59,37 @@ describe("the locale a visitor picked", () => {
   });
 });
 
+describe("invitation deep links", () => {
+  it.each([
+    ["", "en"],
+    ["/ru", "ru"],
+  ])("keeps %s/invitations/<token> in %s through login and return", (prefix, locale) => {
+    const entry = middleware(request(`${prefix}/invitations/test-token`, { locale: "de" }));
+    expect(redirectedTo(entry)).toBeNull();
+    const remembered = cookieSetTo(entry);
+    expect(remembered).toBe(locale);
+
+    const pending = `${prefix}/invitations/pending?flow=0123456789abcdef0123456789abcdef`;
+    const login = `${prefix}/login?returnTo=${encodeURIComponent(pending)}`;
+    for (const path of [login, pending]) {
+      expect(redirectedTo(middleware(request(path, { locale: remembered! })))).toBeNull();
+    }
+  });
+
+  it("does not change the visitor's preference on invitation prefetch", () => {
+    const response = middleware(
+      request("/invitations/test-token", { locale: "de", dest: "empty" }),
+    );
+    expect(cookieSetTo(response)).toBeNull();
+  });
+
+  it("still restores the preference on an ordinary pending landing without a token", () => {
+    expect(redirectedTo(middleware(request("/invitations/pending", { locale: "de" })))).toBe(
+      "/de/invitations/pending",
+    );
+  });
+});
+
 describe("a visitor who picked nothing", () => {
   it("is served the default locale, unprefixed", () => {
     expect(redirectedTo(middleware(request("/orgs")))).toBeNull();

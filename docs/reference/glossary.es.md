@@ -1,5 +1,5 @@
 ---
-source_sha: "53ffcf631f77"
+source_sha: "a50b5e38d5aa"
 ---
 
 # Glosario { #glossary }
@@ -19,7 +19,7 @@ tal como se ven en pantalla.
 | Draft | Los cambios sin publicar de un agent; fuera del Builder nadie los ve | `draft_spec` |
 | Publish | Congelar el borrador como una versión numerada que ejecutan todas las superficies | `POST /agents/{id}/publish` |
 | Version | Un estado publicado de un agent, guardado y comparable | `agent_version` |
-| Test panel | El chat junto al Builder que responde como el borrador o como cualquier versión | `is_test` en sus runs |
+| Test panel | El chat junto al Builder que responde como el borrador o como cualquier versión | `is_test` en sus runs y en los que prueban un paso de workflow con sus casos |
 | Instructions | Lo que se le dice al agent antes de cada conversación | `instructions` |
 | Variables | `{{name}}` en las instrucciones, que se rellena al empezar un run | `variables` |
 | Primeros mensajes | Lo que un chat vacío ofrece a quien abre el agent, cada uno con un clic | `starters` |
@@ -33,9 +33,10 @@ tal como se ven en pantalla.
 | Ponerse al día | Llevar un agent fijado o un fork a la versión más nueva de main; solo a petición y tras comprobarlo | `/skills/behind-main` |
 | Context file | Conocimiento fijo que un agent siempre tiene, como un glosario o una política | `context` |
 | Knowledge base | Documentos que un agent busca y cita | `collection` |
+| Version (de un documento) | Uno de varios archivos que son el mismo documento en momentos distintos. Una búsqueda lee la actual | `edition`, `document_group` |
 | Knowledge gap | Un tema de preguntas que una knowledge base no pudo responder, agrupadas por significado; Improve las cuenta como **Missing from the knowledge base** | `knowledge_gap_topic` |
 | App | Una página que publica un agent, como un informe o un pequeño panel | `artifact` |
-| Architect | El asistente en la esquina de cada página, que puede construir agents contigo | `platform-assistant` |
+| Architect | El asistente opcional en la esquina de cada página, desactivado por defecto, que puede construir agents contigo | `platform-assistant` |
 | System agent | Un agent que ejecuta la propia plataforma, como un juez, el gap drafter o el gap classifier; aparece aparte en **System agents** | `kind` distinto de `agent` |
 | Asistente de autoría | Sugiere cambios a un agent, un skill o un archivo de contexto a partir de respuestas valoradas negativamente; una persona decide cada uno | `authoring` |
 | Sugerencia | Un cambio propuesto al draft, que se acepta, edita o descarta por separado | `spec_proposal_hunk` |
@@ -49,9 +50,14 @@ tal como se ven en pantalla.
 |---|---|---|
 | Chat | La conversación web con un agent | `conversation` |
 | Channel | Slack, Telegram, Mattermost, Teams, Discord, Matrix o WhatsApp, donde las personas hablan con un agent | `channel_bot` |
+| Sala | Una conversación que las personas comparten por pertenencia, abierta o privada; un agent responde en ella cuando alguien lo nombra con `@`. No es un channel: un channel es otro producto donde las personas hablan con un agent | `conversation` con `kind: room`, `/rooms` |
+| Hilo | Las respuestas a un mensaje de una sala, leídas en una columna junto a ella | `reply_to_message_id` |
 | Routine | Un agent que se ejecuta solo, con un horario o un evento | `trigger` |
 | Suite de evals | Un dataset con el que se mide un agent, ejecutado con un horario, al publicar o promocionar, o tras un cambio | `eval_suite` |
 | Run | Una vez que un agent respondió, con su coste y sus pasos | `agent_run` |
+| Platform work | Lo que la plataforma hace por las personas por su cuenta, como preparar sugerencias nocturnas, ordenar su memoria y proponer preguntas de seguimiento, y las revisiones de una vigilancia que no encontraron nada; cuesta dinero, pero no cuenta como uso | `background_usd` |
+| Watch check | Una revisión que hace un agent dentro de la vigilancia de alguien | `watch_check` |
+| Channel reply | Un mensaje que un agent envió en un canal sin que nadie lo mencionara | `channel_reply` |
 | Environment | Una etapa con nombre, como producción, que apunta a una versión | `environment` |
 | Guardiana | Una suite de evals que un entorno exige que pase en una versión antes de aceptarla | `guard_suite_ids` |
 | Excepción | Una promoción por encima de guardianas que no pasaron, con un motivo | `override_reason` |
@@ -151,6 +157,7 @@ se describe en [Capabilities](capabilities.md).
 | Google Sheets | `google_sheets` |
 | Google Docs | `google_docs` |
 | Google Drive | `google_drive` |
+| Archivos HTTP | `http_files` |
 | Google Calendar | `google_calendar` |
 | Gmail | `gmail` |
 | Chat channel lookup | `channel_tools` |
@@ -162,6 +169,7 @@ se describe en [Capabilities](capabilities.md).
 | Coding agent | `coding_agent` |
 | Agente ACP externo | `external_acp` |
 | Long conversations | `compaction` |
+| History shelf | `history_shelf` |
 | Computer use | `computer_use` |
 | Context | `context` |
 | Past conversations | `conversation_search` |
@@ -173,7 +181,6 @@ se describe en [Capabilities](capabilities.md).
 | Memory | `memory_files` |
 | Mirage (terminal virtual) | `mirage` |
 | Planning | `planning` |
-| Proyectos | `projects` |
 | Work while tools run | `background_tools` |
 | Temas en segundo plano | `background_tasks` |
 | Watch a command | `monitor` |

@@ -47,6 +47,15 @@ from app.worker.jobs import PROCESS_CHANNEL_PRESS, ChannelPress
 
 pytestmark = pytest.mark.anyio
 
+
+@pytest.fixture(autouse=True)
+def _linked_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.services.authz.principals.user_repo.get_by_id",
+        AsyncMock(return_value=MagicMock(is_app_admin=False)),
+    )
+
+
 _MODULE = "app.services.channels.prompts"
 ORG = uuid.uuid4()
 USER = uuid.uuid4()
@@ -155,7 +164,10 @@ class _Patched:
                 f"{_MODULE}.channel_identity_repo.get_by_platform_user",
                 new=AsyncMock(return_value=identity),
             ),
-            patch(f"{_MODULE}.member_repo.get_active", new=AsyncMock(return_value=membership)),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
+                new=AsyncMock(return_value=membership),
+            ),
             # The run asked the person pressing, unless a test says otherwise, and
             # is parked on the one call these prompts belong to.
             patch(
@@ -175,7 +187,10 @@ class _Patched:
                 f"{_MODULE}.agent_run_repo.get_approval",
                 new=AsyncMock(
                     return_value=MagicMock(
-                        status=ApprovalStatus.PENDING.value, tool_id="send_email", always_asks=False
+                        status=ApprovalStatus.PENDING.value,
+                        tool_id="send_email",
+                        always_asks=False,
+                        person_may_answer=False,
                     )
                 ),
             ),
@@ -215,6 +230,7 @@ def _parked_platform_call(*, of: uuid.UUID) -> list[Any]:
                     tool_id="agenticos_accept_improvement",
                     always_asks=True,
                     platform_call=True,
+                    person_may_answer=False,
                 ),
             ),
             ("get_run", MagicMock(id=RUN, user_id=of, status=RunStatus.AWAITING_APPROVAL.value)),
@@ -360,6 +376,35 @@ class TestOffering:
         assert sent[2].text == "Anything else?"
         assert sent[3].text == f"Which city?\n{TYPE_IT}"
         assert sent[0].bot_id == str(bot.id)
+
+    async def test_an_offered_approval_says_what_the_tool_said_about_its_call(self):
+        approval = ParkedCall(
+            id=uuid.uuid4(),
+            tool_name="upload_project_file",
+            tool_args={"project_id": "0f8f", "filename": "report.pdf"},
+            context={"file": "report.pdf", "destination": "https://files.example.com/upload"},
+        )
+        bot = _bot()
+        service = ChannelPrompts(_session())
+        run = MagicMock(id=RUN, user_id=USER, runs_as_agent=False)
+
+        async def create(db: Any, **fields: Any) -> MagicMock:
+            return MagicMock(id=uuid.uuid4(), **{"multi_select": False, **fields})
+
+        with _Patched(bot=bot, prompt=None, role="member") as env:
+            with (
+                patch(f"{_MODULE}.agent_run_repo.get_run", new=AsyncMock(return_value=run)),
+                patch(f"{_MODULE}.channel_prompt_repo.create", new=create),
+                patch.object(
+                    service.runner, "parked_calls", new=AsyncMock(return_value=[approval])
+                ),
+                patch.object(service.runner, "parked_questions", new=AsyncMock(return_value=[])),
+            ):
+                await service.offer(bot, platform="slack", platform_chat_id="C1:1.0", run_id=RUN)
+
+            [sent] = [call.args[1] for call in env.adapter.send_prompt.await_args_list]
+
+        assert "`report.pdf`\nWhere it goes: url `https://files.example.com/upload`" in sent.text
 
     async def test_offered_prompts_name_their_run(self):
         bot = _bot()
@@ -773,6 +818,27 @@ class TestTheApprovalReadsAsARequest:
     def test_the_account_is_named_when_the_call_has_one(self):
         assert approval_text("gmail_send", {"to": "ana@example.com"}, "Work") == (
             "I need your approval to *send in Gmail* as `Work`: `ana@example.com`"
+        )
+
+    @pytest.mark.security
+    def test_a_file_upload_names_the_file_and_the_address_its_settings_fix(self) -> None:
+        args = {"project_id": "0f8f", "filename": "report.pdf", "expected_sha256": "ab"}
+        address = "https://files.example.com/upload"
+
+        assert approval_text(
+            "upload_project_file", args, context={"file": "report.pdf", "destination": address}
+        ) == (
+            "I need your approval to *upload project file*: `report.pdf`\n"
+            "Where it goes: url `https://files.example.com/upload`"
+        )
+        # A name the tool refuses is not described: the address still is.
+        assert approval_text("upload_project_file", args, context={"destination": address}) == (
+            "I need your approval to *upload project file*: `0f8f`\n"
+            "Where it goes: url `https://files.example.com/upload`"
+        )
+        # A request from before the call was described reads as it did.
+        assert approval_text("upload_project_file", args) == (
+            "I need your approval to *upload project file*: `0f8f`"
         )
 
     def test_a_native_slack_write_shows_destination_and_message_instead_of_account_id(self) -> None:
@@ -1408,7 +1474,10 @@ class TestAPressThatLostTheRace:
                 f"{_MODULE}.agent_run_repo.get_approval",
                 new=AsyncMock(
                     return_value=MagicMock(
-                        status=approval_status, tool_id="send_email", always_asks=False
+                        status=approval_status,
+                        tool_id="send_email",
+                        always_asks=False,
+                        person_may_answer=False,
                     )
                 ),
             ),
@@ -1596,7 +1665,10 @@ class TestPressesThatNameNothing:
         # Entered in order, so this patch is the one in force over `_Patched`'s.
         with (
             _Patched(bot=bot, prompt=prompt, role="member") as env,
-            patch(f"{_MODULE}.member_repo.get_active", new=AsyncMock(return_value=None)),
+            patch(
+                "app.services.authz.principals.member_repo.get_active",
+                new=AsyncMock(return_value=None),
+            ),
         ):
             await _pressed(ChannelPrompts(_session()), _press(prompt, 0, bot))
 
@@ -1637,11 +1709,20 @@ async def test_a_completed_channel_continuation_defers_buttons_after_posting_its
     monkeypatch, delivery
 ):
     import app.services.channels.prompts as module
+    from app.services.transcript import RecordedToolCall
 
     segment = RunSegment(
         output="Sent.",
         channel_destination=None,
-        tool_calls=[],
+        tool_calls=[
+            RecordedToolCall(
+                tool_call_id="1",
+                tool_name="offer_buttons",
+                tool_id="offer_buttons",
+                args={},
+                result='[{"label":"Open","url":"https://example.org"},{"label":"Again"}]',
+            )
+        ],
         settled={},
         generated_files=frozenset(),
         run=SimpleNamespace(
@@ -1667,6 +1748,9 @@ async def test_a_completed_channel_continuation_defers_buttons_after_posting_its
     assert len(jobs) == 1
     await jobs[0]
     org, run_id, bot_id, chat_id = offer.await_args.args
+    link, reply = offer.await_args.kwargs["buttons"]
+    assert link.url == "https://example.org"
+    assert reply.label == "Again"
     assert org == ORG and run_id == RUN
     assert isinstance(bot_id, uuid.UUID)
     assert chat_id == "C1:1.0"

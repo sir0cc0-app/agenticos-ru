@@ -3,9 +3,9 @@
 The filters themselves are proven against a real database in
 `tests/integration/test_run_history_filters.py` - which rows a `WHERE` returns is
 not a question this layer can answer. What belongs here is the wiring: that each
-query parameter reaches the service as the filter it names, that a repeated
-`status` arrives as several rather than as the last one, and that a value outside
-the enum is refused instead of quietly matching nothing.
+query parameter reaches the service as the filter it names, that a comma-separated
+`status` arrives as several, and that a value outside the enum is refused instead
+of quietly matching nothing.
 
 That last one matters more than it looks. `status` and `surface` are string
 columns, so an unvalidated `?status=complete` would return an empty page - and an
@@ -22,10 +22,12 @@ from uuid import uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.agents.failures import ASK_ALL_OWNER_LOST_CONFIGURATION
 from app.api import deps
 from app.core.permissions import AuthContext, OrgRoleName
-from app.db.models.agent_run import AgentRun
+from app.db.models.agent_run import AgentRun, ProactiveWork, RunSource, RunSurface
 from app.main import app
+from app.repositories.agent_run import RunsLeftOut
 from app.schemas.agent_run import RunOriginRead, RunSkillUseRead
 from app.schemas.eval_run import EvalCaseLinkRead
 
@@ -52,6 +54,8 @@ async def _client(service: MagicMock) -> AsyncIterator[AsyncClient]:
         ]
     )
     app.dependency_overrides[deps.get_skill_service] = lambda: skills
+    outcomes = MagicMock(list_for_run=AsyncMock(return_value=[]))
+    app.dependency_overrides[deps.get_run_outcome_service] = lambda: outcomes
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client
@@ -104,6 +108,43 @@ class TestTheFiltersReachTheService:
         assert filters.surface is None
         assert (filters.started_from, filters.started_to) == (None, None)
 
+    async def test_a_list_without_platform_work_says_what_it_left_out(self):
+        agent_id, parent_run_id = uuid4(), uuid4()
+        service = _service()
+        service.background_left_out = AsyncMock(
+            return_value=RunsLeftOut(run_count=31, cost_usd=Decimal("0.42"), partial_run_count=2)
+        )
+        async with _client(service) as client:
+            response = await client.get(
+                f"/api/v1/runs?include_background=false&agent_id={agent_id}"
+                f"&parent_run_id={parent_run_id}&include_delegations=true&status=failed"
+            )
+
+        assert response.json() == {
+            "items": [],
+            "total": 0,
+            "background_left_out": {"run_count": 31, "cost_usd": "0.42", "partial_run_count": 2},
+        }
+        listed = service.list_runs.await_args.kwargs
+        assert listed["filters"].include_background is False
+        same_rows = {
+            "agent_id": agent_id,
+            "parent_run_id": parent_run_id,
+            "include_delegations": True,
+            "filters": listed["filters"],
+        }
+        assert service.background_left_out.await_args.kwargs == same_rows
+        assert {name: listed[name] for name in same_rows} == same_rows
+
+    async def test_a_list_that_leaves_nothing_out_does_not_count_it(self):
+        service = _service()
+        async with _client(service) as client:
+            response = await client.get("/api/v1/runs?exclude_surface=eval")
+
+        assert response.json() == {"items": [], "total": 0, "background_left_out": None}
+        assert service.list_runs.await_args.kwargs["filters"].include_background is True
+        service.background_left_out.assert_not_called()
+
     async def test_every_column_a_filter_names_is_passed_through(self):
         user_id, environment_id, exposure_id, version_id = (
             uuid4(),
@@ -131,10 +172,28 @@ class TestTheFiltersReachTheService:
 
         assert filters.exclude_surface == "eval"
 
-    async def test_the_source_reaches_the_filters_and_an_unknown_one_is_refused(self):
-        filters = await _filters_for("?source=system")
+    async def test_one_kind_of_platform_work_can_be_asked_for(self):
+        filters = await _filters_for("?source=platform_work&platform_work_kind=follow_ups")
 
-        assert filters.source == "system"
+        assert (filters.source, filters.platform_work_kind) == ("platform_work", "follow_ups")
+        assert (await _filters_for("")).platform_work_kind is None
+
+    async def test_a_kind_of_platform_work_nobody_has_is_refused(self):
+        async with _client(_service()) as client:
+            response = await client.get("/api/v1/runs?platform_work_kind=briefing")
+
+        assert response.status_code == 422
+
+    @pytest.mark.parametrize("name", [*RunSurface, *ProactiveWork])
+    async def test_a_run_is_found_by_its_surface_and_by_what_it_is_called(self, name: str):
+        """What a run answers as `surface_name` is asked for in the same words."""
+        assert (await _filters_for(f"?surface={name}")).surface == name
+
+    @pytest.mark.parametrize("source", list(RunSource))
+    async def test_the_source_reaches_the_filters(self, source: RunSource):
+        assert (await _filters_for(f"?source={source}")).source is source
+
+    async def test_an_unknown_source_is_refused(self):
         async with _client(_service()) as client:
             assert (await client.get("/api/v1/runs?source=judges")).status_code == 422
 
@@ -231,6 +290,8 @@ class TestTheDownRatedMarkerReachesTheRow:
             organization_id=_ORGANIZATION_ID,
             agent_id=uuid4(),
             surface="web",
+            surface_name="web",
+            found_nothing=False,
             status="completed",
             input_tokens=10,
             output_tokens=5,
@@ -273,6 +334,8 @@ class TestTheDownRatedMarkerReachesTheRow:
             organization_id=_ORGANIZATION_ID,
             agent_id=uuid4(),
             surface="eval",
+            surface_name="eval",
+            found_nothing=False,
             status="completed",
             input_tokens=10,
             output_tokens=5,
@@ -289,6 +352,8 @@ class TestTheDownRatedMarkerReachesTheRow:
             organization_id=_ORGANIZATION_ID,
             agent_id=uuid4(),
             surface="web",
+            surface_name="web",
+            found_nothing=False,
             status="completed",
             input_tokens=10,
             output_tokens=5,
@@ -331,7 +396,9 @@ class TestTheDownRatedMarkerReachesTheRow:
         assert evals.case_links.await_args.args[1] == [run.id]
         # The eval case's question is the preview; the chat run's first turn is read.
         assert [row["preview"] for row in rows] == ["Can I return it?", "Where is my order?"]
-        assert service.previews.await_args.args[0] == [run.id, web.id]
+        reader, run_ids = service.previews.await_args.args
+        assert reader.organization_id == _ORGANIZATION_ID and reader.user_id is not None
+        assert run_ids == [run.id, web.id]
         assert service.previews.await_args.kwargs["questions"] == {run.id: "Can I return it?"}
 
     async def test_an_empty_page_asks_for_no_marker_at_all(self):
@@ -357,6 +424,8 @@ class TestTheDetailReadCarriesItsNeighbours:
             organization_id=_ORGANIZATION_ID,
             agent_id=uuid4(),
             surface="web",
+            surface_name="web",
+            found_nothing=False,
             status="completed",
             input_tokens=10,
             output_tokens=5,
@@ -390,6 +459,8 @@ class TestTheDetailReadCarriesItsNeighbours:
             organization_id=_ORGANIZATION_ID,
             agent_id=uuid4(),
             surface="eval",
+            surface_name="eval",
+            found_nothing=False,
             status="completed",
             input_tokens=10,
             output_tokens=5,
@@ -437,6 +508,8 @@ class TestARunSaysWhereItsContinuationGoes:
                 organization_id=_ORGANIZATION_ID,
                 agent_id=uuid4(),
                 surface=surface,
+                surface_name=surface,
+                found_nothing=False,
                 status="awaiting_approval",
                 paused_state={"channel_destination": destination},
                 input_tokens=0,
@@ -463,13 +536,17 @@ class TestARunSaysWhereItsContinuationGoes:
         assert (await read("web"))["continues_in_chat"] is False
 
 
-async def test_run_listing_exposes_unlinked_asker_separately_from_publisher_authority() -> None:
+@pytest.mark.parametrize("as_agent", [False, True])
+async def test_run_listing_exposes_unlinked_asker_separately_from_publisher_authority(
+    as_agent: bool,
+) -> None:
     from app.schemas.agent_run import ChatAskerRead
 
     run = TestTheDownRatedMarkerReachesTheRow._run()
-    run.user_id = uuid4()
+    run.user_id = None if as_agent else uuid4()
     run.channel_identity_id = uuid4()
-    run.initiated_by_publisher_fallback = True
+    run.initiated_by_publisher_fallback = not as_agent
+    run.runs_as_agent = as_agent
     run.surface = "mattermost"
     service = _service()
     service.list_runs = AsyncMock(return_value=([run], 1))
@@ -485,8 +562,8 @@ async def test_run_listing_exposes_unlinked_asker_separately_from_publisher_auth
         detail = await client.get(f"/api/v1/runs/{run.id}")
     assert response.status_code == 200, response.text
     [item] = response.json()["items"]
-    assert item["user_id"] == str(run.user_id)
-    assert item["initiated_by_publisher_fallback"] is True
+    assert item["user_id"] == (None if as_agent else str(run.user_id))
+    assert item["initiated_by_publisher_fallback"] is not as_agent
     assert item["asked_in_chat"] == {
         "platform": "mattermost",
         "name": "@participant",
@@ -496,3 +573,24 @@ async def test_run_listing_exposes_unlinked_asker_separately_from_publisher_auth
     assert detail.status_code == 200, detail.text
     assert detail.json()["asked_in_chat"] == item["asked_in_chat"]
     assert service.run_chat_askers.await_count == 2
+
+
+async def test_a_run_still_waiting_lists_its_reason_apart_from_failures() -> None:
+    run = TestTheDownRatedMarkerReachesTheRow._run()
+    run.status = "awaiting_approval"
+    run.error = ASK_ALL_OWNER_LOST_CONFIGURATION
+    service = _service()
+    service.list_runs = AsyncMock(return_value=([run], 1))
+    service.down_rated_run_ids = AsyncMock(return_value=set())
+    service.run_chat_askers = AsyncMock(return_value={})
+    service.get_run = AsyncMock(return_value=run)
+    service.trace_url = AsyncMock(return_value=None)
+    service.neighbor_run_ids = AsyncMock(return_value=(None, None))
+    async with _client(service) as client:
+        listed = await client.get("/api/v1/runs")
+        detail = await client.get(f"/api/v1/runs/{run.id}")
+    assert listed.status_code == 200, listed.text
+    assert detail.status_code == 200, detail.text
+    [item] = listed.json()["items"]
+    for body in (item, detail.json()):
+        assert (body["error"], body["waiting_reason"]) == (None, ASK_ALL_OWNER_LOST_CONFIGURATION)

@@ -9,7 +9,7 @@ import pytest
 
 from app.core import background
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
-from app.core.permissions import AuthContext, OrgRoleName
+from app.core.permissions import AuthContext, OrgRoleName, Scope
 from app.db.models.knowledge_base import KBScope, KnowledgeBase
 from app.db.models.resource_grant import GrantLevel, Visibility
 from app.db.vector_tables import VectorScope
@@ -232,6 +232,7 @@ def _readable_kb(collection_name: str) -> KnowledgeBase:
         scope=KBScope.ORG.value,
         collection_name=collection_name,
         is_default=False,
+        editions_enabled=True,
         visibility=Visibility.ORG.value,
         ingestion_config=deployment_defaults().model_dump(mode="json"),
         embedding_model="text-embedding-3-small",
@@ -1428,7 +1429,7 @@ class TestKBAccessControl:
             _, kwargs = mock_list.call_args
             assert kwargs.get("user_id") == ctx.user_id
             assert kwargs.get("organization_id") == ctx.organization_id
-            assert kwargs.get("see_all_org") is True
+            assert kwargs.get("org_scope") is Scope.ALL
 
     @pytest.mark.anyio
     async def test_list_accessible_narrows_for_a_member_and_carries_their_grants(self, mock_db):
@@ -1449,7 +1450,7 @@ class TestKBAccessControl:
             await svc.list_accessible(ctx)
 
             _, kwargs = mock_list.call_args
-            assert kwargs.get("see_all_org") is False
+            assert kwargs.get("org_scope") is Scope.SHARED
             assert list(kwargs.get("shared_org_ids")) == [granted]
 
 
@@ -2249,3 +2250,49 @@ async def test_detail_keeps_the_listing_counts_and_usage(
     assert detail.shared_groups == ["Research"]
     assert detail.model_dump(exclude={"can_edit"}) == listing.items[0].model_dump()
     assert detail.can_edit is True
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("organization_id", "expected"),
+    [(uuid.uuid4(), ["connection", "organization", "insert"]), (None, ["connection", "insert"])],
+    ids=["organization", "deployment"],
+)
+async def test_a_base_naming_an_endpoint_holds_it_before_its_organization(
+    organization_id: UUID | None, expected: list[str]
+) -> None:
+    """The order an organization's deletion takes them in, not the order the
+    insert's foreign keys are checked in, which differs between schemas."""
+    from app.repositories import knowledge_base as knowledge_base_repo
+
+    order: list[str] = []
+    endpoint_id = uuid.uuid4()
+
+    def step(name: str) -> AsyncMock:
+        return AsyncMock(side_effect=lambda *_, **__: order.append(name))
+
+    db = MagicMock()
+    db.add.side_effect = lambda _: order.append("insert")
+    db.flush = AsyncMock()
+    db.refresh = AsyncMock()
+    with (
+        patch.object(
+            knowledge_base_repo.service_connection_repo, "hold_key_share", step("connection")
+        ) as held,
+        patch.object(knowledge_base_repo.organization_repo, "hold_key_share", step("organization")),
+    ):
+        await knowledge_base_repo.create(
+            db,
+            name="Docs",
+            collection_name="docs",
+            scope=KBScope.ORG.value,
+            organization_id=organization_id,
+            ingestion_config={},
+            embedding_model="text-embedding-3-small",
+            embedding_dim=1536,
+            embedding_provider="openai_compatible",
+            embedding_endpoint_id=endpoint_id,
+        )
+
+    assert order == expected
+    held.assert_awaited_once_with(db, endpoint_id)

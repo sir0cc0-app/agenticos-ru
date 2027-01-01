@@ -24,7 +24,8 @@ import type { AgentRun } from "@/types/runs";
  * friction this view exists to remove.
  */
 
-vi.mock("@/hooks/use-agent-card", () => ({ useAgentCard: () => ({ data: undefined }) }));
+const card = vi.hoisted(() => ({ data: undefined as object | undefined }));
+vi.mock("@/hooks/use-agent-card", () => ({ useAgentCard: () => card }));
 
 const useRunMock = vi.fn();
 const prefetched = vi.fn();
@@ -59,6 +60,7 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
     agent_version_id: null,
     user_id: null,
     surface: "web",
+    surface_name: overrides.surface ?? "web",
     status: "completed",
     model_label: "claude-sonnet-4-5",
     provider: "anthropic",
@@ -102,10 +104,23 @@ function renderRun(runId = "run-2", onFocusRun = vi.fn()) {
 
 beforeEach(() => {
   useRunMock.mockReset();
+  card.data = undefined;
   prefetched.mockReset();
   datasets.runnable = false;
   useResumeRunMock.mockReset();
   useResumeRunMock.mockReturnValue({ mutate: vi.fn(), isPending: false });
+});
+
+describe("the agent of an open run", () => {
+  it("is drawn in the colour chosen for it", () => {
+    card.data = { name: "Support", slug: "support", has_avatar: false, avatar_color: 4 };
+    serve({ run: run() });
+    renderRun();
+
+    expect(document.querySelector('[data-agent-avatar="agent-1"] g.mo-root path')).toHaveStyle({
+      fill: "var(--avatar-4)",
+    });
+  });
 });
 
 describe("stepping to a neighbour", () => {
@@ -148,6 +163,41 @@ describe("stepping to a neighbour", () => {
     );
     expect(screen.getByRole("link", { name: "prints · Shop v1" })).toBeVisible();
     expect(screen.getByRole("link", { name: "legacy" })).toBeVisible();
+  });
+
+  it("lists what came of the run, reported after it ended (#3959)", () => {
+    serve({
+      run: run({
+        outcomes: [
+          {
+            id: "o1",
+            run_id: "run-2",
+            agent_id: "a1",
+            label: "deal_lost",
+            verdict: "bad",
+            value: null,
+            note: "Too expensive",
+            source: "api",
+            reported_by_user_id: null,
+            observed_at: "2026-12-09T10:00:00Z",
+            created_at: "2026-12-09T10:00:00Z",
+          },
+        ],
+      }),
+    });
+    renderRun();
+
+    const outcomes = screen.getByRole("region", { name: "Outcomes" });
+    expect(outcomes).toHaveTextContent("deal_lost");
+    expect(outcomes).toHaveTextContent("bad");
+    expect(outcomes).toHaveTextContent("Too expensive");
+  });
+
+  it("shows no outcomes for a run nobody reported on", () => {
+    serve({ run: run() });
+    renderRun();
+
+    expect(screen.queryByRole("region", { name: "Outcomes" })).toBeNull();
   });
 
   it("says nothing about repairs for a run that needed none", () => {
@@ -341,6 +391,17 @@ describe("the row being held while the next one loads", () => {
     expect(screen.getByText("That run could not be read")).toBeVisible();
   });
 
+  it("names the missing permission, and offers no retry that cannot help", () => {
+    serve({ error: new ApiError(403, "Insufficient permissions", undefined) });
+
+    renderRun();
+
+    expect(screen.getByText("No access to run activity")).toBeVisible();
+    expect(screen.getByText(/takes the runs:view permission/)).toBeVisible();
+    expect(screen.queryByText("That run could not be read")).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again|retry/i })).toBeNull();
+  });
+
   it("waits with a skeleton only when it is holding nothing at all", () => {
     serve({ isLoading: true });
 
@@ -432,6 +493,32 @@ describe("the header a run opens on", () => {
     expect(onFocusRun).toHaveBeenCalledWith("run-0");
   });
 
+  it("says of a watch's check that it found nothing, and of no other run", () => {
+    serve({ run: run({ surface: "proactive", surface_name: "watch_check", found_nothing: true }) });
+    renderRun();
+    expect(screen.getByText("Watch check")).toBeVisible();
+    expect(screen.getByText("Nothing new")).toBeVisible();
+
+    cleanup();
+    serve({ run: run() });
+    renderRun();
+    expect(screen.queryByText("Nothing new")).toBeNull();
+  });
+
+  it("is named for the platform's role when the run is its work, not for the agent", () => {
+    card.data = { slug: "helper", name: "Helper", has_avatar: false, avatar_color: null };
+    serve({ run: run({ system_role: "daily_briefing" }) });
+    renderRun();
+    expect(screen.getByText("Daily briefing (system)")).toBeVisible();
+    expect(screen.queryByText("Helper")).toBeNull();
+
+    cleanup();
+    serve({ run: run({ system_role: null }) });
+    renderRun();
+    expect(screen.getByText("Helper")).toBeVisible();
+    expect(screen.queryByText("Daily briefing (system)")).toBeNull();
+  });
+
   it("says what it does not know rather than inventing it", () => {
     // A run with no model resolved and no start recorded: a dash for the model,
     // no age, and a cost marked as partial.
@@ -441,7 +528,7 @@ describe("the header a run opens on", () => {
     renderRun();
 
     expect(screen.getAllByText("-").length).toBeGreaterThan(0);
-    expect(screen.getByTitle(/no price/i)).toHaveTextContent("+");
+    expect(screen.getByRole("button", { name: /no price/i })).toHaveTextContent("+");
     expect(screen.queryByText(/ago$/)).toBeNull();
   });
 });

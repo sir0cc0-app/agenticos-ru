@@ -1,5 +1,5 @@
 ---
-source_sha: "d48ca081229d"
+source_sha: "e87fdfe32832"
 ---
 
 # Wdrożenie na serwer { #deploy-to-a-server }
@@ -423,7 +423,7 @@ Umieść szablon w kontekście `http`, np. jako
 `/etc/nginx/conf.d/agenticos.conf`, i uruchom `nginx -t` przed przeładowaniem.
 
 Host API i wymienione trasy uploadu multipart konsoli mają
-`client_max_body_size 55m;`: największy z limitów
+`client_max_body_size 105m;`: największy z limitów
 `MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` i
 `ML_MAX_UPLOAD_SIZE_MB` plus 5 MiB na opakowanie multipart. Zwiększ limity proxy
 na **obu** hostach, gdy podnosisz największe ustawienie. Domyślny limit Nginx
@@ -830,6 +830,7 @@ drodze.
 | **Kod** | Uruchom sprawdzony `scripts/deploy.sh` z SHA poprzedniego zmergowanego commita. Brakujące obrazy `sha-<short>` opublikuj wcześniej przez opisany wyżej zaufany dispatch `images-backfill` |
 | **Schemat** | `agenticos db downgrade --revision=-1`, a potem wdróż kod, który do niego pasuje |
 | **Dane** | `pg_restore` ze zrzutu, a potem sprawdź migrację, której oczekuje kod |
+| **Usługa sandboxa** | Wraca razem z kodem: pliki compose poprzedniego wydania wskazują jego `sandboxd`, więc wdrażaj z tego tagu, tak jak robi to `scripts/deploy.sh`. Zachowane workspace'y i profile Browser zostają w `SANDBOX_WORKSPACE_ROOT`. Host z aktualizatorem postępuje według [przewodnika operatora](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater#returning-to-the-previous-sandboxd) |
 
 Wycofanie kodu **przez migrację jest decyzją, a nie komendą**. Stary kod spotyka
 schemat, którego nigdy nie widział; czy to zadziała, zależy od migracji. Przeczytaj

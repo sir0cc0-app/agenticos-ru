@@ -113,7 +113,14 @@ async def test_org_approvers_cannot_answer_global_changes_or_remember_them(
         # The administrator's own run: a platform call is approved only by its person.
         patch(
             "app.services.approvals.agent_run_repo.get_run",
-            new=AsyncMock(return_value=MagicMock(user_id=CTX.user_id)),
+            new=AsyncMock(
+                return_value=MagicMock(
+                    user_id=CTX.user_id,
+                    conversation_id=None,
+                    was_in_room=False,
+                    source_room_ids=None,
+                )
+            ),
         ),
         patch.object(service, "hidden_fields", new=AsyncMock(return_value=frozenset())),
     ):
@@ -136,6 +143,7 @@ def test_deployment_approval_flags_require_the_runs_application_administrator(
             always_asks=True,
             person_id=ctx.user_id,
             platform_call=True,
+            person_may_answer=False,
             content_hidden=False,
         )
         is app_admin

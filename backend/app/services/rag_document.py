@@ -5,19 +5,21 @@ import asyncio
 import io
 import logging
 import os
+import shutil
 import tempfile
 import weakref
 from dataclasses import dataclass
-from collections.abc import AsyncGenerator, Collection, Mapping
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from uuid import UUID, uuid4
 
 import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.background import spawn_after_rollback
 from app.core.blocking import run_blocking
 from PIL import Image, UnidentifiedImageError
 
@@ -29,6 +31,7 @@ from app.db.models.rag_document import DocumentStatus, ParseState, RAGDocument
 from app.db.vector_tables import VectorWriterKind, VectorScope
 from app.services.rag.config import get_supported_formats
 from app.services.rag.documents import has_indexable_text
+from app.services.rag.editions import older_editions
 from app.services.rag.ingestion import IngestionService
 from app.services.rag.image_describer import DescriptionKey
 from app.services.rag.models import (
@@ -44,14 +47,20 @@ from app.repositories import (
     collection_teardown_repo,
     knowledge_base_repo,
     organization_repo,
+    rag_document_group_repo,
     rag_document_repo,
+    sync_source_repo,
     user_repo,
 )
+from app.repositories import background_job as background_job_repo
 from app.repositories import rag_document_picture as document_picture_repo
 from app.repositories import rag_image_description as image_description_repo
 from app.repositories.rag_document import CollectionScope, IngestionCounts
 from app.schemas.rag import (
+    DocumentEdition,
+    KBDocumentQuery,
     RAGCollectionInfo,
+    RAGIngestionProgress,
     RAGIngestionStatus,
     RAGIngestResponse,
     RAGDocumentPage,
@@ -63,7 +72,12 @@ from app.schemas.rag import (
     RAGTrackedDocumentList,
 )
 from app.schemas.sync_source import blank_is_absent
-from app.services.file_storage import get_file_storage, sniff_image_header
+from app.services.file_limits import check_knowledge_upload
+from app.services.file_storage import (
+    delete_files_best_effort,
+    get_file_storage,
+    sniff_image_header,
+)
 from app.services.background_jobs import enqueue
 from app.services.collection_access import readable_kb
 from app.services import rag_scratch
@@ -84,6 +98,21 @@ from app.worker.jobs import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _stream_size(source: IO[bytes]) -> int:
+    """How many bytes `source` holds, leaving it at the start."""
+    size = source.seek(0, os.SEEK_END)
+    source.seek(0)
+    return size
+
+
+def _copy_whole(source: IO[bytes], destination: Path) -> None:
+    """Copy all of `source`, wherever an earlier reader left it."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    source.seek(0)
+    with destination.open("wb") as target:
+        shutil.copyfileobj(source, target)
 
 
 def _drawable(data: bytes) -> bool:
@@ -148,12 +177,65 @@ def _ingestion_status(counts: IngestionCounts) -> RAGIngestionStatus:
     return RAGIngestionStatus(
         indexing_status="indexing" if counts.processing else "complete",
         processing_count=counts.processing,
+        parsing_count=counts.parsing,
         indexed_count=counts.indexed,
         failed_count=counts.failed,
     )
 
 
-def _tracked_item(doc: RAGDocument) -> RAGTrackedDocumentItem:
+def _ingestion_progress(
+    doc: RAGDocument, jobs: Sequence[tuple[str, datetime | None]] | None = None
+) -> RAGIngestionProgress | None:
+    """Progress of a processing document.
+
+    `jobs` are the status and start time of the active `ingest-document` jobs
+    for this document and dispatch attempt, when the caller looked them up.
+    """
+    job_statuses = {status for status, _ in jobs or ()}
+    if doc.status != DocumentStatus.PROCESSING:
+        return None
+    snapshot = doc.ingestion_progress
+    if snapshot is None or snapshot["dispatch_attempt"] != doc.ingestion_attempt:
+        # Queueing and fetching the original can stall before the parser reports.
+        since = doc.updated_at or doc.created_at
+        started = [at for status, at in jobs or () if status == "running" and at is not None]
+        if started:
+            # A worker has it: count from when it started, not from the upload,
+            # so time spent waiting in the queue does not make it look stuck.
+            since = max(started)
+        if job_statuses and "queued" in job_statuses and "running" not in job_statuses:
+            # Still waiting in the queue: not stuck, and nothing to retry.
+            return RAGIngestionProgress(
+                stage="waiting", milestone_at=since or datetime.now(UTC), may_be_stuck=False
+            )
+        if since is None or datetime.now(UTC) - since < timedelta(minutes=5):
+            return None
+        return RAGIngestionProgress(stage="parsing", milestone_at=since, may_be_stuck=True)
+    milestone_at = datetime.fromisoformat(snapshot["milestone_at"])
+    return RAGIngestionProgress(
+        stage=snapshot["stage"],
+        completed=snapshot["completed"],
+        total=snapshot["total"],
+        milestone_at=milestone_at,
+        may_be_stuck=datetime.now(UTC) - milestone_at >= timedelta(minutes=5),
+    )
+
+
+async def _ingest_jobs(
+    db: AsyncSession, docs: Sequence[RAGDocument]
+) -> dict[UUID, list[tuple[str, datetime | None]]]:
+    """Active ingest jobs of the processing documents, read in one query."""
+    wanted = {
+        str(doc.id): doc.ingestion_attempt
+        for doc in docs
+        if doc.status == DocumentStatus.PROCESSING
+    }
+    return await background_job_repo.ingest_jobs_for_documents(db, wanted)
+
+
+def _tracked_item(
+    doc: RAGDocument, jobs: Sequence[tuple[str, datetime | None]] | None = None
+) -> RAGTrackedDocumentItem:
     """One tracked document, including what actually read it.
 
     `parser` is projected out of the stored configuration rather than kept in
@@ -184,6 +266,7 @@ def _tracked_item(doc: RAGDocument) -> RAGTrackedDocumentItem:
         embedding_model=doc.embedding_model,
         was_overridden=doc.ingestion_override is not None,
         organizational_unit=doc.organizational_unit,
+        ingestion_progress=_ingestion_progress(doc, jobs),
         ingestion_warnings=(
             IngestionWarnings.model_validate(doc.ingestion_warnings)
             if doc.ingestion_warnings
@@ -236,22 +319,88 @@ class RAGDocumentService:
         rows, total = await rag_document_repo.get_all(
             self.db, scopes=scopes, skip=skip, limit=limit
         )
+        jobs = await _ingest_jobs(self.db, rows)
         return RAGTrackedDocumentList(
-            items=[_tracked_item(d) for d in rows],
+            items=[_tracked_item(d, jobs.get(d.id)) for d in rows],
             total=total,
         )
 
-    async def list_for_kb(
-        self, *, kb_id: UUID, skip: int = 0, limit: int = 50, filename: str | None = None
-    ) -> RAGTrackedDocumentList:
+    async def list_for_kb(self, *, kb_id: UUID, query: KBDocumentQuery) -> RAGTrackedDocumentList:
         """List documents ingested into a Knowledge Base, paginated, optionally by name."""
-        rows, total = await rag_document_repo.get_for_kb(
-            self.db, kb_id, skip=skip, limit=limit, filename=filename
+        replaced = (
+            await self._replaced(kb_id)
+            if query.versions in ("current", "older")
+            else dict[str, bool]()
         )
+        rows, total = await rag_document_repo.get_for_kb(
+            self.db,
+            kb_id,
+            skip=query.skip,
+            limit=query.limit,
+            filename=query.filename,
+            name_contains=query.name_contains,
+            parser=query.parser,
+            status=query.status,
+            sort_by=query.sort_by,
+            direction=query.direction,
+            ungrouped=query.versions == "ungrouped",
+            only=replaced if query.versions == "older" else None,
+            without=replaced if query.versions == "current" else (),
+        )
+        editions = await self._editions(kb_id, rows)
+        jobs = await _ingest_jobs(self.db, rows)
         return RAGTrackedDocumentList(
-            items=[_tracked_item(d) for d in rows],
+            items=[
+                _tracked_item(d, jobs.get(d.id)).model_copy(update={"edition": editions.get(d.id)})
+                for d in rows
+            ],
             total=total,
         )
+
+    async def _replaced(self, kb_id: UUID) -> dict[str, bool]:
+        """The stored documents of this base that a normal search leaves out, and whether
+        each is a duplicate."""
+        kb = await knowledge_base_repo.get_by_id(self.db, kb_id)
+        if kb is None:
+            return {}
+        files = await rag_document_group_repo.searchable_editions(
+            self.db, collection_name=kb.collection_name, knowledge_base_ids=[kb_id]
+        )
+        return {edition.document_id: edition.is_copy for edition in older_editions(files)}
+
+    async def _editions(
+        self, kb_id: UUID, rows: Sequence[RAGDocument]
+    ) -> dict[UUID, DocumentEdition]:
+        """What the grouped files of one page are editions of, as a search of the base sees them."""
+        grouped = {
+            row.id: (row, row.document_group_id)
+            for row in rows
+            if row.document_group_id is not None
+        }
+        if not grouped:
+            return {}
+        if not await knowledge_base_repo.editions_enabled(self.db, kb_id):
+            return {}
+        names = await rag_document_group_repo.names_of(self.db, kb_id)
+        places = await rag_document_group_repo.places_of(self.db, names.keys())
+        left_out = await self._replaced(kb_id)
+        return {
+            row_id: DocumentEdition.model_validate(
+                {
+                    "group_id": group_id,
+                    "document": names[group_id],
+                    "label": row.edition_label,
+                    "number": places[group_id].index(row.edition_position or 0) + 1,
+                    "count": len(places[group_id]),
+                    "searched": row.vector_document_id is not None
+                    and row.vector_document_id not in left_out,
+                    "duplicate": left_out.get(row.vector_document_id or "", False),
+                    "decided_by": row.edition_decided_by,
+                }
+            )
+            for row_id, (row, group_id) in grouped.items()
+            if group_id in names
+        }
 
     async def collection_info(
         self, info: CollectionInfo, *, kb: KnowledgeBase
@@ -277,9 +426,10 @@ class RAGDocumentService:
         counts = await rag_document_repo.ingestion_counts_for_kb(self.db, kb_id)
         return _ingestion_status(counts)
 
-    def tracked(self, doc: RAGDocument) -> RAGTrackedDocumentItem:
-        """One document as the listings show it, for a caller that polls a single row."""
-        return _tracked_item(doc)
+    async def tracked(self, doc: RAGDocument) -> RAGTrackedDocumentItem:
+        """One document as the listings show it, with its ingest jobs looked up."""
+        jobs = await _ingest_jobs(self.db, [doc])
+        return _tracked_item(doc, jobs.get(doc.id))
 
     async def get_document(self, doc_id: str) -> RAGDocument:
         """Get a RAG document by ID.
@@ -449,7 +599,7 @@ class RAGDocumentService:
         *,
         ctx: AuthContext,
         collection: KnowledgeBase,
-        file_data: bytes,
+        file_data: bytes | IO[bytes],
         filename: str,
         replace: bool,
         vector_store: Any,
@@ -471,6 +621,10 @@ class RAGDocumentService:
         resolved which collection it may write to; looking the name up again
         here would find whichever row the database returned first, and two
         organizations may share a collection name.
+
+        `file_data` may be a seekable stream, which is then copied in chunks and
+        never held whole: a request passes its spooled upload, so the memory of an
+        upload does not grow with the file. The caller keeps ownership of it.
 
         Performs:
           0. refusal if the organization's monthly budget is already spent -
@@ -505,11 +659,11 @@ class RAGDocumentService:
         if override is not None:
             config = override.applied_to(config)
         # Every upload, not only an overridden one: an override can switch a
-        # collection to Docling, and a stored Docling collection's connection can
+        # collection to a connected parser, and a stored collection's connection can
         # have been paused since. Refused here rather than in a worker.
         # Checked as the collection: an app-scoped one belongs to no organization and
         # may name only deployment-wide connections, whoever uploads to it.
-        await ingestion.check_docling_connection(
+        await ingestion.check_parser_connection(
             None if collection.scope == KBScope.APP.value else ctx.organization_id,
             config,
             name_field=False,
@@ -524,10 +678,12 @@ class RAGDocumentService:
                 message=f"File type '{ext}' not supported",
                 details={"ext": ext, "allowed": sorted(allowed), "parser": config.pdf_parser.value},
             )
-        if len(file_data) > max_size:
+        source = io.BytesIO(file_data) if isinstance(file_data, bytes) else file_data
+        size = await anyio.to_thread.run_sync(_stream_size, source)
+        if size > max_size:
             raise BadRequestError(
                 message=f"File too large. Maximum {settings.MAX_UPLOAD_SIZE_MB}MB.",
-                details={"size": len(file_data), "max_mb": settings.MAX_UPLOAD_SIZE_MB},
+                details={"size": size, "max_mb": settings.MAX_UPLOAD_SIZE_MB},
             )
 
         image_model = await ingestion.resolved_image_model(ctx.organization_id, config)
@@ -548,12 +704,13 @@ class RAGDocumentService:
                 details={"collection": collection_name},
             )
 
+        await check_knowledge_upload(self.db, collection, size)
         storage = get_file_storage()
-        storage_path = await storage.save(f"rag/{collection_name}", filename, file_data)
+        storage_path = await storage.save_stream(f"rag/{collection_name}", filename, source)
         rag_doc = await self.create_document(
             collection_name=collection_name,
             filename=filename,
-            filesize=len(file_data),
+            filesize=size,
             filetype=ext.lstrip("."),
             storage_path=storage_path,
             organization_id=organization_id,
@@ -584,7 +741,7 @@ class RAGDocumentService:
             organization_id=rag_doc.organization_id,
             collection_name=collection_name,
             filename=filename,
-            file_data=file_data,
+            source=source,
             replace=replace,
             attempt=1,
         )
@@ -604,10 +761,11 @@ class RAGDocumentService:
         organization_id: UUID | None,
         collection_name: str,
         filename: str,
-        file_data: bytes,
+        source: IO[bytes],
         replace: bool,
         attempt: int,
         replace_own_only: bool = False,
+        retry_pictures: bool = False,
     ) -> None:
         """Put the file where the worker can read it and dispatch the parse.
 
@@ -632,9 +790,7 @@ class RAGDocumentService:
         scratch = rag_scratch.scratch_path(doc_id, attempt=attempt, filename=filename)
         tmp_path = str(scratch)
         if settings.FILE_STORAGE_BACKEND == "local":
-            scratch.parent.mkdir(parents=True, exist_ok=True)
-            async with await anyio.open_file(tmp_path, "wb") as file:
-                await file.write(file_data)
+            await anyio.to_thread.run_sync(_copy_whole, source, scratch)
         await enqueue(
             self.db,
             INGEST_DOCUMENT,
@@ -645,6 +801,7 @@ class RAGDocumentService:
                 source_path=filename,
                 replace=replace,
                 replace_own_only=replace_own_only,
+                retry_pictures=retry_pictures,
                 attempt=attempt,
             ),
             organization_id=organization_id,
@@ -659,15 +816,14 @@ class RAGDocumentService:
         replaced_document_id: str | None,
         warnings: IngestionWarnings | None,
         attempt: int,
+        claimed_by: Collection[UUID] = (),
+        discard_replaced: VectorScope | None = None,
     ) -> bool:
         """Mark a document as successfully ingested, retiring what it replaced.
 
-        Returns `False` when the tracking row is gone - the document was deleted
-        while it was being indexed - and `True` otherwise, a superseded attempt
-        included. On `False` the caller owns the chunks it has just written and
-        queues their removal with `discard_untracked`: the delete read the row
-        before it held a vector id, so it purged nothing, and nothing else tracks
-        them (#2565).
+        Returns whether the chunks are tracked. A delete or retry can win after
+        the vector commit and before settlement. If the row does not track these
+        vectors, the caller queues their removal with `discard_untracked` (#2565).
 
         Neither `chunk_count` nor `replaced_document_id` has a default on
         purpose. `chunk_count` had one, `0`, and all four call sites took it -
@@ -690,10 +846,29 @@ class RAGDocumentService:
         that left the column alone would keep the last attempt's count of
         undescribed pictures on a document whose pictures are now all described.
         `None`, or warnings that say nothing, clear it.
+
+        `claimed_by` are other sync sources that list the document (`add_claims`).
+        They claim it here rather than in a call after this one, because placing a
+        file locks the audit chain, and a source's deletion locks the source and
+        then that chain.
+
+        `discard_replaced` is the scope of an ingest that left `replaced_document_id`
+        in the store (`defer_replace`). Its removal is queued only when this
+        attempt still owns the row, in the settling transaction, so a superseded
+        attempt never takes the index a retry may still need.
         """
         doc = await rag_document_repo.get_by_id(self.db, UUID(doc_id))
         if doc is None:
             return False
+        # A picture refresh writes the same vector document under the row lock it
+        # already holds, and moves no edition: taking the base now would invert the
+        # order. Everything else decides about editions, so the base comes first.
+        indexed = doc.vector_document_id != vector_document_id
+        kb_id = doc.knowledge_base_id
+        if indexed and kb_id is not None:
+            if doc.organization_id is not None:
+                await organization_repo.hold_key_share(self.db, doc.organization_id)
+            await knowledge_base_repo.hold_for_editions(self.db, kb_id)
         stored = warnings.model_dump(mode="json", exclude_none=True) if warnings else None
         updated = await rag_document_repo.update_status(
             self.db,
@@ -707,24 +882,38 @@ class RAGDocumentService:
             clear_ingestion_warnings=not stored,
         )
         if updated is None:
-            # No row matched: deleted after the read above, or moved on to a newer
-            # attempt. Only the first leaves these chunks without an owner.
-            if not await rag_document_repo.is_present(self.db, doc.id):
+            # Read past the identity map: an attempt may have committed chunks
+            # before a retry took over the row and prevented settlement.
+            if not await rag_document_repo.tracks_vector_document(
+                self.db, doc.id, vector_document_id=vector_document_id
+            ):
                 return False
             logger.info(
                 "Ignoring a stale ingestion settlement for %s: attempt %d no longer current",
                 doc_id,
                 attempt,
             )
+            await self.add_claims(doc_id, sync_source_ids=claimed_by)
             return True
+        await self.add_claims(doc_id, sync_source_ids=claimed_by)
+        renamed = False
         if replaced_document_id:
+            renamed = await rag_document_group_repo.inherit_place(
+                self.db, doc.id, replaced_vector_id=replaced_document_id
+            )
             await self._retire_superseded(
                 collection_name=doc.collection_name,
                 vector_document_id=replaced_document_id,
                 keep_id=doc.id,
                 source_path=doc.source_path,
             )
+            if discard_replaced is not None and replaced_document_id != vector_document_id:
+                await self.discard_untracked(
+                    doc.collection_name, replaced_document_id, scope=discard_replaced
+                )
         await self._content_changed(doc)
+        if indexed and kb_id is not None:
+            await self._place_by_pattern(kb_id, [doc.id], renamed=renamed)
         # No notification on the way out. A document that indexed cleanly is
         # not news: the collection already shows its status, and one row per
         # file made the ordinary case - thirty files dropped in at once -
@@ -732,6 +921,24 @@ class RAGDocumentService:
         # `ingestion_failed` still fires, and a connector run still reports its
         # whole-attempt figure through `sync_completed`.
         return True
+
+    async def _place_by_pattern(
+        self, knowledge_base_id: UUID, document_ids: list[UUID], *, renamed: bool
+    ) -> None:
+        """Let the base's name pattern place files, without letting it fail what called it.
+
+        In a savepoint: a file that cannot be placed is indexed and searched all the
+        same, and waits for a person. The caller holds the base.
+        """
+        from app.services.document_group import DocumentGroupService
+
+        try:
+            async with self.db.begin_nested():
+                await DocumentGroupService(self.db).place_new(
+                    knowledge_base_id, document_ids, renamed=renamed
+                )
+        except Exception:
+            logger.exception("Could not place files by the name pattern of %s", knowledge_base_id)
 
     async def cached_image_descriptions(
         self, doc_id: str, key: DescriptionKey, digests: Collection[str]
@@ -751,13 +958,23 @@ class RAGDocumentService:
         key: DescriptionKey,
         found: Mapping[str, str],
         current: Collection[str],
+        *,
+        attempt: int | None = None,
     ) -> None:
         """Keep `found` for this document and drop what it no longer holds.
+
+        With `attempt`, only while that attempt still owns the row: a superseded
+        worker must not prune the answers a retry saved under another model or
+        prompt.
 
         Raises:
             IntegrityError: The document was deleted while it was parsed, which
                 the caller treats as a reason to stop keeping, not to fail.
         """
+        if attempt is not None and not await document_picture_repo.hold_attempt(
+            self.db, UUID(doc_id), attempt=attempt
+        ):
+            return
         await image_description_repo.put_many(
             self.db,
             rag_document_id=UUID(doc_id),
@@ -774,13 +991,12 @@ class RAGDocumentService:
         )
 
     async def keep_picture(
-        self, doc_id: str, digest: str, data: bytes, *, mime_type: str, page_num: int
+        self, doc_id: str, digest: str, data: bytes, *, mime_type: str, page_num: int, attempt: int
     ) -> str | None:
         """Store one described picture of a document and return the id its tag carries.
 
-        The path is the document's own and the picture's digest, so storing the
-        same picture again, on a retry or a reindex, overwrites the same file and
-        returns the row it already has.
+        The same digest keeps its row and path. A newly inserted row gets a fresh
+        path so a pending unlink of a dropped picture cannot remove the new file.
 
         Kept under the type its own bytes say, and only as PNG, JPEG, GIF or
         WebP: `mime_type` is the parser's word, and a parser service can label
@@ -797,25 +1013,41 @@ class RAGDocumentService:
         if sniffed is None or not _drawable(data):
             logger.info("A picture of %s declared as %s is not an image kept", doc_id, mime_type)
             return None
-        mime_type = sniffed
-        storage_path = f"rag/pictures/{doc_id}/{digest}"
+        document_id = UUID(doc_id)
+        if not await document_picture_repo.hold_attempt(self.db, document_id, attempt=attempt):
+            return None
         # The row first: a document deleted mid-parse refuses it before any file
         # is written, so no picture is left in storage with nothing pointing at it.
-        picture_id = await document_picture_repo.keep(
+        new_path = f"rag/pictures/{doc_id}/{uuid4()}"
+        picture_id, storage_path = await document_picture_repo.keep(
             self.db,
-            rag_document_id=UUID(doc_id),
+            rag_document_id=document_id,
             image_sha256=digest,
-            mime_type=mime_type,
+            mime_type=sniffed,
             page_num=page_num,
-            storage_path=storage_path,
+            storage_path=new_path,
         )
         await get_file_storage().save_at(storage_path, data)
+        if storage_path == new_path:
+            # A new row's file: if this transaction does not commit, no row points
+            # at it and a retry writes another path, so remove it on rollback. A
+            # path an existing row already held stays, since that row survives.
+            spawn_after_rollback(
+                self.db,
+                delete_files_best_effort([storage_path]),
+                name="remove an uncommitted document picture",
+            )
         return str(picture_id)
 
-    async def retain_pictures(self, doc_id: str, digests: Collection[str]) -> list[str]:
+    async def retain_pictures(
+        self, doc_id: str, digests: Collection[str], *, attempt: int
+    ) -> list[str]:
         """Drop the stored pictures this document no longer holds; returns the files to delete."""
+        document_id = UUID(doc_id)
+        if not await document_picture_repo.hold_attempt(self.db, document_id, attempt=attempt):
+            return []
         return await document_picture_repo.retain(
-            self.db, rag_document_id=UUID(doc_id), digests=digests
+            self.db, rag_document_id=document_id, digests=digests
         )
 
     async def document_picture(self, doc_id: str, picture_id: UUID) -> tuple[str, str]:
@@ -929,10 +1161,10 @@ class RAGDocumentService:
     async def discard_untracked(
         self, collection_name: str, vector_document_id: str, *, scope: VectorScope
     ) -> None:
-        """Queue the removal of chunks whose document was deleted while it indexed.
+        """Queue the removal of chunks an ingestion could not attach to its tracking row.
 
         For a `complete_ingestion` that returned `False`, in the same transaction:
-        the row is gone, so the job is the only record of the chunks, and a removal
+        the job is the only record of the chunks, and a removal
         that only logged its failure left them searchable for good (#2565). `scope`
         is the one the chunks were stamped with - the ingester's.
         """
@@ -1050,6 +1282,24 @@ class RAGDocumentService:
         uploader) while the notification waited for the deletion (#2682).
         """
         doc = await self.get_document(doc_id)
+        if doc.status == DocumentStatus.DONE:
+            return
+        if (
+            doc.status == DocumentStatus.PROCESSING
+            and doc.vector_document_id
+            and doc.ingestion_warnings
+        ):
+            # Even a terminal worker failure leaves the old index addressable.
+            # Only a picture refresh keeps its warning when claiming the row.
+            await rag_document_repo.update_status(
+                self.db,
+                doc.id,
+                status=DocumentStatus.DONE,
+                error_message=error_message,
+                expected_attempt=attempt,
+                only_processing=True,
+            )
+            return
         if doc.organization_id is not None:
             await organization_repo.hold_key_share(self.db, doc.organization_id)
         if doc.initiated_by_user_id is not None:
@@ -1083,9 +1333,13 @@ class RAGDocumentService:
             logger.exception("Failed to notify about a failed ingestion for %s", doc_id)
 
     async def retry_ingestion(
-        self, doc_id: str, *, override: IngestionOverride | None = None
+        self, doc_id: str, *, override: IngestionOverride | None = None, pictures_only: bool = False
     ) -> RAGDocument:
-        """Index a stored original or parse a failed document again.
+        """Index a stored original, retry failed or stalled ingestion, or fill gaps in its pictures.
+
+        A picture retry keeps the original parser and model configuration and
+        the warning until a better index is available. Outstanding warnings on
+        a processing row with a vector id identify this refresh on failure.
 
         It reads the stored copy rather than asking for the file again: the
         upload kept one for exactly this, and a retry that needed the original
@@ -1122,18 +1376,38 @@ class RAGDocumentService:
 
         Raises:
             NotFoundError: If document does not exist.
-            BadRequestError: If the document did not fail, was ingested
+            BadRequestError: If the document is ineligible for retry, was ingested
                 before uploads kept their file and so has nothing to re-read, or
                 is an organization's filed under no knowledge base - its chunks
                 would be indexed deployment-wide, where the base listing it does
                 not read (#2568).
         """
         doc = await self.get_document(doc_id)
-        if doc.status not in (DocumentStatus.ERROR, DocumentStatus.STORED):
-            raise BadRequestError(
-                message="Only failed or stored documents can be indexed",
-                details={"doc_id": doc_id, "status": doc.status},
-            )
+        retrying_stalled = doc.status == DocumentStatus.PROCESSING
+        stalled_progress = None
+        if pictures_only:
+            warning = IngestionWarnings.model_validate(
+                doc.ingestion_warnings or {}
+            ).image_description
+            if (
+                doc.status != DocumentStatus.DONE
+                or not doc.vector_document_id
+                or warning is None
+                or not 0 < warning.failed <= warning.total
+                or override is not None
+            ):
+                raise BadRequestError(
+                    message="Only indexed documents with missing picture descriptions can be retried"
+                )
+        elif doc.status not in (DocumentStatus.ERROR, DocumentStatus.STORED):
+            jobs = await _ingest_jobs(self.db, [doc])
+            progress = _ingestion_progress(doc, jobs.get(doc.id))
+            if progress is None or not progress.may_be_stuck:
+                raise BadRequestError(
+                    message="Only failed, stored or stalled documents can be indexed",
+                    details={"doc_id": doc_id, "status": doc.status},
+                )
+            stalled_progress = doc.ingestion_progress
         if not doc.storage_path:
             raise BadRequestError(
                 message="This document has no stored file to re-read; upload it again",
@@ -1163,7 +1437,8 @@ class RAGDocumentService:
                 )
             if await knowledge_base_repo.get_by_id(self.db, doc.knowledge_base_id) is None:
                 raise NotFoundError(message="Knowledge base not found")
-        await self._take_current_settings(doc, override=override)
+        if not pictures_only:
+            await self._take_current_settings(doc, override=override)
         file_data = await get_file_storage().load(doc.storage_path)
         new_attempt = doc.ingestion_attempt + 1
         updated = await rag_document_repo.update_status(
@@ -1172,7 +1447,7 @@ class RAGDocumentService:
             status=DocumentStatus.PROCESSING,
             error_message="",
             completed_at=None,
-            clear_ingestion_warnings=True,
+            clear_ingestion_warnings=not pictures_only,
             ingestion_attempt=new_attempt,
             # Conditioned on the attempt this read still saw, not an
             # unconditional write - two concurrent retries reading the same
@@ -1185,11 +1460,18 @@ class RAGDocumentService:
             # The check above read the row before the awaits since; a preview
             # admitted meanwhile is refused here, in the same statement.
             unless_parsing=True,
+            retrying_stalled=retrying_stalled,
+            stalled_progress=stalled_progress,
         )
         if updated is None:
             if await rag_document_repo.is_parsing(self.db, doc.id):
                 raise BadRequestError(
                     message="This document is still being parsed; index it once the parse ends",
+                    details={"doc_id": doc_id},
+                )
+            if retrying_stalled:
+                raise BadRequestError(
+                    message="The document is no longer stalled",
                     details={"doc_id": doc_id},
                 )
             raise NotFoundError(message="Document not found", details={"doc_id": doc_id})
@@ -1198,13 +1480,14 @@ class RAGDocumentService:
             organization_id=updated.organization_id,
             collection_name=updated.collection_name,
             filename=updated.filename,
-            file_data=file_data,
+            source=io.BytesIO(file_data),
             replace=True,
             attempt=new_attempt,
             # What the failed attempt itself may have left, not another upload of
             # the same file: that one is a row somebody can see, and a retry must
             # not delete it behind their back.
             replace_own_only=True,
+            retry_pictures=pictures_only,
         )
         return updated
 
@@ -1341,7 +1624,7 @@ class RAGDocumentService:
         elif doc.ingestion_override:
             config = IngestionOverride.model_validate(doc.ingestion_override).applied_to(config)
         ingestion = IngestionConfigService(self.db)
-        await ingestion.check_docling_connection(
+        await ingestion.check_parser_connection(
             None if kb is not None and kb.scope == KBScope.APP.value else doc.organization_id,
             config,
             name_field=False,
@@ -1503,14 +1786,31 @@ class RAGDocumentService:
     async def refresh_names(
         self, *, sync_source_id: UUID, scope: CollectionScope, names: dict[str, str]
     ) -> None:
-        """Show the names a sync's source reports for the documents it skipped (`refresh_names`)."""
-        await rag_document_repo.refresh_names(
+        """Show the names a sync's source reports for the documents it skipped (`refresh_names`).
+
+        A file the base's name pattern had placed is placed again under its new name,
+        or let go when it no longer fits. One a person decided about stays.
+        """
+        if names:
+            # Before the rows, the order everything that moves an edition takes.
+            if scope.tenant is not None:
+                await organization_repo.hold_key_share(self.db, scope.tenant)
+            await knowledge_base_repo.hold_for_editions(self.db, scope.knowledge_base_id)
+        renamed = await rag_document_repo.refresh_names(
             self.db, sync_source_id=sync_source_id, scope=scope, names=names
         )
+        if renamed:
+            await self._place_by_pattern(scope.knowledge_base_id, renamed, renamed=True)
 
-    async def add_claims(self, doc_id: str, *, sync_source_ids: set[UUID]) -> None:
-        """Claim a settled document for other sources that list its address (`add_claims`)."""
-        await rag_document_repo.add_claims(self.db, UUID(doc_id), sync_source_ids=sync_source_ids)
+    async def add_claims(self, doc_id: str, *, sync_source_ids: Collection[UUID]) -> None:
+        """Claim a settled document for other sources that list its address (`add_claims`).
+
+        A source deleted meanwhile lists nothing any more and is passed over.
+        """
+        if not sync_source_ids:
+            return
+        held = await sync_source_repo.hold_key_share(self.db, sync_source_ids)
+        await rag_document_repo.add_claims(self.db, UUID(doc_id), sync_source_ids=held)
 
     async def claimants(self, doc_ids: list[str]) -> set[UUID]:
         """Every source claiming any of these documents."""

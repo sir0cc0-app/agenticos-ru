@@ -253,7 +253,8 @@ def _finished_payload(terminal: ColumnElement[bool]) -> ColumnElement[dict[str, 
     """Drop what a finished job must not keep.
 
     A reply keeps its delivery identity and fences but not the duplicate answer
-    bodies; a Dropbox grant retirement keeps its ids but not the sealed grant.
+    bodies; a Dropbox grant retirement keeps its ids but not the sealed grant; a
+    lesson from a person's edit keeps where the draft was but not their text.
     """
     return case(
         (
@@ -263,6 +264,10 @@ def _finished_payload(terminal: ColumnElement[bool]) -> ColumnElement[dict[str, 
         (
             (BackgroundJob.kind == "retire-dropbox-grant") & terminal,
             BackgroundJob.payload.op("||")({"sealed": ""}),
+        ),
+        (
+            (BackgroundJob.kind == "learn-from-correction") & terminal,
+            BackgroundJob.payload.op("||")({"text": ""}),
         ),
         else_=BackgroundJob.payload,
     )
@@ -447,6 +452,8 @@ _RESCUE = text(
         ) THEN payload || '{"output":"","tool_calls":[],"generated_files":[]}'::jsonb
         WHEN kind = 'retire-dropbox-grant' AND attempts >= max_attempts
             THEN payload || '{"sealed":""}'::jsonb
+        WHEN kind = 'learn-from-correction' AND attempts >= max_attempts
+            THEN payload || '{"text":""}'::jsonb
         ELSE payload END
     WHERE id IN (
         SELECT id FROM background_jobs
@@ -533,6 +540,16 @@ async def mark_settled(db: AsyncSession, job_id: UUID) -> None:
     )
 
 
+async def active_for_dedupe_key(db: AsyncSession, dedupe_key: str) -> bool:
+    """Whether a queued or running job holds `dedupe_key` now, read without waiting."""
+    result = await db.execute(
+        select(BackgroundJob.id)
+        .where(BackgroundJob.dedupe_key == dedupe_key, BackgroundJob.status.in_(ACTIVE_STATUSES))
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
 async def _active_with_key(db: AsyncSession, dedupe_key: str) -> bool:
     """Whether a queued or running job holds `dedupe_key`, decided one enqueuer at a time.
 
@@ -586,6 +603,36 @@ async def payload_job_active(
     if not statuses:
         return None
     return not statuses.isdisjoint(ACTIVE_STATUSES)
+
+
+async def ingest_jobs_for_documents(
+    db: AsyncSession, attempts: dict[str, int]
+) -> dict[UUID, list[tuple[str, datetime | None]]]:
+    """Status and start time of the active `ingest-document` jobs of each document's attempt.
+
+    `attempts` maps a document id to the dispatch attempt to look at. Only
+    `queued` and `running` jobs are read, so finished jobs kept for retention
+    are not scanned and the status index can be used.
+    """
+    if not attempts:
+        return {}
+    result = await db.execute(
+        select(
+            BackgroundJob.payload["rag_document_id"].astext,
+            BackgroundJob.payload["attempt"].astext,
+            BackgroundJob.status,
+            BackgroundJob.started_at,
+        ).where(
+            BackgroundJob.kind == "ingest-document",
+            BackgroundJob.status.in_(ACTIVE_STATUSES),
+            BackgroundJob.payload["rag_document_id"].astext.in_(list(attempts)),
+        )
+    )
+    found: dict[UUID, list[tuple[str, datetime | None]]] = {}
+    for doc_id, attempt, status, started_at in result.all():
+        if doc_id in attempts and attempt == str(attempts[doc_id]):
+            found.setdefault(UUID(doc_id), []).append((status, started_at))
+    return found
 
 
 async def get(db: AsyncSession, job_id: UUID) -> BackgroundJob | None:
@@ -970,7 +1017,14 @@ async def retained_payload_usage(
 
 
 def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
-    """An issuer's other key (or session) must not drive this credential's tools."""
+    """An issuer's other key (or session) must not drive this credential's tools.
+
+    The actor context is part of it too: a correction is only steered into a run
+    admitted under the same impersonation state, so a correction an administrator
+    queued while impersonating the member never joins a run the member asked for
+    themselves, or the other way round (#4267). A payload queued before the flag
+    existed carries none, which is not impersonated.
+    """
     return (
         (BackgroundJob.kind == RUN_AGENT.kind)
         & (BackgroundJob.organization_id == job.organization_id)
@@ -983,6 +1037,10 @@ def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
             job.model_dump(
                 mode="json", include={"agent_id", "user_id", "api_key_id", "environment_id"}
             )
+        )
+        & (
+            func.coalesce(BackgroundJob.payload["impersonated"].astext, "false")
+            == ("true" if job.impersonated else "false")
         )
     )
 
@@ -999,7 +1057,7 @@ async def api_steering_target(
     statement = select(BackgroundJob.id, BackgroundJob.started_at).where(
         _api_run_identity(job),
         BackgroundJob.status == "running",
-        BackgroundJob.lease_until > func.now(),
+        BackgroundJob.lease_until > func.clock_timestamp(),
     )
     if for_update:
         statement = statement.with_for_update()
@@ -1083,7 +1141,7 @@ async def channel_message_is_running(db: AsyncSession, *, receipt_id: UUID) -> b
                 BackgroundJob.kind == "process-channel-message",
                 BackgroundJob.status == "running",
                 BackgroundJob.payload["receipt_id"].astext == str(receipt_id),
-                BackgroundJob.lease_until > func.now(),
+                BackgroundJob.lease_until > func.clock_timestamp(),
             )
         )
     )
@@ -1098,7 +1156,7 @@ async def lock_channel_message_lease(db: AsyncSession, *, receipt_id: UUID) -> b
             BackgroundJob.kind == "process-channel-message",
             BackgroundJob.status == "running",
             BackgroundJob.payload["receipt_id"].astext == str(receipt_id),
-            BackgroundJob.lease_until > func.now(),
+            BackgroundJob.lease_until > func.clock_timestamp(),
         )
         .with_for_update()
     )

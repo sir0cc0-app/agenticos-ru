@@ -1,5 +1,5 @@
 ---
-source_sha: "53ffcf631f77"
+source_sha: "a50b5e38d5aa"
 ---
 
 # Słownik { #glossary }
@@ -17,7 +17,7 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Wersja robocza | Nieopublikowane zmiany agenta; nikt poza Builderem ich nie widzi | `draft_spec` |
 | Opublikuj | Zamrożenie wersji roboczej jako numerowanej wersji, którą uruchamia każde miejsce | `POST /agents/{id}/publish` |
 | Wersja | Jeden opublikowany stan agenta, zachowany i porównywalny | `agent_version` |
-| Test | Czat obok Buildera, który odpowiada jako wersja robocza albo dowolna wersja | `is_test` na jego runach |
+| Test | Czat obok Buildera, który odpowiada jako wersja robocza albo dowolna wersja | `is_test` na jego runach i na tych, które sprawdzają krok workflow na jego przypadkach |
 | Instrukcje | To, co agent słyszy przed każdą rozmową | `instructions` |
 | Zmienne | `{{name}}` w instrukcjach, uzupełniane na starcie runu | `variables` |
 | Pierwsze wiadomości | To, co pusty czat proponuje komuś, kto otwiera agenta, każda jednym kliknięciem | `starters` |
@@ -31,9 +31,10 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Nadganianie | Przeniesienie przypiętego agenta albo forka na najnowszą wersję main; tylko na prośbę i po sprawdzeniu | `/skills/behind-main` |
 | Kontekst | Stała wiedza, którą agent zawsze ma, np. słownik albo polityka | `context` |
 | Baza wiedzy | Dokumenty, które agent przeszukuje i cytuje | `collection` |
+| Wersja (dokumentu) | Jeden z kilku plików, które są tym samym dokumentem z różnych okresów. Wyszukiwanie czyta bieżącą | `edition`, `document_group` |
 | Luka w wiedzy | Temat pytań, na które baza wiedzy nie znała odpowiedzi, pogrupowanych według znaczenia; Popraw liczy je jako **Braki w bazie wiedzy** | `knowledge_gap_topic` |
 | Aplikacja | Strona, którą publikuje agent, np. raport albo mały dashboard | `artifact` |
-| Architekt | Asystent w rogu każdej strony, który może budować z tobą agentów | `platform-assistant` |
+| Architekt | Opcjonalny asystent w rogu każdej strony, domyślnie wyłączony, który może budować z tobą agentów | `platform-assistant` |
 | Agent systemowy | Agent, którego uruchamia sama platforma, na przykład sędzia, autor szkiców luk albo klasyfikator luk; wymieniony osobno w sekcji **Agenci systemowi** | `kind` inny niż `agent` |
 | Asystent tworzenia | Sugeruje zmiany w agencie, skillu albo pliku kontekstowym na podstawie negatywnie ocenionych odpowiedzi; o każdej decyduje człowiek | `authoring` |
 | Sugestia | Jedna proponowana zmiana w drafcie, przyjmowana, edytowana albo odrzucana osobno | `spec_proposal_hunk` |
@@ -47,9 +48,14 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 |---|---|---|
 | Czat | Rozmowa z agentem w przeglądarce | `conversation` |
 | Kanał | Slack, Telegram, Mattermost, Teams, Discord, Matrix albo WhatsApp, gdzie ludzie piszą do agenta | `channel_bot` |
+| Pokój | Rozmowa, którą ludzie dzielą przez członkostwo, otwarta albo prywatna; agent odpowiada w niej, gdy ktoś nazwie go przez `@`. To nie kanał: kanał to inny produkt, w którym ludzie piszą do agenta | `conversation` z `kind: room`, `/rooms` |
+| Wątek | Odpowiedzi na jedną wiadomość w pokoju, czytane w kolumnie obok niego | `reply_to_message_id` |
 | Rutyna | Agent działający sam, według harmonogramu albo zdarzenia | `trigger` |
 | Suita ewaluacji | Dataset, na którym sprawdzany jest agent, uruchamiany według harmonogramu, po publikacji albo promocji, albo po zmianie | `eval_suite` |
 | Run | Jedna odpowiedź agenta, z jej kosztem i krokami | `agent_run` |
+| Praca platformy | To, co platforma robi dla ludzi sama, na przykład przygotowuje nocne sugestie, porządkuje ich pamięć i podpowiada kolejne pytania, oraz sprawdzenia obserwacji, które nic nie znalazły; kosztuje, ale nie liczy się jako użycie | `background_usd` |
+| Sprawdzenie obserwacji | Jedno spojrzenie agenta w ramach czyjejś obserwacji | `watch_check` |
+| Odpowiedź na kanale | Wiadomość, którą agent wysłał na kanale, choć nikt go nie oznaczył | `channel_reply` |
 | Środowisko | Nazwany etap, np. produkcja, wskazujący jedną wersję | `environment` |
 | Strażnik | Suita ewaluacji, która musi przejść na wersji, zanim środowisko ją przyjmie | `guard_suite_ids` |
 | Pominięcie | Promocja z pominięciem strażników, którzy nie przeszli, z podanym powodem | `override_reason` |
@@ -69,7 +75,7 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Grupa | Dział albo zespół, któremu udostępnia się agentów, skille i wiedzę | `group` |
 | Lider | Członek grupy, który decyduje, kto jeszcze do niej należy | `is_lead` |
 | Zatwierdzenie | Wywołanie narzędzia czekające, aż człowiek na nie pozwoli | `approval` |
-| Dostęp rutyny | Do czego rutyna może sięgać i, dla każdego narzędzia, Bez pytania, Najpierw zapytaj lub Wyłączone | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
+| Dostęp rutyny | Do czego rutyna może sięgać i, dla każdego narzędzia, Działaj swobodnie, Najpierw pytaj lub Wyłączone | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
 | Zaufaj agentowi | Harmonogram, który podąża za źródłami swojego agenta bez nowego przeglądu | `mode: trust_agent`, `routines_may_trust_agent` |
 | Budget | Limit wydatków, który zatrzymuje runy po osiągnięciu | `budget` |
 | Zabezpieczenia | Kontrole, które redagują albo blokują to, co przepływa przez run | `guardrails` |
@@ -149,6 +155,7 @@ w [Capabilities](capabilities.md).
 | Google Sheets | `google_sheets` |
 | Google Docs | `google_docs` |
 | Google Drive | `google_drive` |
+| Pliki HTTP | `http_files` |
 | Google Calendar | `google_calendar` |
 | Gmail | `gmail` |
 | Informacje o kanale czatu | `channel_tools` |
@@ -160,6 +167,7 @@ w [Capabilities](capabilities.md).
 | Coding agent | `coding_agent` |
 | Zewnętrzny agent ACP | `external_acp` |
 | Długie rozmowy | `compaction` |
+| Półka historii | `history_shelf` |
 | Obsługa komputera | `computer_use` |
 | Kontekst | `context` |
 | Poprzednie rozmowy | `conversation_search` |
@@ -171,7 +179,6 @@ w [Capabilities](capabilities.md).
 | Pamięć | `memory_files` |
 | Mirage (wirtualny terminal) | `mirage` |
 | Planowanie | `planning` |
-| Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
 | Obserwuj polecenie | `monitor` |

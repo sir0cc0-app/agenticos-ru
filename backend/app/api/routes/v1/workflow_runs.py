@@ -112,6 +112,7 @@ async def start_workflow_run(
         deadline_seconds=data.deadline_seconds,
         step=data.step,
         entry_node_id=data.entry_node_id,
+        notify_when_done=data.notify_when_done,
     )
 
 
@@ -172,6 +173,7 @@ async def start_workflow_run_with_files(
         step=data.step,
         entry_node_id=data.entry_node_id,
         uploads=uploads,
+        notify_when_done=data.notify_when_done,
     )
 
 
@@ -311,6 +313,27 @@ async def resolve_workflow_run_step(
     return await service.resolve_step(ctx, run_id, node_run_id, body)
 
 
+@router.post("/{run_id}/steps/{node_run_id}/stop", response_model=WorkflowRunRead)
+async def stop_workflow_run_step_agent(
+    run_id: UUID, node_run_id: UUID, service: WorkflowExecutionSvc, ctx: Auth
+) -> Any:
+    """Stop the agent a step is running, and let the rest of the run go on.
+
+    Who may: as for cancelling - the person who started the run, or an editor of its
+    workflow. An API key reaches only runs of public origin; any other run answers 404.
+
+    The answer says the stop was asked for, not that it happened: the step reads
+    `stop_requested` until the worker running the agent has cancelled its model and tool
+    calls and recorded what they cost. The step then fails with `AGENT_STOPPED` and takes
+    its error route, or - when a call that may have changed something was cut off - needs
+    attention. Neither is tried again by itself. Asking again changes nothing. Cancelling
+    the run stops its agents the same way.
+
+    Answers 409 `WORKFLOW_STEP_NOT_STOPPABLE` when the step is not running an agent and 404
+    `WORKFLOW_STEP_NOT_FOUND` for a step of another run."""
+    return await service.stop_step_agent(ctx, run_id, node_run_id)
+
+
 @router.put("/{run_id}/steps/{node_run_id}/reply-expectation", response_model=ReplyExpectation)
 async def edit_workflow_reply_expectation(
     run_id: UUID,
@@ -439,20 +462,21 @@ async def list_workflow_logs(
     include_test: bool = Query(default=False, description="Lines written by test runs as well"),
     run: str | None = Query(
         default=None,
-        description="Only this run's lines: a run id, or the 4 or more characters it starts with",
+        description="Only this run's lines: a run id, the 4 or more characters it starts with, or `last` for the newest run that wrote a line",
     ),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
 ) -> Any:
     """A workflow's log, newest first (`created_at`, then `seq`): the lines its steps' Quick
     Logs wrote, narrowed by step, outcome, run, time window and text. Test runs are left out
-    unless `include_test` asks for them. Page with `skip` and `limit` (at most 100); `total`
+    unless `include_test` asks for them. `run=last` narrows to the newest run that wrote a
+    line (test runs counted only with `include_test`, public-origin runs only for a key). Page with `skip` and `limit` (at most 100); `total`
     counts every matching line. `from` and `to` are ISO 8601 timestamps, `from` inclusive and
     `to` exclusive. Gated like the workflow's runs: a key needs the `workflows:view` scope
     and reads only the lines of public-origin runs, including runs started by keys; a workflow the caller cannot view, or one of
     another organization, answers 404."""
-    if run is not None and not is_run_filter(run):
-        message = "A run id, or its first 4 or more characters"
+    if run is not None and not is_run_filter(run, allow_last=True):
+        message = "A run id, its first 4 or more characters, or last"
         raise ValidationError(message=message, details=field_details("run", message))
     filters = LogFilters(
         node_instance_id=node_instance_id,
@@ -483,7 +507,7 @@ async def get_workflow_log_summary(
     include_test: bool = Query(default=False, description="Lines written by test runs as well"),
     run: str | None = Query(
         default=None,
-        description="Only this run's lines: a run id, or the 4 or more characters it starts with",
+        description="Only this run's lines: a run id, the 4 or more characters it starts with, or `last` for the newest run that wrote a line",
     ),
 ) -> Any:
     """A workflow's log counted per day and outcome, for a dashboard: the last `days` days
@@ -498,8 +522,8 @@ async def get_workflow_log_summary(
     if not is_time_zone(tz):
         message = "An IANA time zone name, such as Europe/Warsaw"
         raise ValidationError(message=message, details=field_details("tz", message))
-    if run is not None and not is_run_filter(run):
-        message = "A run id, or its first 4 or more characters"
+    if run is not None and not is_run_filter(run, allow_last=True):
+        message = "A run id, its first 4 or more characters, or last"
         raise ValidationError(message=message, details=field_details("run", message))
     filters = LogFilters(
         node_instance_id=node_instance_id,

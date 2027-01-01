@@ -21,6 +21,7 @@ from app.schemas.group import (
     GroupQualityRead,
     as_group_icon,
 )
+from app.services.authz import PrincipalService
 from app.services.group_spend import leads_group
 from app.services.stats import resolve_window
 
@@ -72,7 +73,7 @@ class GroupQualityService:
         from_date: date | None,
         to_date: date | None,
     ) -> GroupQualityDetail:
-        """One department's split, the agents its people ran most and its worst-rated answers.
+        """One department's split, the agents its people used most and its worst-rated answers.
 
         `runs:view` reads every department's; a department's lead reads their own.
         A member of another department - or an ordinary member of this one -
@@ -88,7 +89,9 @@ class GroupQualityService:
         )
         if group is None:
             raise NotFoundError(message="Group not found", details={"group_id": group_id})
-        if not ctx.has(Perm.RUNS_VIEW) and not await leads_group(self.db, ctx, group_id):
+        if not PrincipalService.holds(ctx, Perm.RUNS_VIEW) and not await leads_group(
+            self.db, ctx, group_id
+        ):
             raise AuthorizationError(
                 message="Only someone who can view runs, or the group's lead, can see its answer quality"
             )

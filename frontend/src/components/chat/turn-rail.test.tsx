@@ -53,6 +53,16 @@ describe("TurnRail", () => {
     expect(screen.getByText("message number 1")).toBeVisible();
   });
 
+  it("draws the agent in the colour chosen for it", async () => {
+    const { container } = rail(entries(6).map((entry) => ({ ...entry, colorSlot: 4 })));
+
+    await userEvent.hover(screen.getAllByRole("button", { name: /Jump to the message/ })[1]!);
+
+    expect(container.querySelector('[data-agent-avatar="a-1"] g.mo-root path')).toHaveStyle({
+      fill: "var(--avatar-4)",
+    });
+  });
+
   it("scrolls the message it stands for into view", async () => {
     const anchor = document.createElement("div");
     anchor.setAttribute("data-message-id", "m-2");
@@ -93,6 +103,7 @@ function transcript(scrollTop: number) {
 
   const scroller = document.createElement("div");
   scroller.style.overflowY = "auto";
+  scroller.setAttribute("data-chat-scroller", "");
   Object.defineProperty(scroller, "scrollTop", { get: () => scrolled });
   scroller.getBoundingClientRect = () => rect(lineTop);
   const scrollTo = vi.fn((options: ScrollToOptions) => {
@@ -106,9 +117,9 @@ function transcript(scrollTop: number) {
     scroller.append(anchor);
   });
 
-  // The rail's positioned parent: the chat column, whose top is the scroller's.
+  // A room header occupies the first 48 pixels of the chat column.
   const column = document.createElement("div");
-  column.getBoundingClientRect = () => rect(lineTop);
+  column.getBoundingClientRect = () => rect(lineTop - 48);
   document.body.append(scroller, column);
   render(
     <NextIntlClientProvider locale="en" messages={messages}>

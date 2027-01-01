@@ -9,6 +9,13 @@ from pydantic import Field
 from app.schemas.base import BaseSchema
 
 
+class WorkspaceUploadProgress(BaseSchema):
+    """Bytes accepted through this part, or zero after cancellation."""
+
+    path: str
+    received: int
+
+
 class WorkspaceFileRead(BaseSchema):
     """One file in a workspace, as a listing shows it."""
 
@@ -120,6 +127,12 @@ class WorkspaceSummary(BaseSchema):
         description=(
             "Whether the agent has a face to draw. Resolved here because the reader "
             "may not hold agents:view to ask the agent list."
+        ),
+    )
+    agent_avatar_color: int | None = Field(
+        default=None,
+        description=(
+            "The colour chosen for the agent's generated face; null takes one from the handle."
         ),
     )
     conversation_id: UUID | None = None
@@ -238,6 +251,12 @@ class FlatFileRead(WorkspaceFileRead):
         description=(
             "Whether the agent has a face to draw. Resolved here because the reader "
             "may not hold agents:view to ask the agent list."
+        ),
+    )
+    agent_avatar_color: int | None = Field(
+        default=None,
+        description=(
+            "The colour chosen for the agent's generated face; null takes one from the handle."
         ),
     )
     access_label: str

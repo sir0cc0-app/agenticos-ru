@@ -1,18 +1,22 @@
 import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
+import { SealedStore } from "./sealed-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAuthStore } from "@/stores/auth-store";
+import { permissionsOf } from "@/test-utils/role-catalog";
 import { useOfflineStore } from "@/stores/offline-store";
-import type { ConversationMessagesResponse, User } from "@/types";
+import type { ConversationMessagesResponse, Organization, User } from "@/types";
 import {
   isNetworkFailure,
   keepConsoleCode,
+  keepOrganizations,
   keepOutbox,
   keptFile,
   keptOutbox,
   MAX_KEPT_FILE_BYTES,
   offlineAvailable,
+  permissionsInvalidator,
   readConversation,
   readThrough,
   RECENT_CONVERSATIONS,
@@ -106,6 +110,40 @@ describe("isNetworkFailure", () => {
 });
 
 describe("readThrough", () => {
+  it("discards cached and in-flight Owner permissions after transfer, preserving the outbox", async () => {
+    const owner = permissionsOf("owner");
+    await keepOutbox("c-1", [{ id: "q-1", content: "draft" }]);
+    await readThrough("permissions", async () => owner);
+    await vi.waitFor(async () => expect(await readThrough("permissions", offline)).toEqual(owner));
+
+    const late = Promise.withResolvers<typeof owner>();
+    const pending = readThrough("permissions", () => late.promise);
+    const forget = permissionsInvalidator();
+    await forget();
+    await expect(readThrough("permissions", offline)).rejects.toBeInstanceOf(TypeError);
+    expect(await keptOutbox("c-1")).toEqual([{ id: "q-1", content: "draft" }]);
+
+    const admin = permissionsOf("admin");
+    await readThrough("permissions", async () => admin);
+    await vi.waitFor(async () => expect(await readThrough("permissions", offline)).toEqual(admin));
+    const put = vi.spyOn(SealedStore.prototype, "put");
+    late.resolve(owner);
+    await pending;
+    expect(put).not.toHaveBeenCalled();
+    await expect(readThrough("permissions", offline)).resolves.toEqual(admin);
+  });
+
+  it("does not restore the old permissions if deleting the record fails", async () => {
+    const owner = permissionsOf("owner");
+    await readThrough("permissions", async () => owner);
+    await vi.waitFor(async () => expect(await readThrough("permissions", offline)).toEqual(owner));
+    vi.spyOn(SealedStore.prototype, "delete").mockRejectedValueOnce(new Error("storage refused"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await permissionsInvalidator()();
+    expect(warn).toHaveBeenCalledWith("offline", "forget permissions", expect.any(Error));
+    await expect(readThrough("permissions", offline)).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("answers from the server, and from the copy when the server cannot be reached", async () => {
     const answer = { items: [], total: 3 };
     expect(await readThrough("approvals", () => Promise.resolve(answer))).toEqual(answer);
@@ -206,6 +244,32 @@ describe("readThrough", () => {
 });
 
 describe("readConversation", () => {
+  it.each([
+    { label: "default", flags: { is_default: true }, other: true },
+    { label: "personal", flags: { is_personal: true }, other: true },
+    { label: "only", flags: {}, other: false },
+  ])(
+    "honors the saved $label organization's Rooms policy before restoring the session",
+    async ({ flags, other }) => {
+      const saved = { id: "o-1", ...flags } as Organization;
+      const others = other ? [{ id: "o-2", rooms_enabled: true } as Organization] : [];
+      const items = [{ ...saved, rooms_enabled: true }, ...others];
+      await keepOrganizations({ items, total: items.length });
+
+      const cached = { ...thread("a room conversation"), requires_rooms: true };
+      await readConversation("c-1", async () => cached);
+      await vi.waitFor(async () => {
+        await expect(readConversation("c-1", offline)).resolves.toEqual(cached);
+      });
+
+      await keepOrganizations({
+        items: [{ ...saved, rooms_enabled: false }, ...others],
+        total: items.length,
+      });
+      await expect(readConversation("c-1", offline)).rejects.toBeInstanceOf(TypeError);
+    },
+  );
+
   it("keeps the most recently opened conversations and lets the oldest go", async () => {
     for (let n = 0; n <= RECENT_CONVERSATIONS; n++) {
       await readConversation(`c-${n}`, () => Promise.resolve(thread(`text ${n}`)));
@@ -327,15 +391,15 @@ describe("the outbox", () => {
   it("keeps a conversation's messages, counts every outbox, and forgets an emptied one", async () => {
     await keepOutbox("c-1", [{ id: "q-1", content: "first" }]);
     await keepOutbox(null, [
-      { id: "q-2", content: "a new chat" },
-      { id: "q-3", content: "and more" },
+      { id: "q-2", content: "a new chat", paused: true },
+      { id: "q-3", content: "and more", paused: true, refused: "not sent" },
     ]);
 
     expect(await keptOutbox("c-1")).toEqual([{ id: "q-1", content: "first" }]);
     expect(useOfflineStore.getState().outbox).toEqual(
       expect.arrayContaining([
-        { conversationId: "c-1", count: 1 },
-        { conversationId: null, count: 2 },
+        { conversationId: "c-1", count: 1, paused: 0, refused: 0 },
+        { conversationId: null, count: 2, paused: 1, refused: 1 },
       ]),
     );
 
@@ -343,7 +407,9 @@ describe("the outbox", () => {
     expect(await keptOutbox("c-1")).toEqual([]);
     useOfflineStore.getState().setOutbox([]);
     await refreshOutboxCounts();
-    expect(useOfflineStore.getState().outbox).toEqual([{ conversationId: null, count: 2 }]);
+    expect(useOfflineStore.getState().outbox).toEqual([
+      { conversationId: null, count: 2, paused: 1, refused: 1 },
+    ]);
   });
 
   it("keeps nothing for a tenant wiped while the write was on its way", async () => {
@@ -352,6 +418,21 @@ describe("the outbox", () => {
     await write;
 
     expect(await keptOutbox("c-1")).toEqual([]);
+  });
+
+  it("never publishes counts back into a new account during an outbox write", async () => {
+    vi.spyOn(SealedStore.prototype, "names").mockImplementationOnce(async () => {
+      signIn("u-2");
+      return ["outbox:c-1"];
+    });
+    await keepOutbox("c-1", [{ id: "q-1", content: "private" }]);
+    expect(useOfflineStore.getState().outbox).toEqual([]);
+  });
+
+  it("skips a queue drained between the list and the read", async () => {
+    vi.spyOn(SealedStore.prototype, "names").mockResolvedValueOnce(["outbox:gone"]);
+    await refreshOutboxCounts();
+    expect(useOfflineStore.getState().outbox).toEqual([]);
   });
 
   it("is read for nobody once somebody else has signed in", async () => {

@@ -99,17 +99,16 @@ describe("useKnowledgeGap", () => {
 });
 
 describe("the topic mutations", () => {
-  it("dismisses a topic and reopens it, saying which", async () => {
+  it("dismisses a topic and reopens it, the list showing which", async () => {
     const { result } = renderHook(() => useSetKnowledgeGapStatus(), { wrapper });
     vi.mocked(apiClient.post).mockResolvedValueOnce({ id: "t1", status: "dismissed" });
     await result.current.mutateAsync({ topicId: "t1", status: "dismissed" });
     expect(apiClient.post).toHaveBeenCalledWith("/knowledge-gaps/t1/dismiss");
-    expect(toastSuccess).toHaveBeenCalledWith("Topic dismissed");
 
     vi.mocked(apiClient.post).mockResolvedValueOnce({ id: "t1", status: "open" });
     await result.current.mutateAsync({ topicId: "t1", status: "open" });
     expect(apiClient.post).toHaveBeenCalledWith("/knowledge-gaps/t1/reopen");
-    expect(toastSuccess).toHaveBeenCalledWith("Topic reopened");
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it("says why when the server refuses a status change", async () => {
@@ -164,7 +163,7 @@ describe("useClassifyKnowledgeGaps", () => {
     await result.current.mutateAsync();
     expect(apiClient.post).toHaveBeenCalledWith("/knowledge-gaps/collections/kb1/classify");
     expect(toastSuccess).toHaveBeenCalledWith(
-      "Checking answers. New topics appear when it finishes. Its runs are in Activity, with evals included.",
+      "Checking answers. New topics appear when it finishes. Its runs are in Activity. To find them, choose the source “System agents”.",
     );
 
     vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("AI assistance is off"));

@@ -1,10 +1,10 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "7f444189ef5f"
 ---
 
 # Wbudowane integracje { #built-in-integrations }
 
-Konta osobiste podłączysz w **Ustawienia czatu → Preferencje → Twoje konta** pod `/chat` albo **Integracje** (`/mcp-servers`), gdzie wbudowane usługi są na początku listy. Konta organizacji podłącza się w **Vault → Podłącz konto**. Możesz dodać kilka kont tej samej usługi. Każdy produkt Google, Microsoft lub Slack jest osobną capability w **Toolbox** agenta. Integracje korzystają bezpośrednio z API dostawców; nie wymagają ich serwerów MCP, Google Workspace MCP preview ani licencji Microsoft Copilot.
+Konta osobiste podłączysz w **Ustawienia czatu → Preferencje → Twoje konta** pod `/chat` albo **Integracje** (`/mcp-servers`), gdzie wbudowane usługi są na początku listy. Konta organizacji podłącza się w **Vault → Podłącz konto**. Możesz dodać kilka kont tej samej usługi. Każdy produkt Google, Microsoft lub Slack jest osobną capability w **Narzędzia** (Toolbox) agenta. Integracje korzystają bezpośrednio z API dostawców; nie wymagają ich serwerów MCP, Google Workspace MCP preview ani licencji Microsoft Copilot.
 
 Własne konto możesz też połączyć bezpośrednio w ustawieniach danej usługi w **Toolboxie** agenta.
 
@@ -67,15 +67,19 @@ Przed zapisaniem triggera, watcha lub źródła wiedzy Slack AgenticOS sprawdza 
 
 Produkty Google: Gmail (wyszukiwanie, odczyt, etykiety, szkice i wysyłka), Calendar (wydarzenia i dostępność), Drive (wyszukiwanie, metadane, odczyt, upload i kopie), Docs, Sheets i Slides (odczyt, tworzenie i edycja). Sheets obejmuje zakresy, dopisywanie wierszy i aktualizację komórek.
 
+W długim wątku wywołaj `gmail_read_thread` z parametrami `format=metadata`, `metadataHeaders=From,Subject` i `fields=messages(id,payload/headers)` w `query`. Potem użyj `gmail_read_message` dla wybranego identyfikatora. Obie operacje obsługują `minimal`, `metadata` i domyślne `full`. Nazwy nagłówków rozdzielaj przecinkami i podawaj tylko przy `metadata`.
+
 Produkty Microsoft: Outlook mail, Calendar, pliki OneDrive/SharePoint, Excel, dokumenty Word oraz rozmowy i kanały Teams. Slack oferuje wyszukiwanie, wzmianki o mnie, historię i wątki, kanały i użytkowników, publikację, odpowiedzi, DM i reakcje. IMAP wyszukuje i czyta wiadomości bez oznaczania ich jako przeczytane.
+
+Kalendarz Google lub Outlook może pokazywać innym, że jesteś **Na spotkaniu** ([Kto jest osiągalny](console.md#presence)). Po włączeniu tej funkcji AgenticOS mniej więcej co pięć minut sprawdza zajętość na najbliższe osiem godzin i przechowuje tylko czas zakończenia trwającego spotkania. Outlook wymaga konta służbowego lub szkolnego. Udostępnianie jest domyślnie wyłączone. W menu **Status** włącz **Pokazuj spotkania z mojego kalendarza**. Ustawienie dotyczy wszystkich Twoich organizacji. Zajętość z danego kalendarza widzą tylko osoby w organizacji, w której go podłączono.
 
 Czytniki Drive, SharePoint i Slack pobierają token uprawnionego konta przed każdym żądaniem do dostawcy. Długi sync może dzięki temu odnowić OAuth bez przechowywania sekretów odświeżania w konfiguracji konektora. Cofnięcie grantu do konta wejściowego zatrzymuje też polling natywnych triggerów przed otwarciem tokenu. Triggery plików Microsoft rozpoznają własne edycje konta aplikacyjnego po skonfigurowanym użytkowniku i identyfikatorze aplikacji; domyślny filtr je pomija.
 
-Wybierz **personal**, aby używać kont osoby rozmawiającej z agentem. Capability nie pyta autora o nazwy kont użytkowników. Istniejące filtry nazw w zapisanych specyfikacjach pozostają widoczne i można je jawnie usunąć. Narzędzia osobiste wymagają prywatnej rozmowy i aktualnego członkostwa w organizacji; agent nie korzysta z kont innych osób ani wydawcy.
+Wybierz **personal**, aby używać kont osoby rozmawiającej z agentem. Capability nie pyta autora o nazwy kont użytkowników. Istniejące filtry nazw w zapisanych specyfikacjach pozostają widoczne i można je jawnie usunąć. Narzędzia osobiste wymagają prywatnej rozmowy, której nikt inny nie czyta, i aktualnego członkostwa w organizacji: pokój, czat projektu, czat udostępniony do edycji, odpowiedź na komentarz rekordu i agent wypełniający kolumnę tabeli nigdy po nie nie sięgają; agent nie korzysta z kont innych osób ani wydawcy.
 
 Wybierz **organization** i zaznacz konta dostępne dla agenta. Dotychczasowe specy z jednym `connection_id` pozostają poprawne; `connection_ids` dopuszcza kilka kont. Publikacja sprawdza każde konto i włączone operacje. Każda operacja ponownie sprawdza bieżący dostęp autora konfiguracji.
 
-Model otrzymuje nazwy i etykiety kont przed odpowiedzią. Wybiera konto argumentem narzędzia `account_name` i może użyć kilku kont w jednej prośbie. Jeśli prośba nie wskazuje konta, dopytuje przed odczytem danych. Przy braku dostępu wyjaśnia problem i wskazuje ustawienia czatu lub Vault. Operacje workflow również przyjmują `account_name` na wejściu, gdy skonfigurowano kilka kont. Dodanie konta lub ponowna autoryzacja wymaga przeglądu źródeł routine, zanim routine będzie mogła go użyć.
+Model otrzymuje nazwy i etykiety kont przed odpowiedzią, jako informację, a nie polecenia, bo wybierają je członkowie ([uprawnienia instrukcji](security.md#instruction-authority)). Wybiera konto argumentem narzędzia `account_name` i może użyć kilku kont w jednej prośbie. Jeśli prośba nie wskazuje konta, dopytuje przed odczytem danych. Przy braku dostępu wyjaśnia problem i wskazuje ustawienia czatu lub Vault. Operacje workflow również przyjmują `account_name` na wejściu, gdy skonfigurowano kilka kont. Dodanie konta lub ponowna autoryzacja wymaga przeglądu źródeł routine, zanim routine będzie mogła go użyć.
 
 Każdy zapis wymaga zatwierdzenia przez człowieka w uruchomieniach agenta, niezależnie od łagodniejszych ustawień narzędzia. Wyłączone narzędzie znika z oferty. Workflow udostępnia te same operacje jako `integration.<product>.<operation>`, z tym samym kontem i transportem. Zapisy nie są automatycznie ponawiane. Przed zapisem wymagającym zatwierdzenia w workflow umieść węzeł approval.
 
@@ -91,7 +95,7 @@ Publikacja powiązania z kontem organizacji sprawdza zakresy każdego włączone
 
 Triggery rutyn używają istniejącej kolejki transakcyjnej, deduplikacji i zatwierdzonych źródeł. Na kontach natywnych działają filtry Gmail/Outlook, zapowiedzi spotkań i zmiany plików. Slack dodaje wiadomości, wzmianki i DM, Teams wiadomości i wzmianki, a IMAP nową pocztę. Sheets śledzi **dopisywane wiersze** wybranego arkusza i zakładki; pierwsze sprawdzenie zapamiętuje ostatni zajęty wiersz w zakresie kolumn A:ZZ. Wstawianie/usuwanie wierszy i edycje istniejących nie są dopisaniem.
 
-Watch wybiera jedno osobiste konto i produkt oraz otrzymuje stałe narzędzie zmian tylko do odczytu. Najpierw włącz produkt na agencie. Rozmowy Slack i delegowane czaty Teams wybiera się w capability. Kanały Teams mają zapis `channel/team-id/channel-id`; app-only Teams bez wskazanych rozmów czyta wszystkie czaty skonfigurowanego użytkownika.
+Watch wybiera jedno osobiste konto i produkt. Z tego konta otrzymuje tylko stałe narzędzie zmian do odczytu, a to, co znajdzie, trafia do twojego Inboxa. Najpierw włącz produkt na agencie. Rozmowy Slack i delegowane czaty Teams wybiera się w capability. Kanały Teams mają zapis `channel/team-id/channel-id`; app-only Teams bez wskazanych rozmów czyta wszystkie czaty skonfigurowanego użytkownika.
 
 Każdy watch ma osobny trwały kursor, przesuwany dopiero po pomyślnym sprawdzeniu. Nowy lub zresetowany kursor ustala cichy punkt startowy. Gmail używa history IDs, Outlook i kalendarze kursorów dostawcy, Slack czasu na rozmowę, a IMAP UIDVALIDITY/UID. Czaty Teams delegated używają `lastModifiedDateTime`, a kanały i app-only Graph delta. Przy przekroczeniu limitu zaległości zawęź źródło.
 

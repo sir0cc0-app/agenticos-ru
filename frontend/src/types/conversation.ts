@@ -3,8 +3,10 @@ import {
   RatingValue,
   type ChatMessageFile,
   type ConversationCost,
+  type ToolUIVisibilityStamp,
   type UserRating,
 } from "./chat";
+import type { WireReply } from "@/lib/conversation-to-chat";
 import type { PartialReason } from "./runs";
 import type { RatingsByDay } from "./stats";
 
@@ -59,6 +61,9 @@ export interface Conversation {
   project_id?: string | null;
   /** `api` for a conversation an organization key's run opened (#2122). */
   origin?: "api" | "workflow" | "routine" | null;
+  /** `room` for one people share by membership (#3902); absent from older servers. */
+  kind?: "chat" | "room" | "direct";
+  requires_rooms?: boolean;
   can_fork_routine_log?: boolean;
   /** Holds an answer the caller has not seen since they last had it open. Listings only. */
   unread?: boolean;
@@ -98,6 +103,8 @@ export interface ConversationMessage {
   /** Authenticated author, paired with the submission correlation. */
   sender?: ChatPerson | null;
   client_message_id?: string | null;
+  /** In a room, the message whose thread this one replies in. */
+  reply_to?: WireReply | null;
   id: string;
   conversation_id: string;
   role: "user" | "assistant" | "system";
@@ -147,9 +154,12 @@ export interface ConversationMessage {
    * a stopped run leaves a half-written answer that reads exactly like a complete
    * one, so without this the reader believes the agent said all it had to say.
    */
+  run_step_names?: string[];
   run_status?: string | null;
   /** Safe failure explanation, never the provider response body. */
   run_error?: string | null;
+  /** Code for why a run still waits after its calls were decided. */
+  run_waiting_reason?: string | null;
   run_started_at?: string | null;
   run_duration_ms?: number | null;
   /** Which configured agent answered. Null for the general assistant. */
@@ -163,6 +173,8 @@ export interface ConversationMessage {
 export interface ConversationToolCall {
   tool_id?: string | null;
   presentation_kind?: "draft" | "generic" | "platform" | null;
+  /** Set when the agent hides this call from people who may not configure it. */
+  ui_visibility?: ToolUIVisibilityStamp | null;
   id: string;
   message_id: string;
   tool_call_id: string;
@@ -184,6 +196,7 @@ export interface ConversationListResponse {
 export interface ConversationMessagesResponse {
   items: ConversationMessage[];
   total: number;
+  requires_rooms?: boolean;
   /** What the whole thread cost, summed server-side. Null when nothing was measured. */
   cost: ConversationCost | null;
 }

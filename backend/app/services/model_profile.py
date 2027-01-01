@@ -15,11 +15,18 @@ from uuid import UUID
 from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.member_assertion import (
+    MEMBER_ASSERTION_PROVIDERS,
+    MEMBER_ASSERTION_PURPOSE,
+    MemberAssertionSigner,
+    same_header,
+)
 from app.agents.model_resolver import (
     PROVIDERS,
     ModelApi,
     ModelRegion,
     ModelRequestSpec,
+    ProfileFallback,
     ProviderSpec,
     ResolvedCredential,
     api_for_model,
@@ -47,12 +54,14 @@ from app.core.secret_kinds import (
     AwsCredentialsSecret,
     AzureOpenAISecret,
     GcpServiceAccountSecret,
+    MemberAssertionKeySecret,
     NoSecret,
     OpenAIChatGPTSecret,
     OpenAICodexSecret,
     SecretKind,
     SecretValue,
     may_send,
+    unseal_kind,
     unseal_secret,
 )
 from app.core.vault import VaultScope
@@ -68,13 +77,18 @@ from app.repositories import (
     system_agent_repo,
 )
 from app.schemas.currency import CurrencyContext
-from app.schemas.model_profile import ModelProfileUpdate, NativeRuntimeAvailability
+from app.schemas.model_profile import (
+    MemberAssertion,
+    ModelProfileUpdate,
+    NativeRuntimeAvailability,
+)
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
 from app.services.model_outputs import model_outputs, not_chat_refusal
-from app.services.openai_codex import VaultCodexCredentials
+from app.services.openai_codex import VaultCodexCredentials, organization_codex_sign_in
 from app.services.organization_secret import OrganizationSecretService
 from app.services.subscription_accounts import bind_to_person
 
@@ -93,6 +107,78 @@ _ALLOWED_ENDPOINT_SCHEMES = frozenset({"http", "https"})
 # `create_profile` validated, and fails loudly on a value it never wrote.
 _stored_api = TypeAdapter[ModelApi | None](ModelApi | None).validate_python
 _stored_region = TypeAdapter[ModelRegion | None](ModelRegion | None).validate_python
+
+
+def _stored_assertion(stored: Mapping[str, object] | None) -> MemberAssertion | None:
+    return None if stored is None else MemberAssertion.model_validate(stored)
+
+
+async def member_assertion_signer(
+    db: AsyncSession, organization_id: UUID, profile: ModelProfile
+) -> MemberAssertionSigner | None:
+    """How the profile's requests say which member they are for, its key opened.
+
+    Refused, rather than sent unsigned, when the key was deleted, is no longer
+    a member assertion key or is no longer stored for the endpoint: a gateway
+    that counts per person must not receive a profile's requests without the
+    member they promised to name. The same for a run on a person's own model key
+    (`PersonalModelKeyService.resolve`): the profile promised the member either way.
+    """
+    assertion = _stored_assertion(profile.member_assertion)
+    if assertion is None:
+        return None
+    secret = await organization_secret_repo.get(
+        db, assertion.secret_id, organization_id=organization_id
+    )
+    if (
+        secret is None
+        or secret.purpose != MEMBER_ASSERTION_PURPOSE
+        or profile.base_url is None
+        or not may_send(secret.endpoints, get_provider(profile.provider).sent_to(profile.base_url))
+    ):
+        raise BadRequestError(
+            message=(
+                f"Model '{profile.label}' signs its member assertions with a key this "
+                "organization no longer holds for its endpoint. Choose a member assertion "
+                "key stored for it in the model's settings"
+            ),
+            details={"profile_id": str(profile.id)},
+        )
+    key = unseal_kind(
+        secret.sealed_secret,
+        model=MemberAssertionKeySecret,
+        scope=VaultScope.organization(organization_id),
+        key_version=secret.key_version,
+    )
+    return MemberAssertionSigner(
+        header=assertion.header,
+        issuer=assertion.issuer,
+        subject=assertion.subject,
+        lifetime_seconds=assertion.lifetime_seconds,
+        when_no_member=assertion.when_no_member,
+        key=key.signing_key,
+        audience=assertion.audience,
+        include_email=assertion.include_email,
+    )
+
+
+def _check_header_free(assertion: MemberAssertion, params: Mapping[str, object]) -> None:
+    """Refuse an assertion whose header the profile's own `extra_headers` already send.
+
+    The assertion replaces that value on every request, so a gateway key sent
+    there - a LiteLLM proxy's `x-api-key` - would be lost without a word.
+    """
+    extra_headers = params.get("extra_headers")
+    if not isinstance(extra_headers, Mapping):
+        return
+    for name in extra_headers:
+        if isinstance(name, str) and same_header(name, assertion.header):
+            raise refused_field(
+                "member_assertion",
+                f"This profile's extra_headers already send {name}, which the member "
+                "assertion would replace on every request. Give the assertion a header "
+                "of its own",
+            )
 
 
 def _credential_routing(secret: SecretValue) -> Mapping[str, str | None]:
@@ -346,6 +432,7 @@ class ModelProfileService:
         params: dict | None = None,
         fallback_profile_ids: list[UUID] | None = None,
         custom_pricing: TokenPricing | None = None,
+        member_assertion: MemberAssertion | None = None,
     ) -> ModelProfile:
         """Define a selectable model.
 
@@ -365,6 +452,9 @@ class ModelProfileService:
         exchange it *must* carry an endpoint, because there is no public API for
         the platform to fall back on.
 
+        `member_assertion` makes every request say, signed, which member it is
+        for; its key is checked as `secret_id` is (`_check_member_assertion`).
+
         Raises:
             AuthorizationError: If custom prices are supplied without budgets:manage.
             BadRequestError: If the key is not this organization's, is not one the
@@ -375,12 +465,16 @@ class ModelProfileService:
                 for a provider that has none, an API choice for a provider
                 that serves one API, a keyless provider with no endpoint, or a
                 keyed provider with no key, or custom prices in a currency
-                without a configured exchange rate.
+                without a configured exchange rate. Also on a member assertion
+                for another provider than `openai_compatible`, signed with a
+                key that is not this organization's member assertion key, the
+                caller's to see and stored for the endpoint, or sent in a header
+                the profile's own `extra_headers` already set.
             AlreadyExistsError: If the label is taken. Agents reference a model
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
-        if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
+        if custom_pricing is not None and not PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE):
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
                 details={"permission": Perm.BUDGETS_MANAGE.value},
@@ -417,6 +511,11 @@ class ModelProfileService:
                 provider=provider,
                 sent_to=spec.sent_to(base_url) if base_url is not None else None,
             )
+        if member_assertion is not None:
+            _check_header_free(member_assertion, params or {})
+            await self._check_member_assertion(
+                ctx, member_assertion, provider=provider, base_url=base_url
+            )
         listed = await self._listed_model(
             ctx, provider, model, base_url, secret_id, api=api, region=region
         )
@@ -441,6 +540,9 @@ class ModelProfileService:
             runs_without_key=secret_id is None,
             custom_pricing=custom_pricing.model_dump(mode="json")
             if custom_pricing is not None
+            else None,
+            member_assertion=member_assertion.model_dump(mode="json")
+            if member_assertion is not None
             else None,
         )
         await record_audit(
@@ -550,6 +652,49 @@ class ModelProfileService:
                 "base_url", NOT_STORED_FOR_ADDRESS, reason=NOT_STORED_FOR_ADDRESS_REASON
             )
 
+    async def _check_member_assertion(
+        self,
+        ctx: AuthContext,
+        assertion: MemberAssertion,
+        *,
+        provider: str,
+        base_url: str | None,
+    ) -> None:
+        """The signing key is lent as a provider key is, and only to the organization's own endpoint.
+
+        A token signed with it vouches for a member until it expires, so it is as
+        good as the key for that long: the key has to be this organization's
+        member assertion key, one the caller can see in the vault, and stored for
+        the endpoint the requests go to - set by whoever typed its value, so that
+        nobody who can only see it has assertions sent to a server of their own.
+        A vendor's public API is never told who the organization's members are.
+        """
+        if provider not in MEMBER_ASSERTION_PROVIDERS or base_url is None:
+            raise refused_field(
+                "member_assertion",
+                "Only a profile on your own OpenAI-compatible endpoint can tell it which "
+                "member each request is for",
+            )
+        secret = await organization_secret_repo.get(
+            self.db, assertion.secret_id, organization_id=ctx.organization_id
+        )
+        if secret is None or not await resolve_access(
+            self.db, ctx, secret, Perm.SECRETS_VIEW, resource_type=SECRET
+        ):
+            raise BadRequestError(
+                message="That signing key is not in this organization's vault",
+                details={"secret_id": str(assertion.secret_id)},
+            )
+        if secret.purpose != MEMBER_ASSERTION_PURPOSE:
+            raise refused_field(
+                "member_assertion",
+                f"That key is for {secret.purpose}, not for model gateway member assertions",
+            )
+        if not may_send(secret.endpoints, get_provider(provider).sent_to(base_url)):
+            raise refused_field(
+                "member_assertion", NOT_STORED_FOR_ADDRESS, reason=NOT_STORED_FOR_ADDRESS_REASON
+            )
+
     async def _get_profile(self, ctx: AuthContext, profile_id: UUID) -> ModelProfile:
         """The profile, locked until this transaction ends: every caller writes it."""
         profile = await credential_repo.get_profile(
@@ -584,6 +729,11 @@ class ModelProfileService:
         the rule creation applies to an omitted API. Clearing a gateway therefore
         returns a profile on Chat Completions to the provider's own Responses.
 
+        A member assertion is checked as on creation when it changes and when
+        the endpoint does, for the reason the key is: its key goes where the
+        requests go. Its header is checked against the profile's `extra_headers`
+        when either changes.
+
         Audited with the names of the fields that changed and never their values -
         a URL can carry more than a host, and a key id says which secret moved.
         An edit that changes nothing writes nothing and records nothing.
@@ -592,13 +742,13 @@ class ModelProfileService:
             NotFoundError: If the profile is not this organization's.
             BadRequestError: On the combinations creation refuses, or a key that is
                 not this organization's, not the caller's to see, or for another
-                provider.
+                provider - the provider's key and a member assertion's alike.
             AlreadyExistsError: If the new label is taken.
             AuthorizationError: If prices are changed or reset, or a profile with custom
                 prices is moved to a different key, endpoint or raw request settings,
                 without budgets:manage.
         """
-        can_manage_budgets = ctx.has(Perm.BUDGETS_MANAGE)
+        can_manage_budgets = PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE)
         if "custom_pricing" in changes.model_fields_set and not can_manage_budgets:
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
@@ -661,6 +811,12 @@ class ModelProfileService:
             wanted["label"] = changes.label
         if changes.params is not None:
             wanted["params"] = changes.params
+        if "member_assertion" in sent:
+            wanted["member_assertion"] = (
+                None
+                if changes.member_assertion is None
+                else changes.member_assertion.model_dump(mode="json")
+            )
         update_data = {
             field: value for field, value in wanted.items() if getattr(profile, field) != value
         }
@@ -699,6 +855,21 @@ class ModelProfileService:
                 secret_id,
                 provider=profile.provider,
                 sent_to=spec.sent_to(base_url) if base_url is not None else None,
+            )
+        assertion = (
+            changes.member_assertion
+            if "member_assertion" in sent
+            else _stored_assertion(profile.member_assertion)
+        )
+        if assertion is not None and update_data.keys() & {"member_assertion", "params"}:
+            _check_header_free(
+                assertion, changes.params if changes.params is not None else profile.params
+            )
+        # The signing key goes where the requests go, so a new endpoint is checked
+        # against it exactly as a new key is.
+        if assertion is not None and update_data.keys() & {"member_assertion", "base_url"}:
+            await self._check_member_assertion(
+                ctx, assertion, provider=profile.provider, base_url=base_url
             )
         updated = await credential_repo.update_profile(
             self.db, organization_id=ctx.organization_id, profile=profile, update_data=update_data
@@ -845,6 +1016,7 @@ class ModelProfileService:
         exchange_rates = await CurrencyService(self.db).rates_for(
             pricing, include_provider_rates=profile.provider == "stav"
         )
+        member_assertion = await member_assertion_signer(self.db, organization_id, profile)
         if profile.secret_id is None:
             if not lacks_key(
                 profile.provider,
@@ -861,6 +1033,7 @@ class ModelProfileService:
                     base_url=profile.base_url,
                     api=_stored_api(profile.api),
                     region=_stored_region(profile.region),
+                    member_assertion=member_assertion,
                 )
             raise BadRequestError(
                 message=(
@@ -910,7 +1083,11 @@ class ModelProfileService:
                 else None
             ),
             credential_source=(
-                VaultCodexCredentials(organization_id=organization_id, secret_id=secret.id)
+                VaultCodexCredentials(
+                    organization_id=organization_id,
+                    secret_id=secret.id,
+                    organization_shared=organization_codex_sign_in(secret, organization_id),
+                )
                 if isinstance(value, OpenAICodexSecret)
                 else None
             ),
@@ -922,6 +1099,7 @@ class ModelProfileService:
             base_url=profile.base_url,
             api=_stored_api(profile.api),
             region=_stored_region(profile.region),
+            member_assertion=member_assertion,
         )
 
     async def resolve(
@@ -933,7 +1111,7 @@ class ModelProfileService:
     ) -> ModelRequestSpec:
         """Resolve the model a run should use, credentials included.
 
-        A ChatGPT sign-in is one person's subscription, so a run reaches it only
+        A personal ChatGPT sign-in is one person's subscription, so a run reaches it only
         for somebody who may see it in the vault - a model shared with the whole
         organization does not lend everybody that person's plan. A fallback on
         one is left out of the chain rather than failing the run.
@@ -952,10 +1130,10 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], person)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, person)]
         if person is None or not any(
             _personal_gateway(credential)
-            for credential in (spec.credential, *(entry[0] for entry in usable))
+            for credential in (spec.credential, *(entry.credential for entry in usable))
         ):
             return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
         # Subscription accounts are the runner's own: bound only now, to the
@@ -964,8 +1142,12 @@ class ModelProfileService:
             spec,
             credential=await bind_to_person(self.db, spec.credential, ctx.organization_id, person),
             fallbacks=[
-                (await bind_to_person(self.db, credential, ctx.organization_id, person), model)
-                for credential, model in usable
+                entry._replace(
+                    credential=await bind_to_person(
+                        self.db, entry.credential, ctx.organization_id, person
+                    )
+                )
+                for entry in usable
             ],
         )
 
@@ -977,13 +1159,11 @@ class ModelProfileService:
     ) -> ModelRequestSpec:
         """The same resolution, for work that has an organization but no caller.
 
-        Not on somebody's ChatGPT sign-in: work with no person behind it -
-        ingestion describing a document's images, long after the upload - is
-        nobody's run, and a subscription is spent only in its owner's. A
-        fallback on one is left out of the chain.
+        An ownerless Codex secret shared with this organization works here.
+        A personal sign-in cannot be spent and is omitted from fallbacks.
 
         Raises:
-            BadRequestError: If the model itself runs on a ChatGPT sign-in.
+            BadRequestError: If the model itself needs a personal sign-in.
         """
         spec = await self._resolve_in(organization_id, profile_id=profile_id)
         if not await _may_spend(spec.credential, None):
@@ -994,7 +1174,7 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], None)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, None)]
         return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
 
     async def profile_for_organization(
@@ -1066,7 +1246,7 @@ class ModelProfileService:
             )
         credential = await self.resolve_credential(organization_id, profile)
 
-        fallbacks: list[tuple[ResolvedCredential, str]] = []
+        fallbacks: list[ProfileFallback] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
         if native_decision and fallback_ids:
             raise BadRequestError(
@@ -1102,7 +1282,11 @@ class ModelProfileService:
                     continue
                 try:
                     fallbacks.append(
-                        (await self.resolve_credential(organization_id, fallback), fallback.model)
+                        ProfileFallback(
+                            await self.resolve_credential(organization_id, fallback),
+                            fallback.model,
+                            dict(fallback.params),
+                        )
                     )
                 except BadRequestError:
                     logger.warning(
@@ -1133,7 +1317,7 @@ def _personal_gateway(credential: ResolvedCredential) -> bool:
 async def _may_spend(credential: ResolvedCredential, user_id: UUID | None) -> bool:
     """Whether this person's run may use the credential - only a sign-in is anyone's own.
 
-    A caller with no person behind it reaches nobody's sign-in.
+    An organization-wide Codex model can also run without a signed-in person.
     """
     if _personal_gateway(credential):
         return user_id is not None
@@ -1146,7 +1330,7 @@ async def _may_spend(credential: ResolvedCredential, user_id: UUID | None) -> bo
     source = credential.credential_source
     if not isinstance(source, VaultCodexCredentials):
         return True
-    return user_id is not None and await source.visible_to(user_id)
+    return source.organization_shared or (user_id is not None and await source.visible_to(user_id))
 
 
 def sign_in_person(ctx: AuthContext) -> UUID | None:

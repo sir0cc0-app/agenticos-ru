@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import * as layout from "@/hooks/use-phone-layout";
 import type { FlatFile } from "@/lib/sandbox-workspaces-api";
 
 import { groupByWorkspace, WorkspaceGroups } from "./workspace-groups";
@@ -27,6 +28,41 @@ function file(path: string, overrides: Partial<FlatFile> = {}): FlatFile {
 }
 
 describe("grouping Documents by the workspace that holds them", () => {
+  it("links to a conversation on phones only when the reader can open it", ({ onTestFinished }) => {
+    const phone = vi.spyOn(layout, "usePhoneLayout").mockReturnValue(true);
+    onTestFinished(() => phone.mockRestore());
+    const groups = groupByWorkspace([
+      file("a.md", { conversation_id: "c-1" }),
+      file("b.md", { workspace_id: "w-2", conversation_title: "Research", conversation_id: null }),
+    ]);
+    render(<WorkspaceGroups groups={groups} onOpen={vi.fn()} onDownload={vi.fn()} />);
+    const shortcut = screen.getByRole("link", { name: "Conversation" });
+    expect(shortcut).toHaveAttribute("href", "/chat?id=c-1");
+    expect(shortcut.closest("[data-row-shortcuts]")).toContainElement(
+      screen.getByRole("link", { name: "Build a landing page" }),
+    );
+    expect(screen.getByRole("link", { name: "Research" })).toHaveAttribute(
+      "href",
+      "/documents/w-2",
+    );
+  });
+
+  it.each([true, false])("draws the agent in the colour chosen for it, on a phone: %s", (phone) => {
+    const phoneLayout = vi.spyOn(layout, "usePhoneLayout").mockReturnValue(phone);
+    onTestFinished(() => phoneLayout.mockRestore());
+    const { container } = render(
+      <WorkspaceGroups
+        groups={groupByWorkspace([file("a.md", { agent_avatar_color: 4 })])}
+        onOpen={vi.fn()}
+        onDownload={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector('[data-agent-avatar="a-1"] g.mo-root path')).toHaveStyle({
+      fill: "var(--avatar-4)",
+    });
+  });
+
   it("folds each project's folders and keeps its loose files and attachments", () => {
     const [group] = groupByWorkspace([
       file("README.md"),

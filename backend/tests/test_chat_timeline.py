@@ -4,9 +4,13 @@ The timeline exists so a reloaded conversation is the one somebody watched. Ever
 test here is a way the two could drift apart again.
 """
 
+from uuid import uuid4
+
 import pytest
 
 from app.services.chat_timeline import TurnTimeline
+
+_NORA = uuid4()
 
 
 class TestAccumulatingOneTurn:
@@ -186,8 +190,8 @@ class TestWhatThePersonAdded:
     def test_it_sits_between_what_came_before_and_after_and_is_not_text(self):
         timeline = TurnTimeline()
         timeline.add_text("Looking at the US numbers. ")
-        timeline.add_steer("use the EU numbers")
-        timeline.add_steer("and round them")
+        timeline.add_steer("use the EU numbers", author=_NORA)
+        timeline.add_steer("and round them", author=_NORA)
         timeline.add_text("Switching to the EU numbers.")
 
         assert [part.type for part in timeline.parts] == ["text", "steer", "steer", "text"]
@@ -195,9 +199,10 @@ class TestWhatThePersonAdded:
 
     def test_a_lone_one_is_still_stored(self):
         timeline = TurnTimeline()
-        timeline.add_steer("stop")
+        timeline.add_steer("stop", author=_NORA)
 
         assert timeline.stored() == timeline.parts
+        assert timeline.parts[0].author_user_id == _NORA
 
 
 def test_file_origin_is_kept_even_for_a_single_part_and_survives_serialization() -> None:
@@ -245,3 +250,74 @@ def test_reasoning_deltas_preserve_word_boundaries(chunks: list[str]) -> None:
         timeline.add_thinking(chunk)
     assert timeline.thinking == "".join(chunks)
     assert timeline.parts[0].text == "".join(chunks)
+
+
+class TestRewindingAReplacedResponse:
+    def test_what_came_after_the_mark_is_dropped(self):
+        timeline = TurnTimeline()
+        timeline.add_text("Before. ")
+        timeline.add_tool("call-1")
+        timeline.next_response()
+        mark = timeline.mark()
+        timeline.add_thinking("a draft's reasoning")
+        timeline.add_text("A draft.")
+
+        timeline.rewind(mark)
+        timeline.add_text("The answer.")
+
+        assert [(part.type, part.text, part.tool_call_id) for part in timeline.parts] == [
+            ("text", "Before. ", None),
+            ("tool", None, "call-1"),
+            ("text", "The answer.", None),
+        ]
+        assert timeline.thinking is None
+
+    def test_a_part_the_replaced_response_extended_is_cut_back_to_its_length(self):
+        timeline = TurnTimeline()
+        timeline.add_text("Kept")
+        mark = timeline.mark()
+        timeline.add_text(" and replaced")
+
+        timeline.rewind(mark)
+
+        assert timeline.text == "Kept"
+        assert len(timeline.parts) == 1
+
+    def test_the_seal_is_restored_so_the_next_response_opens_its_own_part(self):
+        timeline = TurnTimeline()
+        timeline.add_text("First response.")
+        timeline.next_response()
+        mark = timeline.mark()
+        timeline.add_text("Replaced.")
+
+        timeline.rewind(mark)
+        timeline.add_text("Second response.")
+
+        assert [part.text for part in timeline.parts] == ["First response.", "Second response."]
+
+    def test_a_correction_recorded_during_the_replaced_response_stays(self):
+        timeline = TurnTimeline()
+        timeline.add_text("Before. ")
+        timeline.next_response()
+        mark = timeline.mark()
+        timeline.add_text("A draft.")
+        timeline.add_steer("Use metric units.", author=_NORA)
+        timeline.add_text(" More draft.")
+
+        timeline.rewind(mark)
+        timeline.add_text("The answer.")
+
+        assert [(part.type, part.text) for part in timeline.parts] == [
+            ("text", "Before. "),
+            ("steer", "Use metric units."),
+            ("text", "The answer."),
+        ]
+
+    def test_an_empty_turn_rewinds_to_empty(self):
+        timeline = TurnTimeline()
+        mark = timeline.mark()
+        timeline.add_text("Replaced.")
+
+        timeline.rewind(mark)
+
+        assert timeline.parts == []

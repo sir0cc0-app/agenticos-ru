@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api-error";
 import * as runsApi from "@/lib/workflows/runs-api";
-import type { WorkflowNodeRunRead, WorkflowRunRead } from "@/lib/workflows/types";
+import type { WorkflowGraph, WorkflowNodeRunRead, WorkflowRunRead } from "@/lib/workflows/types";
 import { useWorkflowEditorStore } from "@/stores/workflow-editor-store";
 
 import WorkflowRunPage from "./page";
@@ -158,6 +158,214 @@ describe("who sees Resolve and Cancel", () => {
     await renderPage();
     await screen.findByRole("heading", { name: "Flow" });
     expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+  });
+});
+
+describe("stopping a step's agent", () => {
+  const working: WorkflowNodeRunRead = {
+    ...step("running"),
+    last_attempt_status: "in_flight",
+    agent_run_id: "agent-run",
+  };
+  const withStep = (patch: Partial<WorkflowNodeRunRead>) => ({
+    items: [{ ...working, ...patch }],
+    total: 1,
+  });
+
+  it("asks for the stop and says the agent is stopping", async () => {
+    seed({ status: "running" }, "running");
+    vi.mocked(runsApi.listWorkflowRunNodes)
+      .mockResolvedValueOnce(withStep({}))
+      .mockResolvedValue(withStep({ stop_requested: true }));
+    vi.mocked(runsApi.stopStepAgent).mockResolvedValue(run({ status: "running" }));
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Stop agent" }));
+
+    expect(await screen.findByText("Stopping the agent…")).toBeInTheDocument();
+    expect(runsApi.stopStepAgent).toHaveBeenCalledExactlyOnceWith("r1", "n1");
+    expect(screen.queryByRole("button", { name: "Stop agent" })).toBeNull();
+  });
+
+  it("reads the step again when it settled before the stop arrived", async () => {
+    seed({ status: "running" }, "running");
+    vi.mocked(runsApi.listWorkflowRunNodes)
+      .mockResolvedValueOnce(withStep({}))
+      .mockResolvedValue(withStep({ status: "succeeded", last_attempt_status: "completed" }));
+    vi.mocked(runsApi.stopStepAgent).mockRejectedValue(new ApiError(409, "Nothing to stop"));
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Stop agent" }));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop agent" })).toBeNull());
+    expect(screen.queryByText("Stopping the agent…")).toBeNull();
+  });
+
+  it("is offered on a failed run whose other branch still works", async () => {
+    seed({ status: "failed" }, "running");
+    vi.mocked(runsApi.listWorkflowRunNodes).mockResolvedValue(withStep({}));
+    await renderPage();
+    expect(await screen.findByRole("button", { name: "Stop agent" })).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<WorkflowRunRead>, Partial<WorkflowNodeRunRead>]>([
+    ["to someone who may not cancel the run", { can_cancel: false }, {}],
+    ["on a cancelled run", { status: "cancelled" }, {}],
+    ["on a run that spent its budget", { status: "budget_exceeded" }, {}],
+    ["on a step running no agent", {}, { agent_run_id: null }],
+    ["on a step that settled", {}, { last_attempt_status: "completed" }],
+  ])("is not offered %s", async (_case, runPatch, stepPatch) => {
+    seed({ status: "running", ...runPatch }, "running");
+    vi.mocked(runsApi.listWorkflowRunNodes).mockResolvedValue(withStep(stepPatch));
+    await renderPage();
+    await screen.findByRole("heading", { name: "Flow" });
+    expect(screen.queryByRole("button", { name: "Stop agent" })).toBeNull();
+  });
+});
+
+describe("work remaining after cancellation", () => {
+  const inFlightNotice = "Run cancelled. These step attempts are still awaiting a final result.";
+  const externalWorkNotice = "Already-started external work may continue.";
+  const sandboxGraph: WorkflowGraph = {
+    entry_node_id: "a",
+    nodes: [
+      { id: "a", definition_id: "act", definition_version: 1, config: {}, layout: { x: 0, y: 0 } },
+      {
+        id: "sandbox",
+        definition_id: "code.python.sandbox",
+        definition_version: 1,
+        config: {},
+        layout: { x: 100, y: 0 },
+      },
+    ],
+    edges: [
+      {
+        id: "to-sandbox",
+        source_node_id: "a",
+        source_port: "out",
+        target_node_id: "sandbox",
+        target_port: "in",
+      },
+    ],
+    bindings: [],
+    scopes: [],
+  };
+
+  it.each(["completed", "uncertain"] as const)(
+    "updates the warning when an in-flight attempt becomes %s",
+    async (status) => {
+      seed({ status: "cancelled" }, "cancelled");
+      const inFlight = {
+        items: [{ ...step("cancelled"), last_attempt_status: "in_flight" as const }],
+        total: 1,
+      };
+      // Still in flight for the first read and the one the run's end asks for; a poll settles it.
+      vi.mocked(runsApi.listWorkflowRunNodes)
+        .mockResolvedValueOnce(inFlight)
+        .mockResolvedValueOnce(inFlight)
+        .mockResolvedValue({
+          items: [{ ...step("cancelled"), last_attempt_status: status }],
+          total: 1,
+        });
+      await renderPage();
+
+      const notice = (await screen.findByText(inFlightNotice)).closest('[role="status"]');
+      expect(notice).toHaveTextContent("act");
+      await waitFor(() => expect(screen.queryByText(inFlightNotice)).not.toBeInTheDocument(), {
+        timeout: 2700,
+      });
+      if (status === "uncertain") {
+        expect(screen.getByText(externalWorkNotice).closest('[role="status"]')).toHaveTextContent(
+          "act",
+        );
+      } else {
+        expect(screen.queryByText(externalWorkNotice)).not.toBeInTheDocument();
+      }
+      expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
+    },
+  );
+
+  it("explains that a parked sandbox job may continue without an in-flight attempt", async () => {
+    seed({ status: "cancelled" }, "succeeded");
+    vi.mocked(runsApi.getWorkflowRunGraph).mockResolvedValue(sandboxGraph);
+    vi.mocked(runsApi.listWorkflowRunNodes).mockResolvedValue({
+      items: [
+        step("succeeded"),
+        {
+          ...step("cancelled"),
+          id: "n2",
+          node_instance_id: "sandbox",
+          attempts: 0,
+          started_at: "2026-12-16T00:00:00Z",
+        },
+      ],
+      total: 2,
+    });
+    await renderPage();
+
+    expect(await screen.findByText(externalWorkNotice)).toBeInTheDocument();
+    expect(screen.queryByText(inFlightNotice)).not.toBeInTheDocument();
+  });
+
+  it("warns when a script's sandbox action call was cancelled after it started", async () => {
+    seed({ status: "cancelled" }, "succeeded");
+    vi.mocked(runsApi.getWorkflowRunGraph).mockResolvedValue({
+      ...sandboxGraph,
+      nodes: [
+        {
+          id: "a",
+          definition_id: "act",
+          definition_version: 1,
+          config: {},
+          layout: { x: 0, y: 0 },
+        },
+        {
+          id: "script",
+          definition_id: "code.python.actions",
+          definition_version: 1,
+          config: { actions: { box: { type: "code.python.sandbox", version: 1, config: {} } } },
+          layout: { x: 100, y: 0 },
+        },
+      ],
+      edges: [],
+    });
+    vi.mocked(runsApi.listWorkflowRunNodes).mockResolvedValue({
+      items: [
+        step("succeeded"),
+        { ...step("cancelled"), id: "n2", node_instance_id: "script" },
+        {
+          ...step("cancelled"),
+          id: "n3",
+          node_instance_id: "script",
+          scope_path: [{ action: "box", index: 0 }],
+          started_at: "2026-12-16T00:00:00Z",
+        },
+      ],
+      total: 3,
+    });
+    await renderPage();
+
+    expect(await screen.findByText(externalWorkNotice)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["has no execution record", []],
+    ["was cancelled before starting", [{ ...step("cancelled"), attempts: 0 }]],
+    ["has already completed", [{ ...step("succeeded"), started_at: "2026-12-16T00:00:00Z" }]],
+  ] as const)("omits the sandbox warning when the sandbox %s", async (_case, sandboxSteps) => {
+    seed({ status: "cancelled" }, "succeeded");
+    vi.mocked(runsApi.getWorkflowRunGraph).mockResolvedValue(sandboxGraph);
+    vi.mocked(runsApi.listWorkflowRunNodes).mockResolvedValue({
+      items: [
+        step("succeeded"),
+        ...sandboxSteps.map((row) => ({ ...row, id: "n2", node_instance_id: "sandbox" })),
+      ],
+      total: 1 + sandboxSteps.length,
+    });
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Flow" })).toBeVisible();
+    expect(screen.queryByText(externalWorkNotice)).not.toBeInTheDocument();
   });
 });
 

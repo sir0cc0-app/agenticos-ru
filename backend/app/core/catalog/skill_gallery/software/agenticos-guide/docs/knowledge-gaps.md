@@ -46,6 +46,8 @@ preview on the knowledge base's page, a search made by an eval run, and one
 made by a builder testing a draft are not. The first 1,000 characters of a
 query are kept.
 
+Room members and knowledge base readers can be different people. To keep room content private, gap reports exclude room searches, conversations in rooms and evaluation answers based on cases copied from rooms.
+
 ## Answers and comments { #answers-and-comments }
 
 Checking recent answers and drafting missing content require explicit user actions, resource access, a runnable model and budget. Calls are metered in Activity. Grouping questions without a model call remains available.
@@ -88,15 +90,15 @@ other one is checked.
 
 A check reads up to 100 answers, 20 to a run of the classifier. Each run is
 checked against the classifier's budget and the organization's before the model
-is called, and is listed in Activity under the person who asked: choose
-**Every surface, evals included** to see it. Every answer read is remembered,
-whatever the verdict, so none is paid for twice. One read as no gap is read
-again only after a new thumbs-down with a comment. A check stops at a run that
-ends without an answer, such as one a spent budget refuses, and keeps what it
-read.
+is called, and is listed in Activity under the person who asked. It shows there
+without a filter, and the source **System agents** narrows the list to runs like it.
+Every answer read is remembered, whatever the verdict, so none is paid for twice.
+One read as no gap is read again only after a new thumbs-down with a comment. A
+check stops at a run that ends without an answer, such as one a spent budget
+refuses, and keeps what it read.
 
 One check of a knowledge base runs at a time, as a background job on Admin ->
-Background jobs: a worker that stops under it leaves the job ended there, never
+System -> Background jobs: a worker that stops under it leaves the job ended there, never
 lost without a trace, and what it read stays read.
 
 An improvement session - [Improve](authoring.md#background-improvement-sessions),

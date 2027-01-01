@@ -1,5 +1,5 @@
 ---
-source_sha: "7ca96d007ac2"
+source_sha: "6cdeb95c4828"
 ---
 
 # Testowanie { #testing }
@@ -642,6 +642,31 @@ serwisu, który kolejkuje zadanie, podmienia `enqueue` tam, gdzie serwis je
 zaimportował, i sprawdza payload, tak jak fixture `queued_fires` w
 `tests/test_agent_triggers.py`.
 
+## Korpus PDF { #the-pdf-corpus }
+
+**To, co parser robi z PDF, jest testowane na PDF-ach wyeksportowanych przez
+prawdziwe narzędzia.** PDF zapisany w teście przez PyMuPDF ma taką strukturę, jaką
+zamierzył jego autor; ten, który zapisał LibreOffice, Chrome lub Pages, ma
+strukturę, jaką te narzędzia faktycznie zapisują: otagowane nagłówki, zaokrąglone
+ramki rysowane w kawałkach, wyróżnienie narysowane jako wypełniony prostokąt.
+`backend/tests/fixtures/pdf_corpus/` trzyma takie PDF-y, źródła, z których je
+wyeksportowano, i `build.py`, który eksportuje je ponownie na Macu przez
+LibreOffice, Chrome i Pages. Pliki `docs-*` to strony tej witryny wydrukowane przez
+Chrome; żaden plik nie zawiera danych klientów.
+
+`tests/test_pdf_corpus.py` czyta każdy z nich przez procesor, PyMuPDF i LiteParse,
+z opisywaczem, który odpowiada `A picture.`, i sprawdza dokładny tekst chunków:
+wiersz tabeli, zagnieżdżony element listy, ostrzeżenie, miejsce, w którym ląduje
+opis obrazu. To, czego LiteParse jeszcze nie potrafi, jest oznaczone
+`xfail(strict=True)` z luką silnika jako powodem, więc oznaczenie trzeba zdjąć w
+dniu, w którym LiteParse ją zamknie. Nowy przypadek parsowania dostaje tu swoje
+źródło i swój PDF oraz sprawdzenie tekstu chunka, który dopasowałoby wyszukiwanie.
+
+[Benchmark parsowania](parsing-eval.md) mierzy liczbami znacznie więcej PDF-ów
+zamiast dokładnych chunków: słowa, kolejność, nagłówki, listy i tabele 126
+zmyślonych dokumentów, od prozy po skany i uszkodzone pliki, względem baseline'u,
+którego job CI `parsing-eval` pilnuje przy każdej zmianie.
+
 ## Podsumowanie { #recap }
 
 - **Cztery warstwy**: jednostkowa, integracyjna, API, E2E. Wybierz po tym, co test
@@ -659,7 +684,10 @@ Testy backendu działają w czterech odizolowanych jobach, każdy z własnym
 PostgreSQL, Redisem i magazynem obiektów. Każdy plik testowy trafia dokładnie do
 jednego joba. Podział równoważy shardy na podstawie czasów wykonania poszczególnych
 plików z raportów JUnit. Każda część używa do czterech workerów pytest i zbiera
-coverage bez progu dla niepełnej suity.
+coverage bez progu dla niepełnej suity. Workery biorą po jednym teście naraz
+(`--maxschedchunk 1`), więc plik z wolnymi testami rozkłada się na wszystkie
+cztery.
+
 Wymagany check `test` odrzuca nieudany job oraz brakujące, nadmiarowe, puste lub
 uszkodzone dane, scala cztery raporty i stosuje niezmieniony **próg 100% pokrycia
 platformy**. Względne ścieżki umożliwiają scalanie danych z różnych checkoutów.

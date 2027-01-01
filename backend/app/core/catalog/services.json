@@ -63,6 +63,15 @@
     "icon": ""
   },
   {
+    "id": "document_parser",
+    "label": "Document parser (Markdown)",
+    "category": "other",
+    "kind": "api_key",
+    "help_url": "https://vstorm-co.github.io/agenticos/file-processing/#markdown-http",
+    "description": "Key for a document parser that answers the Markdown contract, sent as a Bearer token.",
+    "icon": ""
+  },
+  {
     "id": "elevenlabs",
     "label": "ElevenLabs",
     "category": "other",
@@ -86,6 +95,14 @@
     "category": "other",
     "kind": "api_key",
     "description": "Alibaba's Wan video model, billed to a Giky API account."
+  },
+  {
+    "id": "model_member_assertion",
+    "label": "Model gateway member assertions",
+    "category": "other",
+    "kind": "member_assertion_key",
+    "help_url": "https://vstorm-co.github.io/agenticos/models/#member-assertions",
+    "description": "Signs, on each request a model profile sends to your own gateway, which member the run is for, so the gateway can count, limit and log usage per person."
   },
   {
     "id": "sandboxd",
@@ -158,7 +175,7 @@
     "category": "other",
     "kind": "microsoft_oauth_app",
     "help_url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
-    "description": "A Microsoft Entra app registration people sign in through, used to connect an Outlook mailbox a trigger reads. Give it the delegated Mail.Read, Mail.Read.Shared and offline_access permissions.",
+    "description": "A Microsoft Entra app registration people sign in through, used to connect an Outlook mailbox a trigger reads and a workflow step marks. Give it the delegated Mail.Read, Mail.Read.Shared, Mail.ReadWrite, Mail.ReadWrite.Shared and offline_access permissions.",
     "icon": "microsoft"
   },
   {
