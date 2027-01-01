@@ -109,6 +109,7 @@ NEEDS_MODEL = {
     "fr": "Les suggestions sont activées, mais aucun modèle n'est choisi. Choisissez-en un : {url}",
     "nl": "Suggesties staan aan, maar er is nog geen model gekozen. Kies er een: {url}",
     "pt": "As sugestões estão ativas, mas nenhum modelo foi escolhido. Escolha um: {url}",
+    "ru": "Подсказки включены, но модель ещё не выбрана. Выберите модель: {url}",
     "uk": "Пропозиції увімкнено, але модель ще не вибрано. Виберіть її: {url}",
     "vi": "Gợi ý đã bật nhưng chưa chọn mô hình. Chọn một mô hình: {url}",
     "zh-hans": "建议功能已开启，但尚未选择模型。请选择一个：{url}",  # noqa: RUF001 - Chinese full-width punctuation
@@ -209,6 +210,17 @@ LABELS = {
         "perguntas",
         "pularam uma etapa que precisava de você",
         "Novo na sua memória: {count}. Revise ou desfaça: {url}",
+    ),
+    "ru": _Labels(
+        "За ночь",  # noqa: RUF001 - Russian Cyrillic
+        "завершено",
+        "завершено с ошибкой",  # noqa: RUF001 - Russian Cyrillic
+        "остановлено из-за лимита бюджета",
+        "Ждут вашего ответа",
+        "запросы на согласование",
+        "вопросы",
+        "пропущен шаг, требующий вашего участия",
+        "Новых записей в памяти: {count}. Проверить или отменить: {url}",
     ),
     "uk": _Labels(
         "За ніч",  # noqa: RUF001 - Ukrainian Cyrillic

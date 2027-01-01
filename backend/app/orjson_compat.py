@@ -1,13 +1,12 @@
-"""The part of `orjson` that Mirage and Chroma's client call, on the standard library.
+"""Standard-library fallback for imports of `orjson` after app startup.
 
 Every orjson release has unfixed memory-safety and key-confusion advisories
 (CVE-2026-120506, CVE-2026-111182, CVE-2026-111186, CVE-2026-111189), so
-`[tool.uv] exclude-dependencies` keeps it out of the deployment. Both libraries
-import it unconditionally, though, and what a mount reads from a connected
-service is what they would serialize with it. `app/__init__.py` calls `install`
-before anything can import them.
+`[tool.uv] exclude-dependencies` keeps it out of the deployment. `app/__init__.py`
+calls `install` for compatibility. The pinned Mirage and Chroma forks use their
+own standard-library JSON paths rather than importing this stand-in.
 
-The output matches orjson's for the values they pass, except that a very small or
+The output matches orjson's for supported values, except that a very small or
 very large float is spelled the way Python spells it (`1e-05`), which is the same
 number in JSON. `tests/test_orjson_compat.py` pins the behaviour.
 """

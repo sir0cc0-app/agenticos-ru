@@ -169,6 +169,17 @@ class TestTheDaysPart:
         assert lines[:2] == ["Znaleziska z twoich obserwacji (1):", "• ENG-412"]
         assert lines[2:4] == ["W nocy - nieudane: 1", "Czeka na ciebie - pytania: 1"]
 
+    def test_russian_briefing_includes_counts_and_action_links(self):
+        day = Day(night=_night(finished=2), approvals=0, questions=1, learned=3, needs_model=True)
+        lines = _message("ru", [], "/inbox", day, "/memory", "/ai").splitlines()
+        assert lines == [
+            "За ночь - завершено: 2",  # noqa: RUF001 - Russian Cyrillic
+            "Ждут вашего ответа - вопросы: 1",
+            "Новых записей в памяти: 3. Проверить или отменить: /memory",
+            "Подсказки включены, но модель ещё не выбрана. Выберите модель: /ai",
+            "Всё целиком — во «Входящих»: /inbox",
+        ]
+
     def test_every_language_has_every_label(self):
         for language in _briefing.HEADING:
             assert language in _briefing.LABELS

@@ -367,6 +367,7 @@ _CONSOLE_ROUTES = frozenset(
         "shared",
         "shortcuts",
         "sign-ins",
+        "signup",
         "skills",
         "slash-commands",
         "subscriptions",

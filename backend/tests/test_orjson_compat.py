@@ -24,11 +24,34 @@ def test_orjson_is_neither_locked_nor_installed() -> None:
         importlib.metadata.version("orjson")
 
 
-@pytest.mark.parametrize(
-    "name", ["mirage.core.render.json", "mirage.core.postgres.read", "chromadb.api.fastapi"]
-)
-def test_the_libraries_that_need_orjson_get_the_stand_in(name: str) -> None:
-    assert vars(importlib.import_module(name))["orjson"] is orjson
+def test_importing_orjson_returns_the_stand_in() -> None:
+    assert importlib.import_module("orjson") is orjson
+
+
+def test_mirage_renders_utf8_json_leaves() -> None:
+    from mirage.core.render.json import compact_json_bytes, json_bytes
+
+    value = {"name": "café", "active": True}
+    assert json_bytes(value) == '{\n  "name": "café",\n  "active": true\n}'.encode()
+    assert compact_json_bytes(value) == '{"name":"café","active":true}'.encode()
+
+
+def test_mirage_postgres_renders_one_compact_row() -> None:
+    from mirage.core.postgres.read import row_line
+
+    row = {"at": datetime(2026, 1, 2, tzinfo=UTC), "values": [1.0, 1e-7, float("nan")]}
+    assert row_line(row) == '{"at":"2026-01-02T00:00:00+00:00","values":[1,1e-7,null]}'
+
+
+def test_chroma_client_encodes_embeddings_and_rejects_nonfinite_responses() -> None:
+    from chromadb.api import fastapi
+
+    embeddings = numpy.array([[0.1, float("inf")]], dtype=numpy.float32)
+    body = fastapi.dumps({"embeddings": embeddings})
+    assert body == b'{"embeddings":[[0.1,null]]}'
+    assert fastapi.loads(body) == {"embeddings": [[0.1, None]]}
+    with pytest.raises(ValueError, match="finite double range"):
+        fastapi.loads('{"distance":1e400}')
 
 
 def test_a_value_is_written_as_orjson_writes_it() -> None:
