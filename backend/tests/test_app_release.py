@@ -356,6 +356,58 @@ def test_desktop_updater_manifest_has_only_one_writer() -> None:
     assert publishers == ["updater"]
 
 
+def test_app_store_uses_trusted_tooling_for_the_verified_release(tmp_path: Path) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    steps = workflow["jobs"]["app-store"]["steps"]
+    checkout, verify, setup, submit = steps
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {
+        "ref": "${{ github.sha }}",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
+    assert setup["uses"].startswith("astral-sh/setup-uv@")
+    for step in (verify, submit):
+        assert step["env"]["TAG"] == "${{ needs.resolve.outputs.tag }}"
+        assert step["env"]["COMMIT"] == "${{ needs.resolve.outputs.commit }}"
+    assert 'scripts/app_store_submit.py --tag "$TAG" --commit "$COMMIT"' in submit["run"]
+    assert set(verify["env"]) == {"TAG", "COMMIT"}
+    assert not verify.get("continue-on-error")
+
+    config = tmp_path / "mobile/src-tauri/tauri.conf.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"identifier": "example.app"}))
+    git = tmp_path / "git"
+    git.write_text(
+        '#!/bin/sh\ncase "$*" in\n'
+        '  "rev-parse --verify refs/tags/v1.2.3^{commit}") echo "$TAG_SHA" ;;\n'
+        '  "show $COMMIT:mobile/src-tauri/tauri.conf.json") echo "$CONFIG" ;;\n'
+        "  *) exit 2 ;;\nesac\n"
+    )
+    git.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "TAG": "v1.2.3",
+        "COMMIT": "a" * 40,
+        "TAG_SHA": "a" * 40,
+        "CONFIG": config.read_text(),
+    }
+    bash = shutil.which("bash")
+    assert bash is not None
+    for overrides in (
+        {},
+        {"TAG_SHA": "b" * 40},
+        {"TAG": "v1.2.4"},
+        {"COMMIT": "HEAD", "TAG_SHA": "HEAD"},
+        {"CONFIG": '{"identifier":"other.app"}'},
+        {"CONFIG": ""},
+    ):
+        result = subprocess.run(
+            [bash, "-c", verify["run"]], cwd=tmp_path, env=env | overrides, capture_output=True
+        )
+        assert (result.returncode == 0) == (not overrides), (overrides, result.stderr)
+
+
 def test_release_jobs_build_the_verified_commit_even_if_the_tag_moves(tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
     resolver = next(

@@ -589,7 +589,27 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.resolve.outputs.commit }}", fetch-depth: 0, persist-credentials: false}
+        with: {ref: "${{ github.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Verify the release target before App Store authentication
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          target=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [ "$target" = "$COMMIT" ]
+          # The trusted submitter reads its local bundle ID; the iOS build used the release tree.
+          python3 -I - "$COMMIT" <<'PY'
+          import json, pathlib, subprocess, sys
+
+          path = 'mobile/src-tauri/tauri.conf.json'
+          trusted = json.loads(pathlib.Path(path).read_text())['identifier']
+          release = json.loads(subprocess.check_output(['git', 'show', f'{sys.argv[1]}:{path}']))
+          if not isinstance(trusted, str) or not trusted.strip() or release['identifier'] != trusted:
+              raise SystemExit('Release bundle ID does not match the trusted App Store configuration')
+          PY
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Submit to App Store review
         env:
