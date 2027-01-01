@@ -65,6 +65,9 @@ COPY emails /app/emails
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev ${EXTRAS}
 
+# Apply the verified Linux-only ImageMath backport after the last frozen sync.
+RUN sh server-pillow.sh
+
 # The application's own modules, compiled once here. `UV_COMPILE_BYTECODE`
 # covers the dependencies only, and the runtime sets `PYTHONDONTWRITEBYTECODE`,
 # so every process - each API worker, the worker, every ingest child it
@@ -130,6 +133,7 @@ COPY --from=builder /app /app
 # under `frontend/` because the frontend image's build context cannot reach the
 # repository root, and one copy is better than two.
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /app/
+RUN printf '\nServer image: Pillow 13.0.0+agenticos.1 (MIT-CMU), replacing the 13.0.0 entry above. Source and patch: https://github.com/sir0cc0-app/agenticos-ru/tree/bd8fe03cb31d75e4bd167906736d1fd567ed788e\n' >> /app/THIRD_PARTY_NOTICES.md
 COPY frontend/licenses/texts /app/licenses/texts
 
 # CLIProxyAPI (MIT), which the `subscription-gateway` service runs once per person
