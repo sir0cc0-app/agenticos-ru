@@ -480,7 +480,7 @@ async def media(
                         call_id, provider=adapter, sessions=sessions, end_reason=stream.ended_reason
                     )
             except AppException:
-                logger.warning("phone_cleanup_pending", extra={"call_id": str(call_id)})
+                logger.warning("phone_cleanup_pending")
             finally:
                 await websocket.close()
 

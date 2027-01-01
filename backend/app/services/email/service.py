@@ -155,10 +155,7 @@ class EmailService:
 
         result = await self.provider.send(message)
         if not result.accepted:
-            logger.error(
-                "email_not_accepted",
-                extra={"key": key.value, "to": to, "error": result.error},
-            )
+            logger.error("email_not_accepted", extra={"key": key.value})
         return result
 
     async def send_welcome(

@@ -45,10 +45,7 @@ async def telegram_webhook(
     # files away, has always refused. The two now agree.
     secret = unseal_webhook_secret(bot)
     if secret is None:
-        logger.warning(
-            "Telegram bot %s has no webhook secret; refusing. Re-register its webhook to mint one.",
-            bot_id,
-        )
+        logger.warning("telegram_webhook_secret_missing")
     if secret is None or not adapter.verify_webhook_signature(headers, secret):
         raise HTTPException(status_code=403, detail="Invalid webhook signature")
 
