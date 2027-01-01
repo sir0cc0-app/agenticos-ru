@@ -1,5 +1,5 @@
 ---
-source_sha: "f53065f4ac63"
+source_sha: "cf2546441abf"
 ---
 
 # La app de escritorio { #the-desktop-app }
@@ -717,7 +717,7 @@ El workflow Apps también genera instaladores de desarrollo y comprueba la insta
 
 La CI de instaladores y las compilaciones de versiones para Linux también inspeccionan el AppImage extraído y rechazan la biblioteca cliente de Wayland incluida (`libwayland-client.so*`), que puede entrar en conflicto con el controlador Mesa del sistema y provocar un fallo de WebKitGTK. La validación se ejecuta antes de subir los instaladores y las firmas de actualización. Esta comprobación de bibliotecas no confirma la compatibilidad de renderizado con todos los compositores Wayland o GPU.
 
-Al ejecutar manualmente un tag antiguo sin `scripts/build_linux_desktop_release.sh`, el trabajo de Linux compila directamente con Tauri y registra una advertencia de que la validación de AppImage previa a la subida no está disponible. Los tags que contienen el wrapper conservan esa validación; un fallo de compilación o validación sigue impidiendo la publicación del manifiesto de actualización.
+Para un commit de release anterior a `scripts/build_linux_desktop_release.sh`, el trabajo de Linux compila directamente con Tauri y registra una advertencia de que la validación de AppImage previa a la subida no está disponible. Los commits que contienen el wrapper conservan esa validación; un fallo de compilación o validación sigue impidiendo la publicación del manifiesto de actualización.
 
 El workflow **Apps** de GitHub Actions comprueba los crates nativos en macOS,
 Windows y Linux y construye APK de depuración Android y la aplicación del
@@ -737,9 +737,10 @@ el manifiesto de actualización.
 
 Las versiones firmadas de Android requieren la variable de repositorio
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. TestFlight usa su propia variable y la
-configuración de firma que se indica abajo. Para subir solo la compilación de iOS,
-ejecuta **App release** de forma manual para una etiqueta estable publicada con
-`ios_only` activado. Las compilaciones habituales de CI se ejecutan con independencia de ambas opciones.
+configuración de firma que se indica abajo. Ambas se evalúan en el workflow
+**App release** de la rama predeterminada revisada tras el dispatch `release-published`;
+los dispatches con selección de rama, tag o solo iOS están deshabilitados. Las
+compilaciones habituales de CI se ejecutan con independencia de ambas opciones.
 
 Con `AGENTICOS_APP_STORE_SUBMISSION_ENABLED=true`, la versión también envía la
 compilación de iOS a la revisión de la App Store. El job `app-store` espera a que Apple
@@ -749,10 +750,8 @@ la ficha y la envía a revisión. Una versión aprobada se publica sin otro clic
 
 Solo se envía una versión que haya cambiado `mobile/` o `desktop/core/` desde la versión
 disponible en la App Store. Mientras una versión está en revisión, o tras un rechazo,
-la versión se queda en TestFlight. Para enviarla de todos modos, por ejemplo después de
-responder a App Review, ejecuta **App release** de forma manual con `app_store`
-activado; `whats_new` sustituye las notas predeterminadas, "Bug fixes and
-improvements." La clave de App Store Connect necesita el rol App Manager o Admin.
+la versión se queda en TestFlight. El flujo no permite forzar el envío ni
+personalizar las notas de la versión. La clave de App Store Connect necesita el rol App Manager o Admin.
 
 Configura el entorno GitHub `apps-release` antes de publicar:
 

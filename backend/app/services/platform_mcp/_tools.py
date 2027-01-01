@@ -4397,7 +4397,7 @@ def platform_tools(api: PlatformApi) -> tuple[PlatformTool, ...]:
         return await api.request(
             "POST",
             f"/orgs/{me['organization_id']}/invitations",
-            json={"email": email, "role": role},
+            json={"email": email, "role": role, "locale": "en"},
         )
 
     async def list_workflow_definitions(

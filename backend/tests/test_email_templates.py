@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.core.invitation_locale import InvitationLocale
 from app.services.email import templates
 from app.services.email.exceptions import EmailTemplateError
 from app.services.email.providers.base import EmailMessage, SendResult
@@ -599,7 +600,12 @@ class TestTheInvitationSaysWhatComesNext:
         return []
 
     async def _invite(
-        self, sent: list[EmailMessage], *, expires_at: datetime, custom_role_name: str | None = None
+        self,
+        sent: list[EmailMessage],
+        *,
+        expires_at: datetime,
+        locale: InvitationLocale = "en",
+        custom_role_name: str | None = None,
     ) -> EmailMessage:
         provider = MagicMock()
         provider.send = AsyncMock(
@@ -616,14 +622,18 @@ class TestTheInvitationSaysWhatComesNext:
             expires_at=expires_at,
             accept_url="https://console.example/invitations/tok",
             app_name="AgenticOS",
+            locale=locale,
         )
         return sent[0]
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize("locale", ["en", "ru"])
     async def test_a_custom_role_keeps_its_spelling_in_both_parts(
-        self, sent: list[EmailMessage]
+        self, sent: list[EmailMessage], locale: InvitationLocale
     ) -> None:
-        message = await self._invite(sent, expires_at=datetime.now(UTC), custom_role_name="QA Lead")
+        message = await self._invite(
+            sent, expires_at=datetime.now(UTC), custom_role_name="QA Lead", locale=locale
+        )
         for part in (message.html, message.text):
             assert "QA Lead" in part
 
@@ -647,3 +657,30 @@ class TestTheInvitationSaysWhatComesNext:
         message = await self._invite(sent, expires_at=datetime(2026, 12, 11, 0, 30, tzinfo=warsaw))
 
         assert "December 10, 2026, 23:30 UTC" in message.text
+
+    @pytest.mark.anyio
+    async def test_a_russian_invitation_localizes_subject_body_role_and_expiry(
+        self, sent: list[EmailMessage]
+    ) -> None:
+        message = await self._invite(
+            sent,
+            expires_at=datetime(2026, 12, 10, 14, 5, tzinfo=UTC),
+            locale="ru",
+        )
+
+        assert message.subject == "Приглашение в Acme от Ada — AgenticOS"
+        for part in (message.html, message.text):
+            assert "Принять приглашение" in part
+            assert "Приглашение от" in part
+            assert "Это письмо отправлено на ваш адрес по приглашению от Ada" in part
+            assert "Ada пригласил этот адрес" not in part
+            assert "Участник" in part
+            assert "10 декабря 2026 г., 14:05 UTC" in part  # noqa: RUF001
+            assert "создайте аккаунт с этим адресом электронной почты" in part  # noqa: RUF001
+            assert "[[" not in part
+
+        assert "x-apple-disable-message-reformatting" in message.html
+        assert "@media (max-width: 620px)" in message.html
+        assert "@media (prefers-color-scheme: dark)" in message.html
+        assert "Это письмо отправлено на ваш адрес" in message.html
+        assert "AgenticOS — проект с открытым исходным кодом" in message.html  # noqa: RUF001

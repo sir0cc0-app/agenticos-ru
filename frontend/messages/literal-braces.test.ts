@@ -18,6 +18,7 @@ const pl = await loadCatalog("pl");
 const pt = await loadCatalog("pt");
 const tr = await loadCatalog("tr");
 const uk = await loadCatalog("uk");
+const ru = await loadCatalog("ru");
 
 // These are executable names, wire identifiers or external UI/brand names,
 // rather than English product nouns to translate. Keep each exception local.
@@ -243,6 +244,7 @@ describe.each([
   ["nl", nl],
   ["pl", pl],
   ["pt", pt],
+  ["ru", ru],
   ["tr", tr],
   ["uk", uk],
 ])("%s literal copy", (_locale, catalog) => {

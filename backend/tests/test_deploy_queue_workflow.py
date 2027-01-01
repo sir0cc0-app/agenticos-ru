@@ -14,6 +14,9 @@ properties below are the ones whose loss would put it back where it started -
 joining the group it watches, or being able to approve what it found.
 """
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +31,66 @@ def _workflow(name: str) -> dict[str, Any]:
     with (WORKFLOWS / name).open() as handle:
         loaded: dict[str, Any] = yaml.safe_load(handle)
     return loaded
+
+
+def _run_watcher(script: str, tmp_path: Path, release_runs: list[dict[str, Any]]) -> str:
+    node = shutil.which("node")
+    assert node is not None
+    harness = f"""
+(async () => {{
+  let issueBody = '';
+  const stale = {{
+    id: 11,
+    status: 'waiting',
+    event: 'repository_dispatch',
+    display_title: 'Deploy v1.2.0',
+    head_sha: '{"a" * 40}',
+    updated_at: '2020-01-01T00:00:00Z',
+    created_at: '2020-01-01T00:00:00Z',
+    html_url: 'https://example.test/runs/11',
+  }};
+  const github = {{ rest: {{
+    actions: {{
+      listWorkflowRuns: async (args) => {{
+        if (args.status === 'waiting') return {{ data: {{ workflow_runs: [stale] }} }};
+        if (args.status === 'success') return {{ data: {{ workflow_runs: [] }} }};
+        if (args.event === 'repository_dispatch') return {{ data: {{ workflow_runs: {json.dumps(release_runs)} }} }};
+        throw new Error(`unexpected listWorkflowRuns ${{JSON.stringify(args)}}`);
+      }},
+      getWorkflowRun: async () => ({{ data: stale }}),
+      cancelWorkflowRun: async () => ({{}}),
+    }},
+    repos: {{
+      getLatestRelease: async () => ({{ data: {{ tag_name: 'v1.2.0' }} }}),
+      compareCommitsWithBasehead: async () => ({{ data: {{ ahead_by: 0 }} }}),
+    }},
+    issues: {{
+      listForRepo: async () => ({{ data: [] }}),
+      createLabel: async () => ({{}}),
+      createComment: async () => ({{}}),
+      create: async (args) => {{ issueBody = args.body; return {{}}; }},
+    }},
+  }} }};
+  const core = {{ info: () => {{}}, warning: () => {{}} }};
+  const context = {{
+    repo: {{ owner: 'owner', repo: 'repo' }},
+    serverUrl: 'https://github.com',
+    runId: 99,
+  }};
+  const AsyncFunction = Object.getPrototypeOf(async function () {{}}).constructor;
+  await new AsyncFunction('github', 'core', 'context', {json.dumps(script)})(github, core, context);
+  process.stdout.write(issueBody);
+}})().catch((error) => {{ console.error(error); process.exit(1); }});
+"""
+    path = tmp_path / "watcher.js"
+    path.write_text(harness)
+    return subprocess.run(
+        [node, str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={"PATH": str(Path(node).parent), "STALE_AFTER_HOURS": "12"},
+    ).stdout
 
 
 @pytest.fixture(scope="module")
@@ -66,9 +129,9 @@ class TestTheQueueIsWatchedFromOutsideIt:
         with nothing saying so - the silence this exists to end."""
         assert watcher["concurrency"]["cancel-in-progress"] is False
 
-    def test_it_runs_on_a_schedule_and_by_hand(self, triggers: dict[str, Any]) -> None:
+    def test_it_runs_only_on_a_schedule(self, triggers: dict[str, Any]) -> None:
         assert "schedule" in triggers
-        assert "workflow_dispatch" in triggers
+        assert "workflow_dispatch" not in triggers
         assert "push" not in triggers
 
 
@@ -118,16 +181,86 @@ class TestItCancelsAndReportsAndNothingElse:
         assert "Date.parse(run.updated_at)" in script
         assert "Date.parse(run.created_at)" not in script
 
-    def test_drift_is_measured_against_a_release_rather_than_a_dispatch(
+    def test_drift_is_measured_against_the_latest_successful_release_dispatch(
         self, watcher: dict[str, Any]
     ) -> None:
-        """A `workflow_dispatch` deploys the commit its `ref` input names, which
-        is not the run's own `head_sha` - so comparing against it would report a
-        rollback as no drift at all."""
         script = watcher["jobs"]["queue"]["steps"][0]["with"]["script"]
-        assert "lastSuccess?.event === 'release'" in script
+        assert ".find(" in script
+        assert "run.event === 'repository_dispatch'" in script
+        assert "run.display_title.startsWith('Deploy v')" in script
         assert "getLatestRelease" in script
         assert "${latest.tag_name}" in script
+
+    def test_an_active_latest_release_run_is_linked_and_never_rerun(
+        self, watcher: dict[str, Any], tmp_path: Path
+    ) -> None:
+        script = watcher["jobs"]["queue"]["steps"][0]["with"]["script"]
+        body = _run_watcher(
+            script,
+            tmp_path,
+            [
+                {
+                    "id": 22,
+                    "status": "waiting",
+                    "display_title": "Deploy v1.2.0",
+                    "html_url": "https://example.test/runs/22",
+                },
+                {
+                    "id": 21,
+                    "status": "completed",
+                    "display_title": "Deploy v1.2.0",
+                    "html_url": "https://example.test/runs/21",
+                },
+            ],
+        )
+        assert "already has an active Deploy run" in body
+        assert "https://example.test/runs/22" in body
+        assert "Do not rerun it" in body
+        assert "gh run rerun" not in body
+
+    def test_only_a_completed_latest_release_run_gets_a_rerun_command(
+        self, watcher: dict[str, Any], tmp_path: Path
+    ) -> None:
+        script = watcher["jobs"]["queue"]["steps"][0]["with"]["script"]
+        body = _run_watcher(
+            script,
+            tmp_path,
+            [
+                {
+                    "id": 21,
+                    "status": "completed",
+                    "display_title": "Deploy v1.2.0",
+                    "html_url": "https://example.test/runs/21",
+                }
+            ],
+        )
+        assert "no active Deploy run" in body
+        assert "gh run rerun 21 --repo owner/repo" in body
+
+    def test_a_just_cancelled_run_is_not_selected_as_the_active_recovery_run(
+        self, watcher: dict[str, Any], tmp_path: Path
+    ) -> None:
+        script = watcher["jobs"]["queue"]["steps"][0]["with"]["script"]
+        body = _run_watcher(
+            script,
+            tmp_path,
+            [
+                {
+                    "id": 11,
+                    "status": "waiting",
+                    "display_title": "Deploy v1.2.0",
+                    "html_url": "https://example.test/runs/11",
+                },
+                {
+                    "id": 21,
+                    "status": "completed",
+                    "display_title": "Deploy v1.2.0",
+                    "html_url": "https://example.test/runs/21",
+                },
+            ],
+        )
+        assert "gh run rerun 21 --repo owner/repo" in body
+        assert "already has an active Deploy run" not in body
 
     def test_it_creates_the_label_its_own_dedup_reads(self, watcher: dict[str, Any]) -> None:
         """Nothing else sets `deploy-queue`, and an issue that could not be

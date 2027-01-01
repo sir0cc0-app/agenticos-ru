@@ -167,7 +167,11 @@ jobs:
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Exact-SHA Mirage and Chroma requirements are built from VCS on a cold cache.
+    # Run 48937729186 spent 9m34s in `uv sync`, then the old 10-minute job bound
+    # cancelled lint itself after 16s. Twenty minutes keeps the stall bound while
+    # leaving room for dependency installation and every whole-tree lint gate.
+    timeout-minutes: 20
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
     # plain text on stdout, so a run with 61 of them looked identical to one with
@@ -187,7 +191,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           # Caches `~/.cache/uv`, keyed on `**/uv.lock`. Without it every job
           # re-resolved and re-downloaded all 278 locked packages, five times per
           # run across this workflow. See #317.
@@ -260,7 +264,7 @@ jobs:
         # is written to, and stock postgres answers `extension "vector" is
         # not available` — so an ingestion test would 500 before asserting
         # anything, and the E2E upload journey could never run at all.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -277,7 +281,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -309,7 +313,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -372,7 +376,10 @@ jobs:
     needs: [changes, backend-shards]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # This aggregate repeats the backend sync on a fresh runner before it downloads
+    # and merges all shard reports. Immutable VCS dependencies need the same cold
+    # install allowance as lint, even though the aggregation itself is short.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -381,7 +388,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -528,6 +535,11 @@ jobs:
 
       - name: Lint, format-check and type-check the frontend
         run: make lint-frontend
+        env:
+          # TypeScript reaches Node's default ~2 GiB old-space limit on the full
+          # catalogue. The hosted runner has enough memory; make that capacity
+          # explicit instead of letting V8 terminate a valid check.
+          NODE_OPTIONS: --max-old-space-size=4096
 
   frontend-shards:
     needs: changes
@@ -574,7 +586,10 @@ jobs:
       - name: Run a quarter of the frontend tests
         run: make test-frontend-cov
         env:
-          VITEST_ARGS: --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob --maxWorkers=4
+          # Four workers produced isolated five-second timeouts in three shards
+          # while thousands of adjacent tests passed. Two workers trade a small
+          # amount of runtime for stable CPU and memory headroom per test.
+          VITEST_ARGS: --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob --maxWorkers=2
           VITEST_SHARD: "true"
       - name: Save test and coverage data for the aggregate gate
         if: ${{ !cancelled() }}
@@ -633,6 +648,8 @@ jobs:
           restore-keys: next-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}-
       - name: Build the production frontend
         run: make build-frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Pack the build for E2E
         run: make build-frontend-pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -705,7 +722,11 @@ jobs:
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Runs 48941766907 shards 2 and 4 reached the old 25-minute bound while
+    # executing their journeys after building a full backend/frontend/browser
+    # stack with immutable VCS dependencies. Match the backend shard budget so
+    # cold setup cannot consume the tests and artifact-upload cleanup window.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -717,7 +738,7 @@ jobs:
         # is written to, and stock postgres answers `extension "vector" is
         # not available` — so an ingestion test would 500 before asserting
         # anything, and the E2E upload journey could never run at all.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -731,7 +752,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -763,7 +784,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -900,11 +921,12 @@ jobs:
         # `webServer` in playwright.config.ts starts `next start` and waits for
         # it. This job used to run with no frontend at all: `webServer` was
         # disabled under CI, so Playwright drove a closed port.
-        run: bun run test:e2e --shard=${{ matrix.shard }}/4
+        run: bun run test:e2e --shard="$E2E_SHARD/4"
         working-directory: frontend
         env:
           CI: true
           E2E_WORKER: "1"
+          E2E_SHARD: ${{ matrix.shard }}
           # No provider key here, and none needed. The full journey runs an agent
           # against `e2e/stub-model-server.ts`, an OpenAI-compatible server
           # Playwright starts beside the app - so the one spec covering the seams
@@ -970,7 +992,11 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Immutable Mirage and Chroma sources make a cold backend sync source-build
+    # work. Run 48939105980 spent the full old 10-minute bound installing them and
+    # never reached either dependency audit, the licence gate, or frontend audit.
+    # Thirty minutes remains bounded while covering every mandatory security gate.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -979,7 +1005,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python
@@ -1036,7 +1062,10 @@ jobs:
   docs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Run 48941766907 needed 13m47s, including 11m52s for the cold immutable
+    # dependency sync. Twenty minutes leaves bounded room for generation, the
+    # strict multilingual build, and normal post-job cleanup.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1045,7 +1074,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.13.13"
           enable-cache: true
 
       - name: Set up Python

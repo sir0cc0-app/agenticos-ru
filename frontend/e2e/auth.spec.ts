@@ -130,7 +130,7 @@ test.describe("Authentication", () => {
 
   test.describe("Registration Page", () => {
     test("displays the registration form", async ({ page }) => {
-      await page.goto("/register");
+      await page.goto("/signup");
 
       await expect(page.getByRole("heading", { name: /sign up|register|create/i })).toBeVisible();
       await expect(page.getByLabel(/email/i)).toBeVisible();
@@ -139,7 +139,7 @@ test.describe("Authentication", () => {
     });
 
     test("refuses a password shorter than the backend would accept", async ({ page }) => {
-      await page.goto("/register");
+      await page.goto("/signup");
 
       await page.getByLabel("Email").fill("newuser@example.com");
       // Both boxes, because they are `required`: leaving the confirmation empty
@@ -156,7 +156,7 @@ test.describe("Authentication", () => {
     });
 
     test("has a link to login", async ({ page }) => {
-      await page.goto("/register");
+      await page.goto("/signup");
 
       await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     });

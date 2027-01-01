@@ -6,10 +6,10 @@ import os
 import subprocess
 import sys
 import tarfile
-import textwrap
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -134,7 +134,23 @@ def test_runtime_validation_uses_a_fresh_base_without_build_dependencies() -> No
     assert 'pacman -Q "$PACKAGE"' in runtime
     assert "rust clang base-devel" in runtime
     assert "actions/download-artifact@" in runtime
-    assert runtime.index("check_arch_package.sh") < runtime.index("gh release upload")
+    assert "check_arch_package.sh" in runtime
+    assert "gh release upload" not in workflow
+    release = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    publisher = release["jobs"]["arch-publish"]
+    assert publisher["needs"] == ["resolve", "arch"]
+    assert publisher["environment"] == "apps-release"
+    assert publisher["permissions"] == {"contents": "write"}
+    assert any(
+        str(step.get("uses", "")).startswith("actions/download-artifact@")
+        for step in publisher["steps"]
+    )
+    upload = next(
+        step
+        for step in publisher["steps"]
+        if step.get("name") == "Upload the verified pacman package to the release"
+    )
+    assert 'gh release upload "$RELEASE_TAG" --clobber' in upload["run"]
     check = (ROOT / "scripts/check_arch_package.sh").read_text()
     assert "makepkg" not in check
     assert 'pacman -U --noconfirm "$PACKAGE"' in check
@@ -142,9 +158,13 @@ def test_runtime_validation_uses_a_fresh_base_without_build_dependencies() -> No
 
 
 def test_release_asset_upload_replaces_existing_assets_on_a_rerun(tmp_path: Path) -> None:
-    workflow = (ROOT / ".github/workflows/arch-package.yml").read_text()
-    step = workflow.split("      - name: Upload the verified pacman package to the release\n", 1)[1]
-    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    step = next(
+        step
+        for step in workflow["jobs"]["arch-publish"]["steps"]
+        if step.get("name") == "Upload the verified pacman package to the release"
+    )
+    script = str(step["run"])
     source, published, fake_bin = (tmp_path / name for name in ("packages", "published", "bin"))
     for folder in (source, published, fake_bin):
         folder.mkdir()

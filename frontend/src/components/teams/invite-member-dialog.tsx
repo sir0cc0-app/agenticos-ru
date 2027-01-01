@@ -25,8 +25,10 @@ import { useBranding } from "@/components/branding/branding-provider";
 import { useAssignableRoles, useInvitations, useRoleCatalog, useRoleLabel } from "@/hooks";
 import { roleChoice, selectedAssignable } from "@/lib/assignable-roles";
 import type { InvitationCreated } from "@/types";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { DIALOG_CONFIRM } from "@/lib/dialog-sizes";
+import { invitationLocaleFor, invitationPathFor } from "@/lib/invitation-links";
+import type { Locale } from "@/lib/locales";
 
 interface InviteMemberDialogProps {
   open: boolean;
@@ -36,6 +38,8 @@ interface InviteMemberDialogProps {
 
 export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDialogProps) {
   const t = useTranslations("teams");
+  const locale = useLocale() as Locale;
+  const invitationLocale = invitationLocaleFor(locale);
   const start = useTranslations("start");
   // A closed deployment refuses every registration, invitees included, so only
   // somebody who already has an account can accept what this dialog sends.
@@ -68,7 +72,11 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
     e.preventDefault();
     if (!email.trim() || role === "") return;
     setIsSubmitting(true);
-    const result = await invite({ email: email.trim(), ...roleChoice(role) });
+    const result = await invite({
+      email: email.trim(),
+      ...roleChoice(role),
+      locale: invitationLocale,
+    });
     setIsSubmitting(false);
     if (result) setSent(result);
   };
@@ -82,7 +90,9 @@ export function InviteMemberDialog({ open, onOpenChange, orgId }: InviteMemberDi
     setSent(null);
   };
 
-  const acceptUrl = sent ? `${window.location.origin}/invitations/${sent.invitation_token}` : "";
+  const acceptUrl = sent
+    ? `${window.location.origin}${invitationPathFor(sent.invitation_token, invitationLocale)}`
+    : "";
 
   return (
     <Dialog

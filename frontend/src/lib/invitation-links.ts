@@ -20,6 +20,9 @@
  */
 
 import { ROUTES } from "@/lib/constants";
+import { defaultLocale, type Locale } from "@/lib/locales";
+import { localePrefixOf } from "@/lib/locale-routing";
+import type { InvitationLocale } from "@/types";
 
 /** A locale path segment: `pl`, or a script-tagged one such as `zh-hans`. */
 const LOCALE_SEGMENT = String.raw`(?:[a-z]{2}(?:-[a-z]{4})?\/)?`;
@@ -48,6 +51,21 @@ export function invitationTokenFrom(returnTo: string | null | undefined): string
   return token === "pending" ? null : token;
 }
 
+/** A route in the locale-prefix-as-needed convention used by the console. */
+function localized(path: string, locale: Locale): string {
+  return locale === defaultLocale ? path : `/${locale}${path}`;
+}
+
+/** The mail language selected by a UI locale; untranslated mail falls back to English. */
+export function invitationLocaleFor(locale: Locale): InvitationLocale {
+  return locale === "ru" ? "ru" : "en";
+}
+
+/** The deep link shown and emailed for an invitation token. */
+export function invitationPathFor(token: string, locale: InvitationLocale = "en"): string {
+  return localized(`/invitations/${token}`, locale);
+}
+
 /**
  * Where "create an account" should point, given the query the login page was given.
  *
@@ -56,10 +74,11 @@ export function invitationTokenFrom(returnTo: string | null | undefined): string
  * accept the invitation: that is a separate call needing a session, so the person
  * still has to land back on the pending page afterwards.
  */
-export function registerHref(search: string): string {
+export function registerHref(search: string, locale: Locale = defaultLocale): string {
+  const page = locale === defaultLocale ? ROUTES.REGISTER : `/${locale}${ROUTES.REGISTER}`;
   const returnTo = new URLSearchParams(search).get("returnTo");
-  if (!returnTo) return ROUTES.REGISTER;
-  return `${ROUTES.REGISTER}?${new URLSearchParams({ returnTo }).toString()}`;
+  if (!returnTo) return page;
+  return `${page}?${new URLSearchParams({ returnTo }).toString()}`;
 }
 
 /** The query parameter the pending landing carries its flow id under. */
@@ -82,8 +101,13 @@ export function stageCookieName(flow: string): string {
 }
 
 /** The credential-free landing that redeems one flow after sign-in. */
-export function pendingLandingFor(flow: string): string {
-  return `${ROUTES.INVITATION_PENDING}?${INVITATION_FLOW_PARAM}=${flow}`;
+export function pendingLandingFor(flow: string, locale: Locale = defaultLocale): string {
+  return `${localized(ROUTES.INVITATION_PENDING, locale)}?${INVITATION_FLOW_PARAM}=${flow}`;
+}
+
+/** The locale explicitly carried by a path, or English for its unprefixed form. */
+export function invitationPathLocale(pathname: string): Locale {
+  return localePrefixOf(pathname) ?? defaultLocale;
 }
 
 /**

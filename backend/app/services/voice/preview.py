@@ -52,6 +52,7 @@ PREVIEW_LINES: dict[PreviewLocale, str] = {
     "bg": "Здравейте, така звучи гласът ми. Попитайте ме нещо и ще ви отговоря на глас.",
     "it": "Ciao, questa è la mia voce. Chiedimi quello che vuoi e ti risponderò a voce.",
     "ro": "Salut, așa sună vocea mea. Întreabă-mă orice și îți voi răspunde cu voce tare.",
+    "ru": "Здравствуйте! Так звучит мой голос. Задайте мне вопрос, и я отвечу вслух.",
 }
 
 SPEECH_LANGUAGES: dict[PreviewLocale, str] = {"zh-hans": "zh", "zh-hant": "zh"}

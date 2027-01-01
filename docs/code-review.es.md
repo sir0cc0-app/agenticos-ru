@@ -1,5 +1,5 @@
 ---
-source_sha: "7bc9680c19e3"
+source_sha: "bef60b025c9d"
 ---
 
 # Revisión automatizada de pull requests { #automated-pull-request-review }
@@ -31,17 +31,14 @@ activa ni desactiva ninguno de los revisores existentes.
 
 ## Workflow de revisión personalizado { #custom-review-workflow }
 
-!!! warning "El workflow personalizado está apagado en las pull requests — [#311](https://github.com/vstorm-co/agenticos/issues/311)"
+!!! warning "El workflow personalizado está deshabilitado en este mirror público"
 
     Desde la tarde del 2026-08-05, cada ejecución moría unos doce segundos
     después de entrar en `Review the diff` (`codex exited with code 1`), concluía
     `success` y publicaba "the reviewer did not produce a result" — así que once
     pull requests se fusionaron sin revisión y nada decía que el revisor estuviera
-    roto en lugar de callado. El disparador `pull_request` se ha retirado hasta
-    entender qué pasó; `workflow_dispatch` sigue funcionando, para probar el
-    arreglo. Todo lo de abajo describe el workflow tal como se comportará cuando
-    se restaure el disparador, y [Cuándo se ejecuta](#when-it-runs) dice qué está
-    vivo hoy.
+    roto en lugar de callado. La definición se conserva fuera del directorio
+    ejecutable, en `.github/disabled-workflows/ai-review.yml`.
 
     La mitad de **informar** de #311 está arreglada: una ejecución que no revisa
     ahora falla y dice qué etapa se rompió, con las palabras que usó Codex —
@@ -50,8 +47,8 @@ activa ni desactiva ninguno de los revisores existentes.
     configured enforced spend limit`, que es un ajuste del proyecto de OpenAI, no
     de este repositorio.
 
-    Este workflow personalizado no revisa automáticamente las pull requests
-    hasta que se restaure su disparador. La revisión humana y el comando local
+    Este workflow personalizado no revisa pull requests hasta restaurarlo detrás
+    de reglas de entorno verificadas. La revisión humana y el comando local
     `/review` de `.claude/commands/review.md` siguen disponibles; las
     integraciones de GitHub instaladas por separado funcionan de forma independiente.
 
@@ -90,17 +87,13 @@ es la segunda mitad de esta página.
 
 | Disparador | Quién | Nota |
 |---|---|---|
-| `workflow_dispatch` con un número de pull request | acceso de escritura | Manual, para pruebas. **El único disparador activo de este workflow hoy** |
-| Se abre, se reabre o se marca como lista una pull request | automático | Los borradores se omiten. Retirado por [#311](https://github.com/vstorm-co/agenticos/issues/311) |
-| Se añade la etiqueta `ai-review` | cualquiera con acceso de escritura | Bajo demanda. Retirado por [#311](https://github.com/vstorm-co/agenticos/issues/311) |
+| Ninguno | no aplicable | El workflow ejecutable es un stub seguro y deshabilitado |
+| Se abre, se reabre o se marca como lista una pull request | automático | Previsto tras una nueva revisión de seguridad |
+| Se añade la etiqueta `ai-review` | cualquiera con acceso de escritura | Previsto en el mismo trigger protegido de pull request |
 
-Las dos últimas filas son lo que hace el workflow cuando lleva el disparador
-`pull_request`. Restaurarlas es volver a poner dos líneas al principio de
-`.github/workflows/ai-review.yml` — la puerta de la etiqueta, la de los
-borradores y el rechazo de los forks siguen en su sitio, así que no hay nada más
-que reconstruir. Hoy añadir la etiqueta no hace absolutamente nada, que es justo
-el punto: se ve que no está funcionando, en vez de funcionar sin informar de
-nada.
+Las dos últimas filas describen la definición conservada en
+`.github/disabled-workflows/ai-review.yml`. Reactivarla requiere revisión de
+seguridad y reglas de entorno protegidas. Hoy la etiqueta no hace nada.
 
 Deliberadamente **no** en `synchronize`. Dos desarrolladores, una docena de
 pushes por pull request: una revisión en cada uno es una revisión que nadie lee.
@@ -134,7 +127,7 @@ disparador por comentario comprobaba con `author_association`.
 
 ## Los tres jobs, y por qué { #the-three-jobs-and-why }
 
-`.github/workflows/ai-review.yml` reparte el trabajo por privilegio, porque el
+`.github/disabled-workflows/ai-review.yml` reparte el trabajo por privilegio, porque el
 job del medio ejecuta un modelo sobre código que controla la pull request.
 
 ```mermaid

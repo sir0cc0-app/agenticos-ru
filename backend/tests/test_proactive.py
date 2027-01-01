@@ -1816,6 +1816,7 @@ class TestTheWelcome:
         [
             ("nl", "Welkom bij Acme! Ik ben slack bot", "open de console: http"),
             ("pt", "Bem-vindo à Acme! Sou slack bot", "abra o console: http"),
+            ("ru", "Добро пожаловать в Acme! Я slack bot", "откройте консоль: http"),
         ],
     )
     async def test_new_console_languages_follow_the_member_into_chat_apps(
@@ -2137,6 +2138,7 @@ class TestMemoryMaintenanceAllowance:
     "locale, heading, more",
     [
         ("tr", "Watch'larınızdan 7 yeni bulgu:", "…ve 2 bulgu daha."),
+        ("ru", "Новое из ваших наблюдений (7):", "…и ещё 2."),
         ("uk", "Нові результати ваших спостережень (7):", "…і ще 2."),  # noqa: RUF001 - Ukrainian Cyrillic
         ("zh-hans", "你的监视有 7 条新发现：", "…还有 2 条。"),  # noqa: RUF001 - Chinese full-width punctuation
         ("zh-hant", "你的監視有 7 條新發現：", "…還有 2 條。"),  # noqa: RUF001 - Chinese full-width punctuation

@@ -1,4 +1,4 @@
-<!-- source_sha: da4db17ea5ec -->
+<!-- source_sha: 4f8a3d4b9157 -->
 
 <div align="center">
 
@@ -71,6 +71,12 @@
 <p><sub>Questo README è in italiano. I link alla documentazione rimandano alle pagine in inglese.</sub></p>
 
 </div>
+
+> [!IMPORTANT]
+> Questa distribuzione modificata non ufficiale di AgenticOS è mantenuta da
+> `sir0cc0-app`. Include misure di sicurezza per la pubblicazione e la localizzazione
+> russa aggiornata ad AgenticOS v1.138.0. Il progetto non è affiliato a Vstorm
+> né approvato da Vstorm. Vedi [MODIFICATIONS.md](MODIFICATIONS.md) e [NOTICE](NOTICE).
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Una chat di progetto nel tema scuro: il preventivo di Sales Desk per Aster Retail, la risposta di Jon Lee che chiede il prezzo con il 10% di sconto, la verifica del margine di Finance Analyst e l'app Client quote creata da App Builder." width="100%"></a>
 

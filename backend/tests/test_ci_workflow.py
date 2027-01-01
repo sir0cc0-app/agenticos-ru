@@ -121,6 +121,41 @@ class TestEveryJobBoundsItsOwnRuntime:
             "times the slowest job this workflow has ever run."
         )
 
+    def test_lint_allows_a_cold_vcs_dependency_install(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["lint"]["timeout-minutes"] >= 20, (
+            "the exact-SHA Mirage and Chroma requirements can make a cold `uv sync` take "
+            "nearly ten minutes before lint starts; the job needs bounded execution time "
+            "for both installation and the whole-tree lint gates"
+        )
+
+    def test_security_scan_allows_cold_install_and_all_gates(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert workflow["jobs"]["security"]["timeout-minutes"] >= 30, (
+            "the Security Scan must allow a cold immutable VCS install plus backend audits, "
+            "frontend installation, licence inventory, and frontend audit"
+        )
+
+    def test_backend_aggregate_allows_a_cold_vcs_install(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["test"]["timeout-minutes"] >= 20, (
+            "the backend aggregate repeats the immutable VCS sync before merging shard "
+            "coverage and needs a cold-install budget"
+        )
+
+    def test_e2e_shards_allow_cold_install_and_browser_journeys(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert workflow["jobs"]["e2e-shards"]["timeout-minutes"] >= 45, (
+            "each E2E shard owns a full backend/frontend/browser stack; a cold immutable "
+            "VCS install must not consume the journey and artifact-upload budget"
+        )
+
+    def test_docs_allow_cold_install_and_strict_build(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["docs"]["timeout-minutes"] >= 20, (
+            "the docs job performs a cold immutable VCS sync before generating and strictly "
+            "building every published page"
+        )
+
 
 class TestNoStepInstallsSystemPackages:
     """The one stall this workflow has actually had, and the shape of it.
@@ -175,3 +210,30 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
             "goes back to being plain text on stdout - a green check with nothing on the "
             "run or the diff pointing anyone at it."
         )
+
+
+class TestFrontendJobsFitTheHostedRunner:
+    """The TypeScript and Next.js processes must not inherit Node's ~2 GiB heap."""
+
+    @pytest.mark.parametrize(
+        ("job_name", "step_name"),
+        [
+            ("lint-frontend", "Lint, format-check and type-check the frontend"),
+            ("build-frontend", "Build the production frontend"),
+        ],
+    )
+    def test_memory_heavy_frontend_steps_raise_the_node_heap(
+        self, workflow: dict[str, Any], job_name: str, step_name: str
+    ) -> None:
+        step = next(
+            item for item in workflow["jobs"][job_name]["steps"] if item.get("name") == step_name
+        )
+        assert step.get("env", {}).get("NODE_OPTIONS") == "--max-old-space-size=4096"
+
+    def test_frontend_shards_limit_worker_contention(self, workflow: dict[str, Any]) -> None:
+        step = next(
+            item
+            for item in workflow["jobs"]["frontend-shards"]["steps"]
+            if item.get("name") == "Run a quarter of the frontend tests"
+        )
+        assert "--maxWorkers=2" in step["env"]["VITEST_ARGS"]

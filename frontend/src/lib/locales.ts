@@ -21,8 +21,31 @@ export const locales = [
   "bg",
   "it",
   "ro",
+  "ru",
 ] as const;
 
 export type Locale = (typeof locales)[number];
 
 export const defaultLocale: Locale = "en";
+
+const DATE_LOCALE: Record<Locale, string> = {
+  en: "en-US",
+  pl: "pl-PL",
+  de: "de-DE",
+  tr: "tr-TR",
+  fr: "fr-FR",
+  nl: "nl-NL",
+  pt: "pt-BR",
+  uk: "uk-UA",
+  vi: "vi-VN",
+  "zh-hans": "zh-CN",
+  "zh-hant": "zh-TW",
+  bg: "bg-BG",
+  it: "it-IT",
+  ro: "ro-RO",
+  ru: "ru-RU",
+};
+
+export function localeDateTag(locale: Locale): string {
+  return DATE_LOCALE[locale];
+}

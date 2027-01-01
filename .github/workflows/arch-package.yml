@@ -6,9 +6,9 @@ on:
       source_ref:
         type: string
         default: ""
-      release_tag:
-        type: string
-        default: ""
+
+permissions:
+  contents: read
 
 env:
   ARCH_OUTPUT: /tmp/agenticos-arch
@@ -89,10 +89,3 @@ jobs:
             ${{ env.ARCH_OUTPUT }}/*.log
             ${{ env.ARCH_OUTPUT }}/*-libraries.txt
             ${{ env.ARCH_OUTPUT }}/tested-environment.txt
-      - name: Upload the verified pacman package to the release
-        if: inputs.release_tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          gh release upload "$RELEASE_TAG" --clobber "$ARCH_OUTPUT"/agenticos-*-1-x86_64.pkg.tar.zst "$ARCH_OUTPUT/SHA256SUMS.arch" --repo "$GITHUB_REPOSITORY"

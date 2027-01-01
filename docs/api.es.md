@@ -1,5 +1,5 @@
 ---
-source_sha: "3ff259f55dd7"
+source_sha: "9ecbee2ba178"
 ---
 
 # La API HTTP { #the-http-api }
@@ -860,7 +860,7 @@ respuesta trae su token una vez, por si el correo del invitante no llega.
 curl -X POST "$BASE/api/v1/orgs/$ORG_ID/invitations" \
   -H "Authorization: Bearer $AGENTICOS_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email": "new.hire@example.com", "role": "member"}'
+  -d '{"email": "new.hire@example.com", "role": "member", "locale": "en"}'
 ```
 
 **Reintenta lo que chocó con el límite, y nada más.** Un `429` trae `Retry-After`;

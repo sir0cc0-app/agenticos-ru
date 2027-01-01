@@ -278,6 +278,7 @@ def test_every_console_language_has_a_voice_preview_line() -> None:
     assert VoicePreviewRequest.model_validate({"voice": _block(), "locale": "nl"}).locale == "nl"
     assert VoicePreviewRequest.model_validate({"voice": _block(), "locale": "pt"}).locale == "pt"
     assert VoicePreviewRequest.model_validate({"voice": _block(), "locale": "uk"}).locale == "uk"
+    assert VoicePreviewRequest.model_validate({"voice": _block(), "locale": "ru"}).locale == "ru"
     assert PREVIEW_LINES["uk"].startswith("Вітаю!")
     assert (
         VoicePreviewRequest.model_validate({"voice": _block(), "locale": "zh-hans"}).locale
@@ -293,3 +294,4 @@ def test_every_console_language_has_a_voice_preview_line() -> None:
     assert PREVIEW_LINES["it"].startswith("Ciao")
     assert VoicePreviewRequest.model_validate({"voice": _block(), "locale": "ro"}).locale == "ro"
     assert PREVIEW_LINES["ro"].startswith("Salut")
+    assert PREVIEW_LINES["ru"].startswith("Здравствуйте!")

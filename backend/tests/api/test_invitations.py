@@ -176,11 +176,30 @@ class TestCreatingReturnsTheTokenOnce:
         """Sending the email can fail - the service logs it and carries on - so the
         person who just invited somebody gets the link they can pass on by hand."""
         response = await client.post(
-            _org_url("/invitations"), json={"email": "invitee@example.com", "role": "member"}
+            _org_url("/invitations"),
+            json={"email": "invitee@example.com", "role": "member", "locale": "ru"},
         )
 
         assert response.status_code == 201
         assert response.json()["invitation_token"] == _TOKEN
+
+    async def test_the_selected_locale_reaches_the_invitation_service(
+        self, client: AsyncClient, service: MagicMock
+    ) -> None:
+        custom_role_id = uuid4()
+        response = await client.post(
+            _org_url("/invitations"),
+            json={
+                "email": "invitee@example.com",
+                "role": "custom",
+                "custom_role_id": str(custom_role_id),
+                "locale": "ru",
+            },
+        )
+
+        assert response.status_code == 201
+        assert service.invite.await_args.kwargs["custom_role_id"] == custom_role_id
+        assert service.invite.await_args.kwargs["locale"] == "ru"
 
     async def test_the_reply_says_whether_the_email_actually_went(
         self, client: AsyncClient, service: MagicMock
@@ -191,7 +210,8 @@ class TestCreatingReturnsTheTokenOnce:
         service.invite = AsyncMock(return_value=(_invitation(), False))
 
         response = await client.post(
-            _org_url("/invitations"), json={"email": "invitee@example.com", "role": "member"}
+            _org_url("/invitations"),
+            json={"email": "invitee@example.com", "role": "member", "locale": "en"},
         )
 
         assert response.json()["email_delivered"] is False
@@ -412,7 +432,8 @@ async def test_a_member_without_members_manage_cannot_invite(
     )
 
     response = await client.post(
-        f"/api/v1/orgs/{uuid4()}/invitations", json={"email": "ada@example.com", "role": "member"}
+        f"/api/v1/orgs/{uuid4()}/invitations",
+        json={"email": "ada@example.com", "role": "member", "locale": "en"},
     )
 
     assert response.status_code == 403

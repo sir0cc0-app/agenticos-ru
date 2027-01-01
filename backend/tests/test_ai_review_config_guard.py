@@ -1,6 +1,6 @@
 """The AI reviewer's configuration guard, run as the workflow runs it.
 
-The guard is eight lines of bash inside `.github/workflows/ai-review.yml`, and
+The guard is eight lines of bash inside the disabled full reviewer definition, and
 it exists because every consumer of those three variables treats an empty value
 as "use your default" - Codex's default reasoning effort being `none`, which is
 how the first live run reviewed a deliberate cross-tenant leak and reported
@@ -16,6 +16,7 @@ Extracting by step name rather than copying the script keeps one copy: rename
 the step and this fails loudly instead of testing a stale fork of it.
 """
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,7 +24,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-review.yml"
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github" / "disabled-workflows" / "ai-review.yml"
+ACTIVE_WORKFLOW = ROOT / ".github" / "workflows" / "ai-review.yml"
 STEP_NAME = "Check the configuration"
 
 # Resolved rather than named: the runner and a developer's machine disagree
@@ -53,6 +56,54 @@ def guard_script() -> str:
         if step.get("name") == STEP_NAME:
             return str(step["run"])
     raise AssertionError(f"No step named {STEP_NAME!r} in {WORKFLOW}")
+
+
+def nested_strings(value: object) -> list[str]:
+    """Return every string in a parsed workflow, including mapping keys."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [
+            string
+            for key, item in value.items()
+            for string in (*nested_strings(key), *nested_strings(item))
+        ]
+    if isinstance(value, list):
+        return [string for item in value for string in nested_strings(item)]
+    return []
+
+
+@pytest.mark.security
+def test_active_workflow_is_a_permissionless_disabled_stub() -> None:
+    workflow = yaml.safe_load(ACTIVE_WORKFLOW.read_text())
+    triggers = workflow.get("on", workflow.get(True))
+    assert triggers == {
+        "push": {
+            "branches": ["main"],
+            "paths": [
+                ".github/workflows/ai-review.yml",
+                ".github/disabled-workflows/ai-review.yml",
+            ],
+        }
+    }
+    assert workflow["permissions"] == {}
+    assert set(workflow["jobs"]) == {"disabled"}
+    assert workflow["jobs"]["disabled"] == {
+        "name": "Disabled in the public mirror",
+        "runs-on": "ubuntu-latest",
+        "steps": [
+            {
+                "name": "Explain the gate",
+                "run": (
+                    'echo "AI review remains disabled until its protected environment '
+                    'and authentication are verified."'
+                ),
+            }
+        ],
+    }
+    assert not any(
+        re.search(r"\bsecrets\b", value, re.IGNORECASE) for value in nested_strings(workflow)
+    )
 
 
 def run_guard(tmp_path: Path, **overrides: str) -> tuple[str, str]:

@@ -13,6 +13,7 @@ export const TRANSLATIONS = {
     bg: "Повторно прилагане на обновяването на workspace-а",
     it: "Riapplica aggiornamento del workspace",
     ro: "Reaplică actualizarea workspace-ului",
+    ru: "Повторить обновление рабочего пространства",
   },
   "The desktop app and local workspaces update separately. Updating saves a backup, then restarts the workspace.":
     {
@@ -31,6 +32,7 @@ export const TRANSLATIONS = {
       bg: "Настолното приложение и локалните workspace-ове се обновяват отделно. При обновяването се запазва резервно копие, след което workspace-ът се рестартира.",
       it: "L'app desktop e i workspace locali si aggiornano separatamente. L'aggiornamento salva un backup e poi riavvia il workspace.",
       ro: "Aplicația desktop și workspace-urile locale se actualizează separat. Actualizarea salvează o copie de rezervă, apoi repornește workspace-ul.",
+      ru: "Приложение и локальные рабочие пространства обновляются отдельно. При обновлении сохраняется резервная копия, затем рабочее пространство перезапускается.",
     },
   "Desktop app": {
     pl: "Aplikacja desktopowa",
@@ -46,6 +48,7 @@ export const TRANSLATIONS = {
     bg: "Настолно приложение",
     it: "App desktop",
     ro: "Aplicație desktop",
+    ru: "Приложение для компьютера",
   },
   "Update target": {
     pl: "Wersja docelowa",
@@ -61,6 +64,7 @@ export const TRANSLATIONS = {
     bg: "Целева версия",
     it: "Versione di destinazione",
     ro: "Versiune țintă",
+    ru: "Целевая версия",
   },
   "Workspace version unavailable; target": {
     pl: "Wersja workspace’u niedostępna; wersja docelowa",
@@ -76,6 +80,7 @@ export const TRANSLATIONS = {
     bg: "Версията на workspace-а не е налична; целева версия",
     it: "Versione del workspace non disponibile; destinazione",
     ro: "Versiunea workspace-ului este indisponibilă; țintă",
+    ru: "Версия рабочего пространства неизвестна; целевая",
   },
   "Update local workspace": {
     pl: "Zaktualizuj lokalny workspace",
@@ -91,6 +96,7 @@ export const TRANSLATIONS = {
     bg: "Обновяване на локалния workspace",
     it: "Aggiorna workspace locale",
     ro: "Actualizează workspace-ul local",
+    ru: "Обновить локальное рабочее пространство",
   },
   "Waiting for update confirmation…": {
     pl: "Czekam na potwierdzenie aktualizacji…",
@@ -106,6 +112,7 @@ export const TRANSLATIONS = {
     bg: "Изчакване на потвърждение за обновяването…",
     it: "In attesa di conferma dell'aggiornamento…",
     ro: "Se așteaptă confirmarea actualizării…",
+    ru: "Ожидание подтверждения обновления…",
   },
   "Workspace updated. Connect to continue.": {
     pl: "Workspace zaktualizowany. Połącz się, aby kontynuować.",
@@ -121,6 +128,7 @@ export const TRANSLATIONS = {
     bg: "Workspace-ът е обновен. Свържете се, за да продължите.",
     it: "Workspace aggiornato. Connettiti per continuare.",
     ro: "Workspace actualizat. Conectează-te pentru a continua.",
+    ru: "Рабочее пространство обновлено. Подключитесь, чтобы продолжить.",
   },
   "Workspace update cancelled.": {
     pl: "Anulowano aktualizację workspace’u.",
@@ -136,6 +144,7 @@ export const TRANSLATIONS = {
     bg: "Обновяването на workspace-а е отменено.",
     it: "Aggiornamento del workspace annullato.",
     ro: "Actualizarea workspace-ului a fost anulată.",
+    ru: "Обновление рабочего пространства отменено.",
   },
   "Workspace update failed. Resolve the error and retry.": {
     pl: "Aktualizacja workspace’u nie powiodła się. Usuń przyczynę błędu i spróbuj ponownie.",
@@ -151,6 +160,7 @@ export const TRANSLATIONS = {
     bg: "Обновяването на workspace-а не бе успешно. Отстранете грешката и опитайте отново.",
     it: "Aggiornamento del workspace non riuscito. Risolvi l'errore e riprova.",
     ro: "Actualizarea workspace-ului a eșuat. Rezolvă eroarea și reîncearcă.",
+    ru: "Не удалось обновить рабочее пространство. Устраните ошибку и повторите попытку.",
   },
   "Downloading workspace images…": {
     pl: "Pobieram obrazy workspace’u…",
@@ -166,6 +176,7 @@ export const TRANSLATIONS = {
     bg: "Изтегляне на образите на workspace-а…",
     it: "Download delle immagini del workspace…",
     ro: "Se descarcă imaginile workspace-ului…",
+    ru: "Загрузка образов рабочего пространства…",
   },
   "Backing up the database, files and keys…": {
     pl: "Tworzę kopię zapasową bazy danych, plików i kluczy…",
@@ -181,6 +192,7 @@ export const TRANSLATIONS = {
     bg: "Създаване на резервно копие на базата данни, файловете и ключовете…",
     it: "Backup del database, dei file e delle chiavi…",
     ro: "Se creează copia de rezervă pentru baza de date, fișiere și chei…",
+    ru: "Резервное копирование базы данных, файлов и ключей…",
   },
   "Restarting the workspace and checking health…": {
     pl: "Uruchamiam workspace ponownie i sprawdzam stan usług…",
@@ -196,6 +208,7 @@ export const TRANSLATIONS = {
     bg: "Рестартиране на workspace-а и проверка на състоянието му…",
     it: "Riavvio del workspace e verifica dello stato…",
     ro: "Se repornește workspace-ul și se verifică starea…",
+    ru: "Перезапуск рабочего пространства и проверка состояния…",
   },
 
   "Welcome to AgenticOS": {
@@ -212,6 +225,7 @@ export const TRANSLATIONS = {
     bg: "Добре дошли в AgenticOS",
     it: "Ti diamo il benvenuto in AgenticOS",
     ro: "Bun venit în AgenticOS",
+    ru: "Добро пожаловать в AgenticOS",
   },
   "Your agents, a click away: on your desktop, in the menu bar, on a shortcut.":
     {
@@ -228,6 +242,7 @@ export const TRANSLATIONS = {
       bg: "Вашите agent-и на един клик: на работния плот, в лентата с менюта, с клавишна комбинация.",
       it: "I tuoi agent a portata di clic: sul desktop, nella barra dei menu o con una scorciatoia.",
       ro: "Agenții tăi, la un clic distanță: pe desktop, în bara de meniu sau printr-o scurtătură.",
+      ru: "Ваши агенты в один клик: на рабочем столе, в строке меню, по сочетанию клавиш.",
     },
   "Get started": {
     pl: "Zacznij",
@@ -243,6 +258,7 @@ export const TRANSLATIONS = {
     bg: "Първи стъпки",
     it: "Inizia",
     ro: "Începe",
+    ru: "Начать",
   },
   "Make this computer ready": {
     pl: "Przygotuj ten komputer",
@@ -258,6 +274,7 @@ export const TRANSLATIONS = {
     bg: "Подгответе този компютър",
     it: "Prepara questo computer",
     ro: "Pregătește acest computer",
+    ru: "Подготовить этот компьютер",
   },
   "Optional permissions for desktop features. You can skip them and enable them later in System Settings.":
     {
@@ -276,6 +293,7 @@ export const TRANSLATIONS = {
       bg: "Незадължителни разрешения за функциите на настолното приложение. Можете да ги пропуснете и да ги включите по-късно от системните настройки.",
       it: "Permessi facoltativi per le funzioni desktop. Puoi saltarli e attivarli più tardi nelle Impostazioni di Sistema.",
       ro: "Permisiuni opționale pentru funcțiile desktop. Le poți omite acum și activa mai târziu în Setările sistemului.",
+      ru: "Необязательные разрешения для функций приложения. Их можно пропустить и включить позже в Системных настройках.",
     },
   "Screen recording": {
     pl: "Nagrywanie ekranu",
@@ -291,6 +309,7 @@ export const TRANSLATIONS = {
     bg: "Запис на екрана",
     it: "Registrazione schermo",
     ro: "Înregistrarea ecranului",
+    ru: "Запись экрана",
   },
   "Attach a selected screenshot to a chat. Nothing is captured during setup.": {
     pl: "Dołącz wybrany zrzut ekranu do rozmowy. Podczas konfiguracji nic nie jest przechwytywane.",
@@ -306,6 +325,7 @@ export const TRANSLATIONS = {
     bg: "Прикачване на избрана екранна снимка към чат. По време на настройването нищо не се заснема.",
     it: "Allega uno screenshot selezionato a una chat. Durante la configurazione non viene acquisito nulla.",
     ro: "Atașează o captură de ecran selectată într-un chat. Nimic nu este capturat în timpul configurării.",
+    ru: "Прикреплять выбранный снимок экрана к чату. Во время настройки ничего не записывается.",
   },
   "Checking…": {
     pl: "Sprawdzam…",
@@ -321,6 +341,7 @@ export const TRANSLATIONS = {
     bg: "Проверяване…",
     it: "Verifica in corso…",
     ro: "Se verifică…",
+    ru: "Проверка…",
   },
   "Open settings": {
     pl: "Otwórz ustawienia",
@@ -336,6 +357,7 @@ export const TRANSLATIONS = {
     bg: "Отваряне на настройките",
     it: "Apri impostazioni",
     ro: "Deschide setările",
+    ru: "Открыть настройки",
   },
   Accessibility: {
     pt: "Acessibilidade",
@@ -351,6 +373,7 @@ export const TRANSLATIONS = {
     bg: "Достъпност",
     it: "Accessibilità",
     ro: "Accesibilitate",
+    ru: "Универсальный доступ",
   },
   "Use selected text in Quick Ask and let an approved agent control the mouse and keyboard.":
     {
@@ -369,6 +392,7 @@ export const TRANSLATIONS = {
       bg: 'Използвайте избран текст в "Бърз въпрос" и позволете на одобрен agent да управлява мишката и клавиатурата.',
       it: "Usa il testo selezionato in Quick Ask e consenti a un agent approvato di controllare mouse e tastiera.",
       ro: "Folosește textul selectat în Quick Ask și permite unui agent aprobat să controleze mouse-ul și tastatura.",
+      ru: "Подставлять выделенный текст в быстрый вопрос и разрешать одобренному агенту управлять мышью и клавиатурой.",
     },
   Microphone: {
     pt: "Microfone",
@@ -384,6 +408,7 @@ export const TRANSLATIONS = {
     bg: "Микрофон",
     it: "Microfono",
     ro: "Microfon",
+    ru: "Микрофон",
   },
   "Dictate a message and talk to an agent in a voice call. Nothing is recorded during setup.":
     {
@@ -402,6 +427,7 @@ export const TRANSLATIONS = {
       bg: "Диктувайте съобщение и разговаряйте с agent в гласово повикване. По време на настройването нищо не се записва.",
       it: "Detta un messaggio e parla con un agent in chiamata vocale. Durante la configurazione non viene registrato nulla.",
       ro: "Dictează un mesaj și vorbește cu un agent într-un apel vocal. Nimic nu este înregistrat în timpul configurării.",
+      ru: "Диктовать сообщения и разговаривать с агентом в голосовом звонке. Во время настройки ничего не записывается.",
     },
   "macOS may require an app restart after enabling screen recording. Agents still ask before using your screen. Folder access is requested when you use it.":
     {
@@ -420,6 +446,7 @@ export const TRANSLATIONS = {
       bg: "macOS може да изисква рестартиране на приложението след включване на записа на екрана. Agent-ите пак питат, преди да използват екрана ви. Достъп до папка се иска, когато я използвате.",
       it: "Dopo aver attivato la registrazione dello schermo, macOS potrebbe richiedere il riavvio dell'app. Gli agent chiedono comunque conferma prima di usare lo schermo. L'accesso alle cartelle viene richiesto al momento dell'uso.",
       ro: "macOS poate solicita repornirea aplicației după activarea înregistrării ecranului. Agenții cer în continuare acordul înainte de a-ți folosi ecranul. Accesul la dosare este solicitat doar atunci când îl folosești.",
+      ru: "После включения записи экрана macOS может потребовать перезапустить приложение. Агенты всё равно спрашивают, прежде чем использовать ваш экран. Доступ к папкам запрашивается, когда он нужен.",
     },
   Back: {
     pt: "Voltar",
@@ -435,6 +462,7 @@ export const TRANSLATIONS = {
     bg: "Назад",
     it: "Indietro",
     ro: "Înapoi",
+    ru: "Назад",
   },
   Continue: {
     pt: "Continuar",
@@ -450,6 +478,7 @@ export const TRANSLATIONS = {
     bg: "Напред",
     it: "Continua",
     ro: "Continuă",
+    ru: "Продолжить",
   },
   "Where should AgenticOS live?": {
     pl: "Gdzie chcesz używać AgenticOS?",
@@ -465,6 +494,7 @@ export const TRANSLATIONS = {
     bg: "Къде да бъде AgenticOS?",
     it: "Dove vuoi eseguire AgenticOS?",
     ro: "Unde ar trebui să ruleze AgenticOS?",
+    ru: "Где будет работать AgenticOS?",
   },
   "You can change this later from the menu.": {
     pl: "Możesz to później zmienić w menu.",
@@ -480,6 +510,7 @@ export const TRANSLATIONS = {
     bg: "Можете да промените това по-късно от менюто.",
     it: "Potrai cambiare questa scelta più tardi dal menu.",
     ro: "Poți schimba această opțiune mai târziu din meniu.",
+    ru: "Это можно изменить позже в меню.",
   },
   "On this computer": {
     pl: "Na tym komputerze",
@@ -495,6 +526,7 @@ export const TRANSLATIONS = {
     bg: "На този компютър",
     it: "Su questo computer",
     ro: "Pe acest computer",
+    ru: "На этом компьютере",
   },
   "Runs on this computer, with your own files and settings.": {
     pl: "Działa na tym komputerze, z Twoimi plikami i ustawieniami.",
@@ -510,6 +542,7 @@ export const TRANSLATIONS = {
     bg: "Работи на този компютър, с вашите файлове и настройки.",
     it: "Gira su questo computer, con i tuoi file e le tue impostazioni.",
     ro: "Rulează pe acest computer, cu fișierele și setările tale.",
+    ru: "Работает на этом компьютере с вашими файлами и настройками.",
   },
   "About 4 GB of disk space and 5–15 minutes to set up.": {
     pl: "Około 4 GB miejsca na dysku i 5–15 minut konfiguracji.",
@@ -525,6 +558,7 @@ export const TRANSLATIONS = {
     bg: "Около 4 GB дисково пространство и 5-15 минути за настройване.",
     it: "Circa 4 GB di spazio su disco e 5–15 minuti per la configurazione.",
     ro: "Aproximativ 4 GB spațiu pe disc și 5–15 minute pentru configurare.",
+    ru: "Для установки потребуется около 4 ГБ на диске и 5–15 минут.",
   },
   "On my organization's server": {
     pl: "Na serwerze mojej firmy",
@@ -540,6 +574,7 @@ export const TRANSLATIONS = {
     bg: "На сървъра на моята организация",
     it: "Sul server della mia organizzazione",
     ro: "Pe serverul organizației mele",
+    ru: "На сервере моей организации",
   },
   "Connect to the AgenticOS your company runs and sign in with your work account.":
     {
@@ -556,6 +591,7 @@ export const TRANSLATIONS = {
       bg: "Свържете се с AgenticOS, поддържан от вашата фирма, и влезте със служебния си акаунт.",
       it: "Connettiti all'istanza AgenticOS gestita dalla tua azienda e accedi con il tuo account di lavoro.",
       ro: "Conectează-te la instanța AgenticOS rulată de compania ta și autentifică-te cu contul de serviciu.",
+      ru: "Подключитесь к AgenticOS вашей компании и войдите с рабочей учётной записью.",
     },
   "Your organization's server": {
     pl: "Serwer Twojej firmy",
@@ -571,6 +607,7 @@ export const TRANSLATIONS = {
     bg: "Сървърът на вашата организация",
     it: "Server della tua organizzazione",
     ro: "Serverul organizației tale",
+    ru: "Сервер вашей организации",
   },
   "The address you open AgenticOS at in a browser.": {
     pl: "Adres, pod którym otwierasz AgenticOS w przeglądarce. Jeśli go nie znasz, poproś osobę zapraszającą.",
@@ -586,6 +623,7 @@ export const TRANSLATIONS = {
     bg: "Адресът, на който отваряте AgenticOS в браузър.",
     it: "L'indirizzo a cui apri AgenticOS nel browser.",
     ro: "Adresa la care deschizi AgenticOS în browser.",
+    ru: "Адрес, по которому вы открываете AgenticOS в браузере.",
   },
   "Server address or invitation link": {
     pl: "Adres serwera lub link zaproszenia",
@@ -601,6 +639,7 @@ export const TRANSLATIONS = {
     bg: "Адрес на сървъра или връзка с покана",
     it: "Indirizzo del server o link di invito",
     ro: "Adresa serverului sau linkul de invitație",
+    ru: "Адрес сервера или ссылка-приглашение",
   },
   "Server address": {
     pl: "Adres serwera",
@@ -616,6 +655,7 @@ export const TRANSLATIONS = {
     bg: "Адрес на сървъра",
     it: "Indirizzo del server",
     ro: "Adresa serverului",
+    ru: "Адрес сервера",
   },
   Connect: {
     pt: "Conectar",
@@ -631,6 +671,7 @@ export const TRANSLATIONS = {
     bg: "Свързване",
     it: "Connetti",
     ro: "Conectează",
+    ru: "Подключиться",
   },
   "Connecting…": {
     pl: "Łączę…",
@@ -646,6 +687,7 @@ export const TRANSLATIONS = {
     bg: "Свързване…",
     it: "Connessione in corso…",
     ro: "Se conectează…",
+    ru: "Подключение…",
   },
   "AgenticOS on this computer": {
     pl: "AgenticOS na tym komputerze",
@@ -661,6 +703,7 @@ export const TRANSLATIONS = {
     bg: "AgenticOS на този компютър",
     it: "AgenticOS su questo computer",
     ro: "AgenticOS pe acest computer",
+    ru: "AgenticOS на этом компьютере",
   },
   "A local workspace, managed from your menu bar.": {
     pl: "Lokalna przestrzeń zarządzana z paska menu.",
@@ -676,6 +719,7 @@ export const TRANSLATIONS = {
     bg: "Локален workspace, управляван от лентата с менюта.",
     it: "Un workspace locale, gestito dalla barra dei menu.",
     ro: "Un workspace local, gestionat din bara de meniu.",
+    ru: "Локальное рабочее пространство, которым вы управляете из строки меню.",
   },
   "Checking this computer": {
     pl: "Sprawdzam ten komputer",
@@ -691,6 +735,7 @@ export const TRANSLATIONS = {
     bg: "Проверяване на този компютър",
     it: "Verifica del computer in corso",
     ro: "Se verifică acest computer",
+    ru: "Проверка компьютера",
   },
   "Checking your local workspace…": {
     pl: "Sprawdzam lokalną przestrzeń…",
@@ -706,6 +751,7 @@ export const TRANSLATIONS = {
     bg: "Проверяване на локалния workspace…",
     it: "Verifica del workspace locale…",
     ro: "Se verifică workspace-ul tău local…",
+    ru: "Проверка локального рабочего пространства…",
   },
   "Set up this computer": {
     pl: "Przygotuj komputer",
@@ -721,6 +767,7 @@ export const TRANSLATIONS = {
     bg: "Настройване на този компютър",
     it: "Configura questo computer",
     ro: "Configurează acest computer",
+    ru: "Настроить этот компьютер",
   },
   "Start workspace": {
     pl: "Uruchom przestrzeń",
@@ -736,6 +783,7 @@ export const TRANSLATIONS = {
     bg: "Стартиране на workspace-а",
     it: "Avvia workspace",
     ro: "Pornește workspace-ul",
+    ru: "Запустить рабочее пространство",
   },
   "Check again": {
     pl: "Sprawdź ponownie",
@@ -751,6 +799,7 @@ export const TRANSLATIONS = {
     bg: "Повторна проверка",
     it: "Controlla di nuovo",
     ro: "Verifică din nou",
+    ru: "Проверить снова",
   },
   "New instance": {
     pl: "Nowa przestrzeń",
@@ -766,6 +815,7 @@ export const TRANSLATIONS = {
     bg: "Нова инсталация",
     it: "Nuova istanza",
     ro: "Instanță nouă",
+    ru: "Новая локальная установка",
   },
   "Connect and continue": {
     pl: "Połącz i kontynuuj",
@@ -781,6 +831,7 @@ export const TRANSLATIONS = {
     bg: "Свързване и продължаване",
     it: "Connetti e continua",
     ro: "Conectează și continuă",
+    ru: "Подключиться и продолжить",
   },
   Workspace: {
     pt: "Workspace",
@@ -796,6 +847,7 @@ export const TRANSLATIONS = {
     bg: "Workspace",
     it: "Workspace",
     ro: "Workspace",
+    ru: "Рабочее пространство",
   },
   "Workspace name": {
     pl: "Nazwa przestrzeni",
@@ -811,6 +863,7 @@ export const TRANSLATIONS = {
     bg: "Име на workspace-а",
     it: "Nome del workspace",
     ro: "Numele workspace-ului",
+    ru: "Название рабочего пространства",
   },
   Organization: {
     pt: "Organização",
@@ -826,6 +879,7 @@ export const TRANSLATIONS = {
     bg: "Организация",
     it: "Organizzazione",
     ro: "Organizație",
+    ru: "Организация",
   },
   "Owner account": {
     pl: "Konto właściciela",
@@ -841,6 +895,7 @@ export const TRANSLATIONS = {
     bg: "Акаунт на собственика",
     it: "Account proprietario",
     ro: "Cont proprietar",
+    ru: "Учётная запись владельца",
   },
   "Your email": {
     pl: "Twój email",
@@ -856,6 +911,7 @@ export const TRANSLATIONS = {
     bg: "Вашият имейл",
     it: "La tua email",
     ro: "Emailul tău",
+    ru: "Ваш email",
   },
   Password: {
     pt: "Senha",
@@ -871,6 +927,7 @@ export const TRANSLATIONS = {
     bg: "Парола",
     it: "Password",
     ro: "Parolă",
+    ru: "Пароль",
   },
   "AI provider": {
     pl: "Dostawca AI",
@@ -886,6 +943,7 @@ export const TRANSLATIONS = {
     bg: "AI provider",
     it: "Provider AI",
     ro: "Provider AI",
+    ru: "ИИ-провайдер",
   },
   Provider: {
     pt: "Provedor",
@@ -901,6 +959,7 @@ export const TRANSLATIONS = {
     bg: "Provider",
     it: "Provider",
     ro: "Provider",
+    ru: "Провайдер",
   },
   "API key": {
     pl: "Klucz API",
@@ -916,6 +975,7 @@ export const TRANSLATIONS = {
     bg: "API ключ",
     it: "Chiave API",
     ro: "Cheie API",
+    ru: "API-ключ",
   },
   optional: {
     pt: "opcional",
@@ -931,6 +991,7 @@ export const TRANSLATIONS = {
     bg: "по желание",
     it: "facoltativa",
     ro: "opțional",
+    ru: "необязательно",
   },
   "A key is needed for agent responses. You can add it later in AI providers.":
     {
@@ -947,6 +1008,7 @@ export const TRANSLATIONS = {
       bg: "За отговорите на agent-ите е нужен ключ. Можете да го добавите по-късно в раздела за AI provider-и.",
       it: "Serve una chiave perché gli agent possano rispondere. Puoi aggiungerla più tardi in Provider AI.",
       ro: "Este necesară o cheie pentru răspunsurile agenților. O poți adăuga mai târziu în Provideri AI.",
+      ru: "Ключ нужен, чтобы агенты могли отвечать. Его можно добавить позже в разделе «ИИ-провайдеры».",
     },
   "Separate data and login. Keys are stored in this instance’s vault.": {
     pl: "Oddzielne dane i logowanie. Klucze są przechowywane w sejfie tej przestrzeni.",
@@ -962,6 +1024,7 @@ export const TRANSLATIONS = {
     bg: "Отделни данни и вход. Ключовете се съхраняват в vault-а на тази инсталация.",
     it: "Dati e accesso separati. Le chiavi sono custodite nel vault di questa istanza.",
     ro: "Date și autentificare separate. Cheile sunt păstrate în vault-ul acestei instanțe.",
+    ru: "У каждой установки свои данные, учётные записи и хранилище секретов для ключей.",
   },
   Cancel: {
     pt: "Cancelar",
@@ -977,6 +1040,7 @@ export const TRANSLATIONS = {
     bg: "Отказ",
     it: "Annulla",
     ro: "Anulează",
+    ru: "Отмена",
   },
   "Create instance": {
     pl: "Utwórz przestrzeń",
@@ -992,6 +1056,7 @@ export const TRANSLATIONS = {
     bg: "Създаване на инсталация",
     it: "Crea istanza",
     ro: "Creează instanța",
+    ru: "Создать установку",
   },
   "Setting up AgenticOS": {
     pl: "Przygotowuję AgenticOS",
@@ -1007,6 +1072,7 @@ export const TRANSLATIONS = {
     bg: "Настройване на AgenticOS",
     it: "Configurazione di AgenticOS",
     ro: "Se configurează AgenticOS",
+    ru: "Настройка AgenticOS",
   },
   "Setup usually takes 5–15 minutes, most of it downloading about 1 GB. You can leave this window open.":
     {
@@ -1025,6 +1091,7 @@ export const TRANSLATIONS = {
       bg: "Настройването обикновено отнема 5-15 минути, като през повечето време се изтегля около 1 GB. Можете да оставите този прозорец отворен.",
       it: "La configurazione richiede di solito 5–15 minuti, per lo più per scaricare circa 1 GB. Puoi lasciare aperta questa finestra.",
       ro: "Configurarea durează de obicei 5–15 minute, în mare parte pentru descărcarea a circa 1 GB. Poți lăsa această fereastră deschisă.",
+      ru: "Установка обычно занимает 5–15 минут, в основном из-за загрузки около 1 ГБ. Это окно можно оставить открытым.",
     },
   Preparing: {
     pt: "Preparando",
@@ -1040,6 +1107,7 @@ export const TRANSLATIONS = {
     bg: "Подготвяне",
     it: "Preparazione",
     ro: "Se pregătește",
+    ru: "Подготовка",
   },
   "Downloading AgenticOS": {
     pl: "Pobieram AgenticOS",
@@ -1055,6 +1123,7 @@ export const TRANSLATIONS = {
     bg: "Изтегляне на AgenticOS",
     it: "Download di AgenticOS",
     ro: "Se descarcă AgenticOS",
+    ru: "Загрузка AgenticOS",
   },
   Starting: {
     pt: "Iniciando",
@@ -1070,6 +1139,7 @@ export const TRANSLATIONS = {
     bg: "Стартиране",
     it: "Avvio",
     ro: "Se pornește",
+    ru: "Запуск",
   },
   "Creating your organization": {
     pl: "Tworzę Twoją przestrzeń",
@@ -1085,6 +1155,7 @@ export const TRANSLATIONS = {
     bg: "Създаване на вашата организация",
     it: "Creazione dell'organizzazione",
     ro: "Se creează organizația ta",
+    ru: "Создание вашей организации",
   },
   Retry: {
     pt: "Tentar novamente",
@@ -1100,6 +1171,7 @@ export const TRANSLATIONS = {
     bg: "Повторен опит",
     it: "Riprova",
     ro: "Reîncearcă",
+    ru: "Повторить",
   },
   "Preparing AgenticOS…": {
     pl: "Przygotowuję AgenticOS…",
@@ -1115,6 +1187,7 @@ export const TRANSLATIONS = {
     bg: "Подготвяне на AgenticOS…",
     it: "Preparazione di AgenticOS…",
     ro: "Se pregătește AgenticOS…",
+    ru: "Подготовка AgenticOS…",
   },
   Allowed: {
     pt: "Permitido",
@@ -1130,6 +1203,7 @@ export const TRANSLATIONS = {
     bg: "Разрешено",
     it: "Consentito",
     ro: "Permis",
+    ru: "Разрешено",
   },
   "Not enabled": {
     pl: "Niewłączone",
@@ -1145,6 +1219,7 @@ export const TRANSLATIONS = {
     bg: "Не е включено",
     it: "Non attivato",
     ro: "Neactivat",
+    ru: "Не включено",
   },
   Allow: {
     pt: "Permitir",
@@ -1160,6 +1235,7 @@ export const TRANSLATIONS = {
     bg: "Разрешаване",
     it: "Consenti",
     ro: "Permite",
+    ru: "Разрешить",
   },
   "Advanced workspace settings": {
     pl: "Zaawansowane ustawienia przestrzeni",
@@ -1175,6 +1251,7 @@ export const TRANSLATIONS = {
     bg: "Разширени настройки на workspace-а",
     it: "Impostazioni avanzate del workspace",
     ro: "Setări avansate pentru workspace",
+    ru: "Дополнительные настройки рабочего пространства",
   },
   "Local workspace does not mean local AI. Material sent to a remote model leaves this computer.":
     {
@@ -1193,6 +1270,7 @@ export const TRANSLATIONS = {
       bg: "Локалният workspace не означава локален AI. Материалите, изпратени към отдалечен модел, напускат този компютър.",
       it: "Un workspace locale non significa AI locale. Il materiale inviato a un modello remoto esce da questo computer.",
       ro: "Un workspace local nu înseamnă AI local. Materialele trimise către un model la distanță părăsesc acest computer.",
+      ru: "Локальное рабочее пространство не означает локальный ИИ. Данные, отправленные удалённой модели, покидают этот компьютер.",
     },
   "Restore your workspace": {
     pl: "Przywróć dostęp do przestrzeni",
@@ -1208,6 +1286,7 @@ export const TRANSLATIONS = {
     bg: "Възстановете своя workspace",
     it: "Ripristina il tuo workspace",
     ro: "Restaurează workspace-ul",
+    ru: "Восстановить рабочее пространство",
   },
   "Retry the connection before creating another workspace. A failed connection does not delete your data.":
     {
@@ -1226,6 +1305,7 @@ export const TRANSLATIONS = {
       bg: "Опитайте да се свържете отново, преди да създадете друг workspace. Неуспешната връзка не изтрива данните ви.",
       it: "Riprova la connessione prima di creare un altro workspace. Una connessione non riuscita non elimina i tuoi dati.",
       ro: "Reîncearcă conexiunea înainte de a crea un alt workspace. O conexiune eșuată nu îți șterge datele.",
+      ru: "Попробуйте подключиться ещё раз, прежде чем создавать новое рабочее пространство. Неудачное подключение не удаляет ваши данные.",
     },
   "At least 8 characters": {
     pl: "Co najmniej 8 znaków",
@@ -1241,6 +1321,7 @@ export const TRANSLATIONS = {
     bg: "Поне 8 знака",
     it: "Almeno 8 caratteri",
     ro: "Cel puțin 8 caractere",
+    ru: "Не менее 8 символов",
   },
   "Add now or later": {
     pl: "Dodaj teraz lub później",
@@ -1256,6 +1337,7 @@ export const TRANSLATIONS = {
     bg: "Добавете сега или по-късно",
     it: "Aggiungi ora o più tardi",
     ro: "Adaugă acum sau mai târziu",
+    ru: "Добавить сейчас или позже",
   },
   "Work or Personal": {
     pl: "Praca lub prywatne",
@@ -1271,6 +1353,7 @@ export const TRANSLATIONS = {
     bg: "Служебно или лично",
     it: "Lavoro o Personale",
     ro: "Serviciu sau Personal",
+    ru: "Рабочее или личное",
   },
   Language: {
     pt: "Idioma",
@@ -1286,6 +1369,7 @@ export const TRANSLATIONS = {
     bg: "Език",
     it: "Lingua",
     ro: "Limbă",
+    ru: "Язык",
   },
   Details: {
     pt: "Detalhes",
@@ -1301,6 +1385,7 @@ export const TRANSLATIONS = {
     bg: "Подробности",
     it: "Dettagli",
     ro: "Detalii",
+    ru: "Подробности",
   },
   "Prepare this computer": {
     pl: "Przygotuj ten komputer",
@@ -1316,6 +1401,7 @@ export const TRANSLATIONS = {
     bg: "Подгответе този компютър",
     it: "Prepara questo computer",
     ro: "Pregătește acest computer",
+    ru: "Подготовка компьютера",
   },
   "AgenticOS will first install the runtime it needs on this computer: about 600 MB to download and 2.5 GB of disk space. Approve any system prompts that appear.":
     {
@@ -1334,6 +1420,7 @@ export const TRANSLATIONS = {
       bg: "Първо AgenticOS ще инсталира на този компютър нужната му среда за изпълнение: около 600 MB за изтегляне и 2.5 GB дисково пространство. Одобрете системните подкани, които се появят.",
       it: "AgenticOS installerà prima il runtime necessario su questo computer: circa 600 MB da scaricare e 2,5 GB di spazio su disco. Approva le eventuali richieste di sistema.",
       ro: "AgenticOS va instala mai întâi mediul de rulare necesar pe acest computer: aproximativ 600 MB de descărcat și 2,5 GB spațiu pe disc. Aprobă solicitările de sistem care apar.",
+      ru: "Сначала AgenticOS установит необходимые компоненты: потребуется загрузить около 600 МБ и выделить 2,5 ГБ на диске. Подтвердите появляющиеся системные запросы.",
     },
   "Start your local workspace": {
     pl: "Uruchom lokalną przestrzeń",
@@ -1349,6 +1436,7 @@ export const TRANSLATIONS = {
     bg: "Стартирайте локалния си workspace",
     it: "Avvia il tuo workspace locale",
     ro: "Pornește workspace-ul local",
+    ru: "Запуск локального рабочего пространства",
   },
   "AgenticOS will start everything it needs for you.": {
     pl: "AgenticOS uruchomi potrzebne usługi.",
@@ -1364,6 +1452,7 @@ export const TRANSLATIONS = {
     bg: "AgenticOS ще стартира вместо вас всичко, което му е нужно.",
     it: "AgenticOS avvierà tutto il necessario per te.",
     ro: "AgenticOS va porni automat tot ce este necesar.",
+    ru: "AgenticOS сам запустит всё, что нужно.",
   },
   "Your local workspace is ready": {
     pl: "Lokalna przestrzeń jest gotowa",
@@ -1379,6 +1468,7 @@ export const TRANSLATIONS = {
     bg: "Локалният ви workspace е готов",
     it: "Il tuo workspace locale è pronto",
     ro: "Workspace-ul tău local este pregătit",
+    ru: "Локальное рабочее пространство готово",
   },
   "AgenticOS is running on this computer. Connect to sign in and finish setting up desktop features.":
     {
@@ -1397,6 +1487,7 @@ export const TRANSLATIONS = {
       bg: "AgenticOS работи на този компютър. Свържете се, за да влезете и да довършите настройването на функциите на настолното приложение.",
       it: "AgenticOS è in esecuzione su questo computer. Connettiti per accedere e completare la configurazione delle funzioni desktop.",
       ro: "AgenticOS rulează pe acest computer. Conectează-te pentru a te autentifica și a finaliza configurarea funcțiilor desktop.",
+      ru: "AgenticOS работает на этом компьютере. Подключитесь, чтобы войти и завершить настройку функций приложения.",
     },
   "Ready to create your workspace": {
     pl: "Możesz utworzyć swoją przestrzeń",
@@ -1412,6 +1503,7 @@ export const TRANSLATIONS = {
     bg: "Всичко е готово за създаване на вашия workspace",
     it: "Pronto per creare il tuo workspace",
     ro: "Gata pentru crearea workspace-ului",
+    ru: "Всё готово к созданию рабочего пространства",
   },
   "Create an instance for your organization and choose its owner account.": {
     pl: "Utwórz przestrzeń i jej konto właściciela.",
@@ -1427,6 +1519,7 @@ export const TRANSLATIONS = {
     bg: "Създайте инсталация за вашата организация и изберете акаунта на собственика ѝ.",
     it: "Crea un'istanza per la tua organizzazione e scegli l'account proprietario.",
     ro: "Creează o instanță pentru organizația ta și alege contul proprietar.",
+    ru: "Настройте AgenticOS для своей организации и выберите учётную запись владельца.",
   },
   "Finish setting up your instance": {
     pl: "Dokończ konfigurację przestrzeni",
@@ -1442,6 +1535,7 @@ export const TRANSLATIONS = {
     bg: "Довършете настройването на инсталацията",
     it: "Completa la configurazione dell'istanza",
     ro: "Finalizează configurarea instanței",
+    ru: "Завершите настройку AgenticOS",
   },
   "Create a local instance": {
     pl: "Utwórz lokalną przestrzeń",
@@ -1457,6 +1551,7 @@ export const TRANSLATIONS = {
     bg: "Създаване на локална инсталация",
     it: "Crea un'istanza locale",
     ro: "Creează o instanță locală",
+    ru: "Установить AgenticOS на этот компьютер",
   },
   "Your own workspace, running on this computer.": {
     pl: "Twoja własna przestrzeń na tym komputerze.",
@@ -1472,6 +1567,7 @@ export const TRANSLATIONS = {
     bg: "Ваш собствен workspace, който работи на този компютър.",
     it: "Il tuo workspace personale, in esecuzione su questo computer.",
     ro: "Propriul tău workspace, rulând pe acest computer.",
+    ru: "Ваше собственное рабочее пространство на этом компьютере.",
   },
   "Setup unfinished": {
     pl: "Konfiguracja niedokończona",
@@ -1487,6 +1583,7 @@ export const TRANSLATIONS = {
     bg: "Настройването не е завършено",
     it: "Configurazione incompleta",
     ro: "Configurare neterminată",
+    ru: "Настройка не завершена",
   },
   Running: {
     pt: "Em execução",
@@ -1502,6 +1599,7 @@ export const TRANSLATIONS = {
     bg: "Работи",
     it: "In esecuzione",
     ro: "Rulează",
+    ru: "Работает",
   },
   Stopped: {
     pt: "Parado",
@@ -1517,6 +1615,7 @@ export const TRANSLATIONS = {
     bg: "Спряно",
     it: "Fermo",
     ro: "Oprit",
+    ru: "Остановлен",
   },
   "Finish setup": {
     pl: "Dokończ konfigurację",
@@ -1532,6 +1631,7 @@ export const TRANSLATIONS = {
     bg: "Довършване на настройването",
     it: "Completa configurazione",
     ro: "Finalizează configurarea",
+    ru: "Завершить настройку",
   },
   "Start and connect": {
     pl: "Uruchom i połącz",
@@ -1547,6 +1647,7 @@ export const TRANSLATIONS = {
     bg: "Стартиране и свързване",
     it: "Avvia e connetti",
     ro: "Pornește și conectează",
+    ru: "Запустить и подключиться",
   },
   "Continue setup": {
     pl: "Kontynuuj konfigurację",
@@ -1562,6 +1663,7 @@ export const TRANSLATIONS = {
     bg: "Продължаване на настройването",
     it: "Continua configurazione",
     ro: "Continuă configurarea",
+    ru: "Продолжить настройку",
   },
   "Retry connection": {
     pl: "Ponów połączenie",
@@ -1577,6 +1679,7 @@ export const TRANSLATIONS = {
     bg: "Повторен опит за свързване",
     it: "Riprova connessione",
     ro: "Reîncearcă conexiunea",
+    ru: "Повторить подключение",
   },
   "Could not check this computer": {
     pl: "Nie udało się sprawdzić tego komputera",
@@ -1592,6 +1695,7 @@ export const TRANSLATIONS = {
     bg: "Компютърът не можа да бъде проверен",
     it: "Impossibile verificare questo computer",
     ro: "Acest computer nu a putut fi verificat",
+    ru: "Не удалось проверить этот компьютер",
   },
   "Preparing this computer": {
     pl: "Przygotowuję ten komputer",
@@ -1607,6 +1711,7 @@ export const TRANSLATIONS = {
     bg: "Подготвяне на този компютър",
     it: "Preparazione del computer",
     ro: "Se pregătește acest computer",
+    ru: "Подготовка этого компьютера",
   },
   "Starting your workspace": {
     pl: "Uruchamiam przestrzeń roboczą",
@@ -1622,6 +1727,7 @@ export const TRANSLATIONS = {
     bg: "Стартиране на workspace-а",
     it: "Avvio del workspace",
     ro: "Se pornește workspace-ul tău",
+    ru: "Запуск рабочего пространства",
   },
   "Approve any system installation or first-run prompts. AgenticOS will continue automatically.":
     {
@@ -1638,6 +1744,7 @@ export const TRANSLATIONS = {
       bg: "Одобрете подканите за системна инсталация или първо стартиране. AgenticOS ще продължи автоматично.",
       it: "Approva le eventuali richieste di sistema per l'installazione o il primo avvio. AgenticOS proseguirà automaticamente.",
       ro: "Aprobă solicitările de sistem pentru instalare sau prima pornire. AgenticOS va continua automat.",
+      ru: "Подтвердите системные запросы на установку или первый запуск. AgenticOS продолжит автоматически.",
     },
   "Complete the runtime installation, then choose Check again to continue.": {
     pl: "Dokończ instalację środowiska, a następnie wybierz Sprawdź ponownie, aby kontynuować.",
@@ -1653,6 +1760,7 @@ export const TRANSLATIONS = {
     bg: 'Завършете инсталирането на средата за изпълнение, след което изберете "Повторна проверка", за да продължите.',
     it: "Completa l'installazione del runtime, poi scegli Controlla di nuovo per continuare.",
     ro: "Finalizează instalarea mediului de rulare, apoi alege Verifică din nou pentru a continua.",
+    ru: "Завершите установку необходимых компонентов, затем выберите «Проверить снова».",
   },
   "Setup needs your attention": {
     pl: "Konfiguracja wymaga Twojej uwagi",
@@ -1668,6 +1776,7 @@ export const TRANSLATIONS = {
     bg: "Настройването изисква вниманието ви",
     it: "La configurazione richiede la tua attenzione",
     ro: "Configurarea necesită atenția ta",
+    ru: "Установка требует вашего внимания",
   },
   "Starting AgenticOS": {
     pl: "Uruchamiam AgenticOS",
@@ -1683,6 +1792,7 @@ export const TRANSLATIONS = {
     bg: "Стартиране на AgenticOS",
     it: "Avvio di AgenticOS",
     ro: "Se pornește AgenticOS",
+    ru: "Запуск AgenticOS",
   },
   "Opening your saved workspace. This may take a few minutes.": {
     pl: "Otwieram zapisaną przestrzeń roboczą. Może to potrwać kilka minut.",
@@ -1698,6 +1808,7 @@ export const TRANSLATIONS = {
     bg: "Отваряне на запазения workspace. Това може да отнеме няколко минути.",
     it: "Apertura del workspace salvato. Potrebbe richiedere qualche minuto.",
     ro: "Se deschide workspace-ul salvat. Acest lucru poate dura câteva minute.",
+    ru: "Открываем сохранённое рабочее пространство. Это может занять несколько минут.",
   },
   "Your workspace could not start": {
     pl: "Nie udało się uruchomić przestrzeni roboczej",
@@ -1713,5 +1824,6 @@ export const TRANSLATIONS = {
     bg: "Workspace-ът не можа да се стартира",
     it: "Impossibile avviare il tuo workspace",
     ro: "Workspace-ul tău nu a putut porni",
+    ru: "Не удалось запустить рабочее пространство",
   },
 };

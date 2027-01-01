@@ -4,8 +4,8 @@
 #   ghcr.io/vstorm-co/agenticos-frontend   the console
 #   ghcr.io/vstorm-co/agenticos-browser    the browser `browser_use` drives (`browser` profile)
 #
-# A `v*` tag publishes `<version>` and `latest`; a push to `main` publishes
-# `edge`; both publish `sha-<short>`, which is what `scripts/deploy.sh` pins a
+# A trusted `release-published` dispatch publishes `<version>` and `latest`; a
+# push to `main` publishes `edge`; both publish `sha-<short>`, which is what `scripts/deploy.sh` pins a
 # host to. Each image is built for amd64 and arm64 on a runner of that
 # architecture - QEMU would take twenty minutes over LibreOffice - pushed by
 # digest, and joined into one manifest list per tag by the `publish` job.
@@ -17,9 +17,9 @@
 # job that used to build the backend on `main` with `push: false` for Trivy to
 # scan; the scan is the last job here, over the image that was actually pushed.
 #
-# **Only a commit already on `main` is published.** `resolve` refuses anything
-# else, so a `v*` tag pushed from a branch cannot move `latest` past the
-# pull-request boundary, and a dispatch on a branch publishes nothing. A release
+# **Only a commit already on `main` is published.** Repository dispatch workflows
+# are loaded from the reviewed default branch, and `resolve`
+# refuses any target outside `main`. A release
 # tag on a commit `main` already built is not built again: `sha-<short>` is in
 # the registry, and `publish` gives that manifest list its version and `latest`
 # - seconds rather than minutes, and the digests a deployment pinned to are the
@@ -32,23 +32,16 @@
 # After the first run: `docker manifest inspect ghcr.io/vstorm-co/agenticos-backend:edge`
 # from a shell that is not logged in, and the same for the frontend.
 name: Images
+run-name: Images ${{ github.event.client_payload.tag || github.event.client_payload.sha || github.sha }}
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
-  # For publishing `edge` before `main` has moved, for re-running a publish whose
-  # runner died, and - with `sha` - for a commit that has no images: one whose
-  # run was lost, or one older than this workflow, which a rollback through
-  # `scripts/deploy.sh` needs. A backfill gets its `sha-<short>` tag and nothing
-  # that moves.
-  workflow_dispatch:
-    inputs:
-      sha:
-        description: "Commit to publish (default: the ref this is run from). It has to be on main already."
-        required: false
-        type: string
-
+  # A trusted default-branch recovery path for commits whose main run was lost
+  # or predates this workflow. Unlike workflow_dispatch, repository_dispatch
+  # cannot select a feature branch's workflow definition.
+  repository_dispatch:
+    types: [release-published, images-backfill]
 # Read-only by default; the two jobs that push declare `packages: write` on
 # themselves. There is no `pull_request` trigger, deliberately: a fork's pull
 # request must never be able to publish under this organization's name.
@@ -62,14 +55,17 @@ permissions:
 # `sha-` images for `scripts/deploy.sh` to pull, which closes both its deploy
 # and the rollback to it. Runs for different commits share nothing but the
 # moving tags, and `publish` checks `main` before it moves `edge`. The group
-# still serialises two runs of the *same* commit - a push and a dispatch re-run
-# - which is the one collision worth preventing.
+# still serialises duplicate events for the same commit, which is the one
+# collision worth preventing.
 concurrency:
-  group: images-${{ inputs.sha || github.sha }}
+  group: images-${{ github.event.client_payload.sha || github.sha }}
   cancel-in-progress: false
 
 env:
   IMAGE_PREFIX: ${{ vars.AGENTICOS_IMAGE_PREFIX || format('ghcr.io/{0}', github.repository) }}
+  # Buildx records contain temporary signed storage URLs and are not needed for
+  # this repository's release evidence.
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
   # Which commit, which tags, and whether anything needs building. Deliberately
@@ -88,6 +84,7 @@ jobs:
       sha: ${{ steps.pin.outputs.sha }}
       short: ${{ steps.pin.outputs.short }}
       tags: ${{ steps.pin.outputs.tags }}
+      release_tag: ${{ steps.pin.outputs.release_tag }}
       edge: ${{ steps.pin.outputs.edge }}
       build: ${{ steps.pin.outputs.build }}
       build_images: ${{ steps.pin.outputs.build_images }}
@@ -109,16 +106,17 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # `sha-<short>` on every event. `edge` for `main`, decided finally in
-      # `publish` against where `main` is by then. The version and `latest` for a
-      # `v*` tag - `latest` only for a plain `x.y.z`, the way metadata-action's
-      # `latest=auto` would have it, so a pre-release never becomes the default
-      # pull. A backfill (`sha` given) gets the `sha-` tag alone: a tag that moves
-      # belongs to the event that would have moved it.
+      # `publish` against where `main` is by then. A release gets version and
+      # `latest` only for a plain `x.y.z`, so a pre-release never becomes the
+      # default pull. A recovery dispatch gets only the immutable sha tag.
       - name: Pin it
         id: pin
         env:
-          REF: ${{ inputs.sha || github.sha }}
-          BACKFILL: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TYPE: ${{ github.event.action }}
+          TARGET_SHA: ${{ github.event.client_payload.sha }}
+          RELEASE_TAG: ${{ github.event.client_payload.tag }}
         run: |
           set -euo pipefail
           IMAGE_PREFIX=$(printf '%s' "$IMAGE_PREFIX" | tr '[:upper:]' '[:lower:]')
@@ -127,7 +125,35 @@ jobs:
             exit 1
           fi
           echo "image_prefix=$IMAGE_PREFIX" >> "$GITHUB_OUTPUT"
+          release_tag=""
+          case "$EVENT_NAME:$EVENT_TYPE" in
+            push:)
+              ref="$GITHUB_SHA"
+              expected_sha="$GITHUB_SHA"
+              ;;
+            repository_dispatch:images-backfill)
+              [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+              ref="$TARGET_SHA"
+              expected_sha="$TARGET_SHA"
+              ;;
+            repository_dispatch:release-published)
+              test -n "$RELEASE_TAG"
+              [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+              [[ "$RELEASE_TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/release.json"
+              jq -e '.draft == false and .prerelease == false and .published_at != null' "$RUNNER_TEMP/release.json"
+              ref="$RELEASE_TAG"
+              expected_sha="$TARGET_SHA"
+              release_tag="$RELEASE_TAG"
+              ;;
+            *)
+              echo "::error::Unsupported images event: $EVENT_NAME:$EVENT_TYPE" >&2
+              exit 1
+              ;;
+          esac
+          REF="$ref"
           sha=$(git rev-parse --verify "$REF^{commit}")
+          [ "$sha" = "$expected_sha" ]
           if ! git merge-base --is-ancestor "$sha" origin/main; then
             echo "::error::$REF ($sha) is not on main - only merged commits are published" >&2
             exit 1
@@ -135,16 +161,13 @@ jobs:
           short=${sha:0:7}
           tags="sha-$short"
           edge=false
-          if [ -z "$BACKFILL" ]; then
-            case "$GITHUB_REF" in
-              refs/heads/main) edge=true ;;
-              refs/tags/v*)
-                version=${GITHUB_REF#refs/tags/v}
-                tags="$tags $version"
-                if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags="$tags latest"; fi
-                ;;
-            esac
+          if [ "$EVENT_NAME" = push ]; then
+            edge=true
+          elif [ -n "$release_tag" ]; then
+            version=${release_tag#v}
+            tags="$tags $version latest"
           fi
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
           build=false
           images='[]'
           browser_source=""
@@ -157,7 +180,7 @@ jobs:
               continue
             fi
             if [ "$image" = browser ]; then
-              # Old backfills may predate the configurable base. Build them normally
+              # Older commits may predate the configurable base. Build them normally
               # without claiming their base was pinned by this workflow.
               if git show "$sha:docker/browser/Dockerfile" | grep -qx 'ARG BROWSER_BASE=debian:bookworm-slim'; then
                 base_digest=$(docker buildx imagetools inspect "$browser_base" --format '{{json .Manifest}}' | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')
@@ -482,7 +505,8 @@ jobs:
         # to nothing there and syft would be handed `-backend:sha-...`.
         env:
           REF: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:sha-${{ needs.resolve.outputs.short }}
-        run: syft scan "registry:$REF" --platform "linux/${{ matrix.arch }}" --output "cyclonedx-json=$NAME"
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: syft scan "registry:$REF" --platform "linux/$TARGET_ARCH" --output "cyclonedx-json=$NAME"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -499,10 +523,10 @@ jobs:
       # `--clobber` so a re-run of a publish replaces the document instead of
       # failing on a name that is already there.
       - name: Attach it to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: needs.resolve.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve.outputs.release_tag }}
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

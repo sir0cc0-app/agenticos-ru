@@ -8,7 +8,11 @@ import { readSession, sessionUnavailable, stayOffline, useAdoptSession } from "@
 import { ROUTES } from "@/lib/constants";
 import { isSignInPage } from "@/lib/auth-landing";
 import { CONFIRMATION_REASON, confirmationRequired } from "@/lib/email-confirmation";
-import { invitationTokenFrom, pendingLandingFor } from "@/lib/invitation-links";
+import {
+  invitationPathLocale,
+  invitationTokenFrom,
+  pendingLandingFor,
+} from "@/lib/invitation-links";
 import { stageInvitation } from "@/lib/invitation-staging";
 import type { User } from "@/types";
 import { MfaSetupGate } from "@/components/layout/mfa-policy-gate";
@@ -67,8 +71,10 @@ export function AuthGuard({
       const staging = await stageInvitation(token);
       if (staging.status === "staged") {
         setUnstagedToken(null);
+        const locale = invitationPathLocale(window.location.pathname);
+        const login = locale === "en" ? ROUTES.LOGIN : `/${locale}${ROUTES.LOGIN}`;
         router.replace(
-          `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow))}`,
+          `${login}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow, locale))}`,
         );
       } else if (staging.status === "refused") {
         setUnstagedToken(null);

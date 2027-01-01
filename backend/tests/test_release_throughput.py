@@ -168,16 +168,18 @@ def test_retagging_still_scans_and_generates_every_sbom() -> None:
         assert "needs.resolve.result == 'success'" in condition
 
 
-def test_production_automatic_deploys_follow_stable_releases() -> None:
+def test_production_deploys_use_the_trusted_release_dispatch() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())
     assert "push" not in workflow[True]
-    assert workflow[True]["release"] == {"types": ["published"]}
-    assert "workflow_dispatch" in workflow[True]
+    assert "release" not in workflow[True]
+    assert "workflow_dispatch" not in workflow[True]
+    assert workflow[True]["repository_dispatch"] == {"types": ["release-published"]}
     resolve = workflow["jobs"]["resolve"]
-    assert "!github.event.release.prerelease" in resolve["if"]
-    assert "!github.event.release.draft" in resolve["if"]
     pin = next(step for step in resolve["steps"] if step.get("id") == "pin")
-    assert "github.event.release.tag_name" in pin["env"]["REF"]
+    assert pin["env"]["REF"] == "${{ github.event.client_payload.tag }}"
+    assert pin["env"]["EXPECTED_SHA"] == "${{ github.event.client_payload.sha }}"
+    assert "published_at" in pin["run"]
+    assert '[ "$sha" = "$EXPECTED_SHA" ]' in pin["run"]
     assert "git merge-base --is-ancestor" in pin["run"]
     assert workflow["jobs"]["deploy"]["environment"]["name"] == "production"
 
@@ -238,9 +240,11 @@ esac
             **os.environ,
             "PATH": f"{binary}:{os.environ['PATH']}",
             "MODE": mode,
-            "REF": sha,
-            "BACKFILL": "",
-            "GITHUB_REF": "refs/heads/main",
+            "EVENT_NAME": "push",
+            "EVENT_TYPE": "",
+            "GITHUB_SHA": sha,
+            "TARGET_SHA": "",
+            "RELEASE_TAG": "",
             "IMAGE_PREFIX": "ghcr.io/owner/app",
             "GITHUB_OUTPUT": str(output),
         },
@@ -251,6 +255,45 @@ esac
     assert bool(values["browser_source"]) is cached
     if cached:
         assert values["browser_source"] == "ghcr.io/owner/app-browser@sha256:" + "0" * 63 + "2"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "origin/main~1",
+        "refs/heads/main",
+        "--help",
+        "1234567",
+        "A" * 40,
+    ],
+)
+def test_image_backfill_refuses_anything_but_a_full_lowercase_commit_sha(
+    repository: tuple[str, str], tmp_path: Path, payload: str
+) -> None:
+    import os
+
+    _, head = repository
+    git("update-ref", "refs/remotes/origin/main", head)
+    workflow = yaml.safe_load((ROOT / ".github/workflows/images.yml").read_text())
+    pin = next(step for step in workflow["jobs"]["resolve"]["steps"] if step.get("id") == "pin")
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(
+        [bash, "-c", pin["run"]],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "EVENT_NAME": "repository_dispatch",
+            "EVENT_TYPE": "images-backfill",
+            "GITHUB_SHA": head,
+            "TARGET_SHA": payload,
+            "RELEASE_TAG": "",
+            "IMAGE_PREFIX": "ghcr.io/owner/app",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+        },
+    )
+    assert result.returncode != 0
 
 
 def test_codeql_reuse_needs_all_languages(

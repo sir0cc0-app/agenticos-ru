@@ -16,7 +16,7 @@ const PUBLIC_PATHS: { path: string; changeFrequency: Freq; priority: number }[] 
   { path: "/legal/privacy", changeFrequency: "yearly", priority: 0.3 },
   { path: "/legal/cookies", changeFrequency: "yearly", priority: 0.3 },
   { path: "/login", changeFrequency: "yearly", priority: 0.3 },
-  { path: "/register", changeFrequency: "yearly", priority: 0.5 },
+  { path: "/signup", changeFrequency: "yearly", priority: 0.5 },
 ];
 
 function entryFor(

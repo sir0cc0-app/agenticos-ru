@@ -1,4 +1,4 @@
-<!-- source_sha: da4db17ea5ec -->
+<!-- source_sha: 4f8a3d4b9157 -->
 
 <div align="center">
 
@@ -71,6 +71,14 @@
 <p><sub>Bu README Türkçedir. Türkçe çevirisi bulunmayan dokümantasyon bağlantıları İngilizce sayfalara gider.</sub></p>
 
 </div>
+
+> [!IMPORTANT]
+> Bu depo, AgenticOS üst projesini temel alan ve `sir0cc0-app` tarafından sürdürülen
+> resmi olmayan değiştirilmiş bir dağıtımdır. Geçerli varsayılan dal, güvenli
+> yayımlama için sertleştirmeleri ve AgenticOS v1.138.0 ile eşitlenmiş Rusça
+> yerelleştirmeyi içerir. Bu depo Vstorm ile bağlantılı değildir ve Vstorm tarafından
+> desteklenmemektedir. Ayrıntılar için
+> [MODIFICATIONS.md](MODIFICATIONS.md) ve [NOTICE](NOTICE) dosyalarına bakın.
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Koyu temada bir proje sohbeti: Sales Desk'in Aster Retail için teklifi, Jon Lee'nin %10 indirimli fiyatı soran yanıtı, Finance Analyst'in marj kontrolü ve App Builder'ın Client quote App'i." width="100%"></a>
 

@@ -8,6 +8,7 @@ export const LANGUAGES = [
   "fr",
   "nl",
   "pt",
+  "ru",
   "uk",
   "vi",
   "zh-hans",

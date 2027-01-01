@@ -55,6 +55,7 @@ LANGUAGE_NAMES = {
     "bg": "Bulgarian",
     "it": "Italian",
     "ro": "Romanian",
+    "ru": "Russian",
 }
 """The account's console locales, rendered as language names for instructions."""
 

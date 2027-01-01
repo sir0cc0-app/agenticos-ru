@@ -1,4 +1,4 @@
-<!-- source_sha: da4db17ea5ec -->
+<!-- source_sha: 4f8a3d4b9157 -->
 
 <div align="center">
 
@@ -69,6 +69,14 @@
 </p>
 
 </div>
+
+> [!IMPORTANT]
+> Dies ist eine inoffizielle, von `sir0cc0-app` gepflegte modifizierte Distribution
+> auf Basis des AgenticOS-Upstream-Projekts. Der aktuelle Default-Branch enthält
+> Härtungen für eine sichere Veröffentlichung sowie die mit AgenticOS v1.138.0
+> synchronisierte russische Lokalisierung. Dieses Repository ist weder mit Vstorm
+> verbunden noch von Vstorm unterstützt. Siehe
+> [MODIFICATIONS.md](MODIFICATIONS.md) und [NOTICE](NOTICE).
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Ein Projektchat im dunklen Design: das Angebot des Sales Desk für Aster Retail, Jon Lees Antwort mit der Frage nach dem Preis mit 10 % Rabatt, die Margenprüfung des Finance Analyst und die Client-quote-App von App Builder." width="100%"></a>
 

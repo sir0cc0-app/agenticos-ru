@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { toast } from "sonner";
 
 import { DirectoryLoginForm } from "@/components/auth/directory-login-form";
@@ -27,6 +27,7 @@ import { registerHref } from "@/lib/invitation-links";
 import { useStagedInvitation } from "@/hooks/use-staged-invitation";
 import { InvitationBanner } from "@/components/auth/invitation-banner";
 import { EMAIL_RE } from "@/lib/utils";
+import type { Locale } from "@/lib/locales";
 import { useRejectedFieldMotion } from "@/hooks/use-rejected-field-motion";
 
 /** An error code in the URL, as opposed to a sentence the backend wrote. */
@@ -36,14 +37,15 @@ export function LoginForm() {
   const branding = useBranding();
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
+  const locale = useLocale() as Locale;
   const search = useSearchParams();
   const router = useRouter();
   const { login, completeMfa, isAuthenticated, isLoading: checkingSession } = useAuth();
   // Where "create an account" goes. An invitee with no account is bounced here by
-  // `AuthGuard` with the invitation in `returnTo`, and a plain link to /register
+  // `AuthGuard` with the invitation in `returnTo`, and a plain link to /signup
   // would drop it - leaving an `invite_only` deployment refusing somebody who is
   // holding a valid invitation (#916).
-  const signUpHref = registerHref(search.toString());
+  const signUpHref = registerHref(search.toString(), locale);
   const invitation = useStagedInvitation(search.get("returnTo"));
   // The invited address fills the field until the visitor types their own.
   const [typedEmail, setEmail] = useState<string | null>(null);

@@ -1,4 +1,4 @@
-<!-- source_sha: da4db17ea5ec -->
+<!-- source_sha: 4f8a3d4b9157 -->
 
 <div align="center">
 
@@ -69,6 +69,13 @@
 </p>
 
 </div>
+
+> [!IMPORTANT]
+> Esta es una distribución modificada no oficial, mantenida por `sir0cc0-app` y
+> basada en el proyecto AgenticOS original. La rama predeterminada actual incluye
+> refuerzos para una publicación segura y la localización rusa sincronizada con
+> AgenticOS v1.138.0. Este repositorio no está afiliado ni respaldado por Vstorm. Consulta
+> [MODIFICATIONS.md](MODIFICATIONS.md) y [NOTICE](NOTICE).
 
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="Un chat de proyecto en tema oscuro: el presupuesto del Sales Desk para Aster Retail, la respuesta de Jon Lee pidiendo el precio con un 10 % de descuento, la comprobación del margen del Finance Analyst y la App Client quote de App Builder." width="100%"></a>
 

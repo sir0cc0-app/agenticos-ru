@@ -6,7 +6,7 @@ and the comment said "the reviewer did not produce a result" - a sentence that
 reads like a verdict on the diff. A clean diff and a dead reviewer rendered
 identically, so the outage was found by accident, three releases later.
 
-The fix is a three-way classification in `Normalize the result` - `reviewed`,
+The disabled reviewer retains a three-way classification in `Normalize the result` - `reviewed`,
 `declined`, `broken` - which decides the heading on the comment and whether the
 job fails. Nothing in CI would catch a regression in it: `actionlint` checks the
 YAML and `zizmor` the permissions, and neither runs the script. So the step is
@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 import yaml
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-review.yml"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "disabled-workflows" / "ai-review.yml"
 NORMALIZE_STEP = "Normalize the result"
 FAIL_STEP = "Fail when the reviewer did not review"
 PUBLISH_STEP = "Post the findings"

@@ -24,6 +24,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -311,3 +312,71 @@ def test_pillow_exception_expires_on_another_release(tmp_path: Path) -> None:
 def test_the_platform_does_not_use_what_the_pillow_exception_covers() -> None:
     app = Path(__file__).parents[1] / "app"
     assert not [path for path in app.rglob("*.py") if "ImageMath" in path.read_text("utf-8")]
+
+
+MIRAGE_SHA = "3ebdb6a31fbadf74c047f675d8ae64cffbad164d"
+CHROMA_SHA = "2a9455ffddcdb25bfc41f6ecf0daae6450e62e99"
+MIRAGE_URL = f"git+https://github.com/sir0cc0-app/mirage.git@{MIRAGE_SHA}#subdirectory=python"
+CHROMA_URL = f"git+https://github.com/sir0cc0-app/chroma.git@{CHROMA_SHA}"
+MIRAGE_EXTRAS = (
+    "pydantic-ai,ssh,mongodb,gridfs,postgres,redis,email,nextcloud,hf-buckets,"
+    "chroma,mem0,langfuse,qdrant,lancedb"
+)
+
+
+def test_audit_exports_every_supported_production_dependency_set() -> None:
+    makefile = (REPO_ROOT / "Makefile").read_text()
+
+    default_export = (
+        "cd backend && uv export --frozen --no-dev --no-emit-project --no-hashes "
+        "-o requirements-audit.txt"
+    )
+    supported_extras_export = (
+        "cd backend && uv export --frozen --no-dev --extra browser --extra kerberos "
+        "--extra mirage --no-emit-project --no-hashes -o requirements-audit.txt"
+    )
+
+    assert default_export in makefile
+    assert supported_extras_export in makefile
+    assert makefile.count("audit_dependencies.py requirements-audit.txt") == 2
+
+
+def test_package_metadata_uses_immutable_reviewed_runtime_sources() -> None:
+    project = tomllib.loads((REPO_ROOT / "backend" / "pyproject.toml").read_text())
+
+    default_mirage = f"mirage-ai[email] @ {MIRAGE_URL}"
+    full_mirage = f"mirage-ai[{MIRAGE_EXTRAS}] @ {MIRAGE_URL}"
+    chroma = f"chromadb-client @ {CHROMA_URL}"
+
+    assert default_mirage in project["project"]["dependencies"]
+    assert project["project"]["optional-dependencies"]["mirage"] == [full_mirage, chroma]
+    dev = [
+        dependency
+        for dependency in project["dependency-groups"]["dev"]
+        if dependency in {full_mirage, chroma}
+    ]
+    assert dev == [full_mirage, chroma]
+    assert "sources" not in project.get("tool", {}).get("uv", {})
+    assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
+
+
+def test_locked_production_graphs_exclude_orjson_and_keep_reviewed_sources() -> None:
+    lock = tomllib.loads((REPO_ROOT / "backend" / "uv.lock").read_text())
+    packages = lock["package"]
+
+    assert all(package["name"] != "orjson" for package in packages)
+
+    chroma = [package for package in packages if package["name"] == "chromadb-client"]
+    assert len(chroma) == 1
+    assert chroma[0]["source"] == {
+        "git": (f"https://github.com/sir0cc0-app/chroma.git?rev={CHROMA_SHA}#{CHROMA_SHA}")
+    }
+
+    mirage = [package for package in packages if package["name"] == "mirage-ai"]
+    assert len(mirage) == 1
+    assert mirage[0]["source"] == {
+        "git": (
+            "https://github.com/sir0cc0-app/mirage.git?subdirectory=python"
+            f"&rev={MIRAGE_SHA}#{MIRAGE_SHA}"
+        )
+    }

@@ -1,5 +1,5 @@
 ---
-source_sha: "3ff259f55dd7"
+source_sha: "9ecbee2ba178"
 ---
 
 # Die HTTP-API { #the-http-api }
@@ -883,7 +883,7 @@ Antwort trägt ihr Token einmal, für einen Einladenden, dessen Mail nicht ankom
 curl -X POST "$BASE/api/v1/orgs/$ORG_ID/invitations" \
   -H "Authorization: Bearer $AGENTICOS_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email": "new.hire@example.com", "role": "member"}'
+  -d '{"email": "new.hire@example.com", "role": "member", "locale": "en"}'
 ```
 
 **Nur wiederholen, was am Limit scheiterte.** Ein `429` trägt `Retry-After`; jede

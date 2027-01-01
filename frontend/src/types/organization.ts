@@ -338,11 +338,14 @@ export interface CreateOrganizationInput {
   slug?: string;
 }
 
+export type InvitationLocale = "en" | "ru";
+
 export interface InviteMemberInput {
   email: string;
   role: OrgRole;
   /** The custom role, when `role` is `custom`. */
   custom_role_id?: string | null;
+  locale: InvitationLocale;
 }
 
 /** What reads a chat attachment's text: the built-in reader, a parser connection, or nothing. */

@@ -168,6 +168,20 @@ describe("the dashboard guard, refusing", () => {
     );
   });
 
+  it("keeps Russian on the login and pending landing after staging", async () => {
+    window.history.replaceState(null, "", "/ru/invitations/a-live-token");
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("401"));
+    vi.mocked(apiClient.post).mockResolvedValue({ staged: true, flow: FLOW });
+
+    renderGuard();
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        `/ru${ROUTES.LOGIN}?returnTo=${encodeURIComponent(`/ru${PENDING_FOR_FLOW}`)}`,
+      ),
+    );
+  });
+
   it("stays on the invitation when staging fails, and offers to try again", async () => {
     // The token in the URL is the only credential the invitee holds. Leaving for the
     // credential-free landing with nothing staged - on a transient failure or a rate

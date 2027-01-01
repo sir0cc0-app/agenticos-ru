@@ -124,6 +124,14 @@ describe("AccountLocale", () => {
     expect(useAuthStore.getState().accessToken).toBe("this-window-token");
   });
 
+  it("follows a Russian account preference", () => {
+    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
+    render(<AccountLocale />);
+    share({ userId: ADA.id, locale: "ru" });
+    expect(replace).toHaveBeenCalledWith("/agents", { locale: "ru" });
+    expect(useAuthStore.getState().user?.locale).toBe("ru");
+  });
+
   it("ignores another account, an unsupported locale and unrelated storage", () => {
     useAuthStore.setState({ user: { ...ADA, locale: "en" } });
     render(<AccountLocale />);

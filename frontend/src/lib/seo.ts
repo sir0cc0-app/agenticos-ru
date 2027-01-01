@@ -77,6 +77,7 @@ export const OG_LOCALE: Record<(typeof locales)[number], string> = {
   bg: "bg_BG",
   it: "it_IT",
   ro: "ro_RO",
+  ru: "ru_RU",
 };
 
 interface PageMetaInput {

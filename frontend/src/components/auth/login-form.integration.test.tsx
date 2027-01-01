@@ -15,8 +15,32 @@ vi.mock("@/lib/api-client", async () => {
   return { ...actual, apiClient: { get: vi.fn(), post: vi.fn() } };
 });
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-// The query the page was opened with, which a test sets before mounting.
+// The query and locale the page was opened with, which a test sets before mounting.
 const query = vi.hoisted(() => ({ current: new URLSearchParams() }));
+const routeLocale = vi.hoisted(() => ({ current: "en" }));
+vi.mock("next-intl", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next-intl")>();
+  const messages = (await import("../../../messages/en.json")).default;
+  const translators = new Map<string, ReturnType<typeof actual.createTranslator>>();
+  return {
+    ...actual,
+    useLocale: () => routeLocale.current,
+    useMessages: () => messages,
+    useFormatter: () => actual.createFormatter({ locale: routeLocale.current }),
+    useTranslations: (namespace?: string) => {
+      const key = namespace ?? "";
+      const cached = translators.get(key);
+      if (cached !== undefined) return cached;
+      const translator = actual.createTranslator({
+        locale: "en",
+        messages: messages as Parameters<typeof actual.createTranslator>[0]["messages"],
+        namespace: namespace as never,
+      });
+      translators.set(key, translator);
+      return translator;
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => query.current,
@@ -61,8 +85,24 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/login");
   query.current = new URLSearchParams();
+  routeLocale.current = "en";
   // Signed out on load: the session check answers 401.
   vi.mocked(apiClient.get).mockRejectedValue(new ApiError(401, "Not authenticated"));
+});
+
+describe("invitation registration link", () => {
+  it("keeps the Russian locale and the exact staged invitation returnTo", () => {
+    const returnTo = `/invitations/pending?flow=${FLOW}`;
+    routeLocale.current = "ru";
+    query.current = new URLSearchParams({ returnTo });
+
+    mount();
+
+    expect(screen.getByRole("link", { name: "Register" })).toHaveAttribute(
+      "href",
+      `/ru/signup?${new URLSearchParams({ returnTo }).toString()}`,
+    );
+  });
 });
 
 describe("signing in with a directory account", () => {

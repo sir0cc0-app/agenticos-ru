@@ -11,7 +11,21 @@ from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mfa import Code, MfaPassword
 
 ConsoleLocale = Literal[
-    "en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi", "zh-hans", "zh-hant", "bg", "it", "ro"
+    "en",
+    "pl",
+    "de",
+    "tr",
+    "fr",
+    "nl",
+    "pt",
+    "uk",
+    "vi",
+    "zh-hans",
+    "zh-hant",
+    "bg",
+    "it",
+    "ro",
+    "ru",
 ]
 """The languages the console is translated into - `frontend/src/lib/locales.ts`."""
 

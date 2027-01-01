@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+from app.core.invitation_locale import InvitationLocale
 from app.services.email.exceptions import EmailTemplateError
 
 logger = logging.getLogger(__name__)
@@ -130,8 +131,10 @@ def _built_in_mark_url() -> str:
     return f"{settings.FRONTEND_URL.rstrip('/')}/apple-icon"
 
 
-def render_email(key: str, context: dict[str, Any]) -> tuple[str, str, str]:
-    """Return (subject, html, text) for the given template key and context."""
+def render_email(
+    key: str, context: dict[str, Any], *, locale: InvitationLocale = "en"
+) -> tuple[str, str, str]:
+    """Return (subject, html, text) from the authoritative compiled templates."""
     # Queued notices from before currency snapshots carry only accounting USD.
     legacy = {
         "budget_exceeded": ("spent", "reported_spent"),
@@ -146,8 +149,9 @@ def render_email(key: str, context: dict[str, Any]) -> tuple[str, str, str]:
     # Every template's header draws the mark. Filled here rather than by each
     # caller, so no send can leave it out.
     context = {"logo_url": _built_in_mark_url(), **context}
-    html_raw = _load_raw(key, "html")
-    text_raw = _load_raw(key, "txt")
+    template_key = f"{key}.{locale}" if locale != "en" else key
+    html_raw = _load_raw(template_key, "html")
+    text_raw = _load_raw(template_key, "txt")
 
     # Subject is stored in the first line of .txt as "Subject: ..."
     lines = text_raw.splitlines()

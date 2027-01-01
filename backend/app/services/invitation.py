@@ -14,6 +14,7 @@ from app.core.exceptions import (
     NotFoundError,
     PaymentRequiredError,
 )
+from app.core.invitation_locale import InvitationLocale
 from app.core.permissions import CUSTOM_ROLE, AuthContext, Perm, role_has
 from app.db.models.organization import (
     Invitation,
@@ -178,6 +179,7 @@ class InvitationService:
         ctx: AuthContext,
         *,
         custom_role_id: UUID | None = None,
+        locale: InvitationLocale = "en",
     ) -> tuple[Invitation, bool]:
         """Create the invitation, and say whether the email carrying it went out.
 
@@ -238,7 +240,8 @@ class InvitationService:
             org = await organization_repo.get_by_id(self.db, organization_id)
             requester_user = await user_repo.get_by_id(self.db, ctx.subject_id)
             frontend = settings.FRONTEND_URL.rstrip("/")
-            accept_url = f"{frontend}/invitations/{invite.token}"
+            locale_prefix = "/ru" if locale == "ru" else ""
+            accept_url = f"{frontend}{locale_prefix}/invitations/{invite.token}"
             email_service = get_email_service()
             result = await email_service.send_invitation(
                 to=normalized_email,
@@ -251,6 +254,7 @@ class InvitationService:
                 expires_at=invite.expires_at,
                 accept_url=accept_url,
                 app_name=await DeploymentSettingsService(self.db).effective_app_name(),
+                locale=locale,
             )
             # Both halves. `accepted` alone is true of the log provider, which
             # writes to stdout and sends nothing - so a development deployment

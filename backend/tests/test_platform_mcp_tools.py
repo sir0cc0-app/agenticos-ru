@@ -496,7 +496,7 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
         (
             "POST",
             f"/orgs/{ORG}/invitations",
-            {"json": {"email": "ada@example.com", "role": "member"}},
+            {"json": {"email": "ada@example.com", "role": "member", "locale": "en"}},
         ),
     ),
     (
@@ -2231,6 +2231,15 @@ async def test_turkish_console_switch_uses_the_askers_own_account(
     result = await server.call_tool("set_my_language", {"locale": "tr"})
     api.request.assert_awaited_once_with("PUT", "/users/me/locale", json={"locale": "tr"})
     assert result.structured_content == {"locale": "tr"}
+
+
+async def test_russian_console_switch_uses_the_askers_own_account(
+    server: FastMCP, api: MagicMock
+) -> None:
+    api.request.return_value = {"locale": "ru"}
+    result = await server.call_tool("set_my_language", {"locale": "ru"})
+    api.request.assert_awaited_once_with("PUT", "/users/me/locale", json={"locale": "ru"})
+    assert result.structured_content == {"locale": "ru"}
 
 
 async def test_an_unsupported_console_language_is_refused_before_any_api_call(

@@ -10,6 +10,7 @@ from pydantic import AfterValidator, EmailStr, Field, JsonValue, field_validator
 
 from app.core.chat_costs import ChatCostVisibility
 from app.core.currency import CurrencyCode
+from app.core.invitation_locale import InvitationLocale
 from app.core.permissions import CUSTOM_ROLE, OrgRoleName
 from app.db.models.organization import MembershipSourceLiteral, OnboardingStep, ProactiveTiming
 from app.db.models.watch import MIN_WATCH_MINUTES
@@ -471,6 +472,7 @@ class InvitationCreate(BaseSchema):
     role: InvitableRole = "member"
     custom_role_id: UUID | None = None
     """The custom role offered, with the role `custom`."""
+    locale: InvitationLocale
 
 
 class InviteLinkCreate(BaseSchema):

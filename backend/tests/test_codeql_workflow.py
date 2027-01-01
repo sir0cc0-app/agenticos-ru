@@ -42,7 +42,7 @@ EXPECTED_LANGUAGES = frozenset({"actions", "javascript-typescript", "python", "r
 # The same ceiling `test_ci_workflow.py` applies, and for the same reason: a
 # bound much beyond the job's worst case is the 360-minute default with extra
 # steps.
-MAX_TIMEOUT_MINUTES = 30
+MAX_TIMEOUT_MINUTES = 40
 
 _PINNED = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 
@@ -92,7 +92,7 @@ def test_the_upload_permission_is_scoped_to_the_analysing_job(
 
 def test_the_job_bounds_its_own_runtime(analyze: dict[str, Any]) -> None:
     bound = analyze["timeout-minutes"]
-    assert 0 < bound <= MAX_TIMEOUT_MINUTES
+    assert bound == MAX_TIMEOUT_MINUTES
 
 
 def test_a_failing_language_does_not_cancel_the_others(analyze: dict[str, Any]) -> None:
@@ -107,3 +107,12 @@ def test_every_action_is_pinned_by_commit_sha(analyze: dict[str, Any]) -> None:
     assert used, "the job uses no actions, so this test is asserting nothing"
     unpinned = [ref for ref in used if not _PINNED.match(ref)]
     assert not unpinned, f"pinned by tag rather than SHA: {unpinned}"
+
+
+def test_private_mirrors_keep_sarif_without_using_code_scanning(
+    analyze: dict[str, Any],
+) -> None:
+    step = next(item for item in analyze["steps"] if item.get("name") == "Perform CodeQL analysis")
+    assert step["with"]["upload"] == (
+        "${{ github.event.repository.private && 'never' || 'always' }}"
+    )

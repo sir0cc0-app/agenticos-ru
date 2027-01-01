@@ -68,6 +68,13 @@
 
 </div>
 
+> [!IMPORTANT]
+> This is an unofficial modified distribution maintained by `sir0cc0-app`, based
+> on the upstream AgenticOS project. The current default branch includes
+> public-readiness hardening and Russian localization synchronized with AgenticOS
+> v1.138.0. This repository is not affiliated with or endorsed by Vstorm. See
+> [MODIFICATIONS.md](MODIFICATIONS.md) and [NOTICE](NOTICE).
+
 <a href="docs/assets/readme/highlight-hero.webp"><img src="docs/assets/readme/highlight-hero.webp" alt="A project chat in the dark theme: the Sales Desk's quote for Aster Retail, Jon Lee's reply asking for the price at 10% off, the Finance Analyst's margin check and App Builder's Client quote app." width="100%"></a>
 
 With self-hosted AgenticOS, your team can build and share agents in the browser, search company documents with RAG and connect business tools through MCP. Choose a model for each agent, set budgets and review the audit log. Agents can also delegate coding tasks to Claude Code or Codex using an existing subscription.

@@ -92,6 +92,11 @@ describe("a path that names a locale", () => {
     expect(redirectedTo(middleware(request("/orgs", { locale: "uk" })))).toBe("/uk/orgs");
   });
 
+  it("remembers Russian and redirects later unprefixed links", () => {
+    expect(cookieSetTo(middleware(request("/ru/orgs")))).toBe("ru");
+    expect(redirectedTo(middleware(request("/orgs", { locale: "ru" })))).toBe("/ru/orgs");
+  });
+
   it("is remembered for a browser that asked for nothing in particular", () => {
     expect(cookieSetTo(middleware(request("/pl/orgs")))).toBe("pl");
   });

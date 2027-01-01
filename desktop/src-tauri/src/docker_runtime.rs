@@ -345,6 +345,7 @@ mod tests {
         let docker = dir.join("docker");
         assert!(ready(&docker).is_err());
         for (code, expected) in [(0, true), (1, false)] {
+            let docker = dir.join(format!("docker-{code}"));
             std::fs::write(
                 &docker,
                 format!(

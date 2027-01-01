@@ -1,6 +1,6 @@
 import { isSafeReturnPath } from "@/lib/safe-return-path";
 import { ROUTES } from "@/lib/constants";
-import { invitationFlowFrom, pendingLandingFor } from "@/lib/invitation-links";
+import { invitationFlowFrom } from "@/lib/invitation-links";
 
 /**
  * Where a fresh session lands: the deep link the visitor was headed to when
@@ -24,6 +24,8 @@ export function postSignInDestination(returnTo?: string | null): string {
 const SIGN_IN_PAGES = new Set<string>([
   ROUTES.LOGIN,
   ROUTES.REGISTER,
+  // Legacy console path. Public deployments reserve it for MCP OAuth DCR.
+  "/register",
   ROUTES.FORGOT_PASSWORD,
   "/reset-password",
   "/magic-link-sent",
@@ -93,7 +95,7 @@ export function honouredReturnTo(returnTo: string | null | undefined): string | 
  */
 export function postRegistrationDestination(returnTo?: string | null): string {
   const flow = invitationFlowFrom(returnTo);
-  if (flow) return pendingLandingFor(flow);
+  if (flow && returnTo) return returnTo;
   return `${ROUTES.ONBOARDING}?${new URLSearchParams({ welcome: "1", entry: "account" })}`;
 }
 
